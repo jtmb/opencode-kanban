@@ -84,7 +84,8 @@ describe("one card's goal", () => {
       expect(text).toContain("On start, on resume and before ending a turn, page through")
       expect(text).toContain("(all levels), read the comments of each one in review, and fix anything stale")
       // Review follow-up, and a delivery comment before the move to review.
-      expect(text).toContain("Act on each review verdict at once")
+      expect(text).toContain("Act at once, and only once, on the independent verdict for the current delivery")
+      expect(text).toContain("(the newest review after your latest delivery comment; older verdicts are history)")
       expect(text).toContain("check whether its parent can follow")
       expect(text).toContain("Never leave a reviewed item waiting in review")
       expect(text).toContain("Before moving a card to review, run the project's check on the final files, call `delivery_check` and post a delivery comment")

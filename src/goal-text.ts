@@ -5,15 +5,15 @@ const RULES = [
   "Run this goal under the binding rules below. The goal's plan file or the request is the acceptance source.",
 ]
 const FLOW = "*MANDATORY* Track every card and subtask on the board: todo > in progress > review > done."
-const REVIEW = "1. Every card entering review: a @Reviewer agent must check it. Comment the verdict; on issues, move it back to in progress and fix. Done needs that approval; a self-review never counts unless the owner explicitly allows it."
-const TEST = "2. Test the behaviour yourself. USE THE IN-APP BROWSER BY DEFAULT (Brave only when the operator asks). Never hand testing back to the owner."
+const REVIEW = "1. Every card entering review: a @Reviewer agent must check it; comment the verdict. Done needs that approval; a self-review never counts unless the owner explicitly allows it."
+const TEST = "2. Test the behaviour yourself. USE THE IN-APP BROWSER BY DEFAULT (Brave only if the operator asks). Never hand testing back to the owner."
 const CONTINUE = [
   "- While a check is unmet, take the next concrete step in this turn; a board update or a list of next steps is not progress.",
   "- A failing test, upstream issue or missing release is not a blocker: trace it; where authorized, fix the source, build locally and retest; else try another permitted route. Never repeat an unchanged check.",
   "- Honor an owner pause or stop immediately. Otherwise pause only when no safe, authorized step remains anywhere in scope; record on the card the unmet check, what you tried and its result, why alternatives fail, and the exact external action or permission needed to resume. Keep the goal open; never bypass permissions, weaken a check or claim missing proof.",
 ]
 const DELIVER = [
-  "- Before moving a card to review, run the project's check on the final files, call `delivery_check` and post a delivery comment with the evidence and the file path or URL.",
+  "- Before moving a card to review, run the project's check on the final files, call `delivery_check` and post a delivery comment with evidence and the file path or URL.",
   "- Verify UI and live behaviour yourself. When the operator asks for a sign-in, sign in yourself with the credentials the browser already has saved and finish on the signed-in page.",
 ]
 // Board hygiene, review follow-up and the two agent layouts. The layout follows the agent's role, not whether a
@@ -21,9 +21,9 @@ const DELIVER = [
 const SWEEP_ALL = "every card and subtask in scope (all levels)"
 const BOARD = [
   `- Never let the board go stale, subtasks included: move each item when its state changes, with an evidence comment. On start, on resume and before ending a turn, page through ${SWEEP_ALL}, read the comments of each one in review, and fix anything stale.`,
-  "- Act on each review verdict at once. Approved: move it to done, then check whether its parent can follow. Changes requested: back to in progress and fix. Never leave a reviewed item waiting in review.",
+  "- Act at once, and only once, on the independent verdict for the current delivery (the newest review after your latest delivery comment; older verdicts are history). Approved: done, then check whether its parent can follow. Changes requested: back to in progress and fix. Never leave a reviewed item waiting in review.",
   "- Orchestrator (you coordinate; you may not edit or run commands): delegate work and checks, run independent items in parallel, check each result as it reports, update its card and dispatch the next step unasked; never give two running subagents the same files. If no subagent can run an item, mark it unresolved on its card and continue; never pause to ask.",
-  "- Single agent (you do the work yourself; delegation is optional): work through the items in the same order. If no @Reviewer can run, post a labelled self-review and leave the card in review as awaiting independent review.",
+  "- Single agent (you do the work yourself; delegation is optional): work through the items in order. If no @Reviewer can run, post a labelled self-review and leave the card in review as awaiting independent review.",
 ]
 
 /** The full prompt for one goal request. An empty request asks the session to take the goal from the conversation. */

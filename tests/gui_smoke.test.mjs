@@ -1515,7 +1515,7 @@ test("Start with goal is off by default and sends this card's scoped goal with t
   assert.ok(text.startsWith("Complete Kanban card " + id + ": Pick me"))
   assert.match(text, /missing release is not a blocker/)
   assert.match(text, /Never let the board go stale, subtasks included/)
-  assert.match(text, /Act on each review verdict at once/)
+  assert.match(text, /only once, on the independent verdict for the current delivery/)
   assert.match(text, /Orchestrator \(you coordinate; you may not edit or run commands\)/)
   assert.match(text, /Single agent \(you do the work yourself; delegation is optional\)/)
   assert.match(text, /fix the source, build locally and retest/)

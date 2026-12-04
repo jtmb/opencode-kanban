@@ -19,8 +19,10 @@ points use:
 - On start, on resume and before ending a turn, page through every in-scope
   card and subtask at all levels, read the comments on each one in review, and
   fix anything stale.
-- Post the delivery comment before the move to review, and act on every review
-  verdict at once.
+- Post the delivery comment before the move to review. Act once, at once, on
+  the independent verdict for the current delivery: the newest review after the
+  latest delivery comment. Card comments are kept, so older verdicts are
+  history and must not trigger a move.
 - **Orchestrator** (may not edit or run commands): delegate work and checks,
   and dispatch the next step as each result arrives. If no subagent can run an
   item, mark it unresolved and continue; never pause to ask.

@@ -53,8 +53,9 @@ feature-by-feature record.
   They also tell the agent to:
   - keep the board current, subtasks included. On start, on resume and before ending a turn, it pages through every
     card and subtask in scope, at all levels, reads the comments on each one in review, and fixes anything stale;
-  - post the delivery comment before moving a card to review, and act on every review verdict at once, so a reviewed
-    card or subtask never sits in review;
+  - post the delivery comment before moving a card to review, and act once, at once, on the independent verdict for
+    the current delivery (the newest review after its latest delivery comment; older verdicts are history), so a
+    reviewed card or subtask never sits in review;
   - follow its role. An orchestrator, which may not edit or run commands, delegates work and checks, dispatches the
     next step as each result arrives, and marks an item unresolved if no subagent can run it, without pausing to ask.
     A single agent does the work itself, and may delegate. If no `@Reviewer` can run, it posts a labelled self-review

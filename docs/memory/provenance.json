@@ -1,18 +1,18 @@
 {
   "notes": {
     "kanban-goal-board-hygiene": {
-      "applied": "2026-12-04T21:38:11+00:00",
-      "note_sha256": "aa2659eb88f97c884dfeb1f3c260fa4c827fecb9ad395f567cec5941abeb20dd",
+      "applied": "2026-12-04T21:46:20+00:00",
+      "note_sha256": "aa7d26b7e90e15fdcf62be1e9061ab4a002c8551daf7ab5358643295c161af6a",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-04T21:38:11+00:00",
-        "reference": "Owner request 2026-12-04 (goal instructions: board freshness, review follow-up, orchestrator and single-agent layouts) and independent review"
+        "recorded": "2026-12-04T21:46:20+00:00",
+        "reference": "Owner request 2026-12-04 and independent review (current-delivery verdict)"
       },
       "sources": {
-        "src/goal-command.test.ts": "fb7891e617583c773646e2aad74e0b2d7c077a10abfcc8d9a0db92dce6cff15e",
-        "src/goal-text.ts": "b5b5a81d4dea05a68738fc6279a7b62c13117413f9bda700a770c3f48d9ebea2",
-        "tests/gui_smoke.test.mjs": "697fb4076830443724ae967b29f5245161e7c189561ca08c807036f044e00a67"
+        "src/goal-command.test.ts": "8c6edfe3597f57bd7b9e0f52a56c1e750f13e9b15b162521b65b242173e8bacd",
+        "src/goal-text.ts": "45c56d48d1ab6eb0793070bd12bf292c906de51671bd3e4c1603020971a3af7a",
+        "tests/gui_smoke.test.mjs": "0c8d4f72e11088abcd2da14bcf3eddc4a9255e24194a87a91a1e0c5c4f747efb"
       },
       "updated": "2026-12-04",
       "verified": "2026-12-04"
