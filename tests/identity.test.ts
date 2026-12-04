@@ -1,0 +1,99 @@
+import { expect, test } from "bun:test"
+import { createHash } from "node:crypto"
+import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
+import { dirname, join } from "node:path"
+import { fileURLToPath } from "node:url"
+import * as realFs from "node:fs/promises"
+import { identityStore, type IdentityFileSystem } from "../src/sync/identity"
+
+function makeFs(overrides: Partial<IdentityFileSystem> = {}): IdentityFileSystem {
+  return { ...realFs, ...overrides } as IdentityFileSystem
+}
+
+async function withHome(fn: (home: string) => Promise<void>) {
+  const dir = fileURLToPath(new URL("../artifacts/temp/", import.meta.url))
+  await mkdir(dir, { recursive: true })
+  const temp = await mkdtemp(join(dir, "kanban-identity-"))
+  try { await fn(temp) } finally { await rm(temp, { recursive: true, force: true }) }
+}
+
+test("a transient lock on replace is retried and the identity is saved", async () => withHome(async (home) => {
+  const key = "project-for-identity-lock"
+  let renameFailures = 2
+  let renameCalls = 0
+  const fs = makeFs({
+    rename: async (...args) => {
+      renameCalls++
+      if (renameFailures > 0) { renameFailures--; const error = new Error("locked") as NodeJS.ErrnoException; error.code = "EPERM"; throw error }
+      return realFs.rename(...args)
+    },
+  })
+  const store = identityStore(key, home, fs)
+  const first = await store({ name: "Server A", used: new Set() })
+  await store({ legacyId: "legacy", boundId: first.replicaId, name: "Server A", used: new Set() })
+  renameFailures = 2
+  renameCalls = 0
+  const rewritten = await store({ legacyId: "legacy2", boundId: "different", name: "Server B", used: new Set([first.replicaId]) })
+  expect(renameCalls).toBe(3)
+  expect(rewritten.replicaId).not.toBe(first.replicaId)
+  const file = join(home, `identity-${createHash("sha256").update(key).digest("hex").slice(0, 16)}.json`)
+  const saved = JSON.parse(await readFile(file, "utf8"))
+  expect(saved.name).toBe("Server B")
+}))
+
+test("an invalid existing identity fails after a single attempt", async () => withHome(async (home) => {
+  const key = "project-for-identity-invalid"
+  const file = join(home, `identity-${createHash("sha256").update(key).digest("hex").slice(0, 16)}.json`)
+  await mkdir(home, { recursive: true })
+  await writeFile(file, "{not json", "utf8")
+  let readCalls = 0
+  const fs = makeFs({
+    readFile: async (...args) => { readCalls++; return realFs.readFile(...args) },
+  })
+  const store = identityStore(key, home, fs)
+  await expect(store({ name: "Server A", used: new Set() })).rejects.toThrow()
+  expect(readCalls).toBe(1)
+}))
+
+test("a persistent lock stops within the retry budget", async () => withHome(async (home) => {
+  const key = "project-for-identity-persistent"
+  let renameFailures = 100
+  let renameCalls = 0
+  const fs = makeFs({
+    rename: async (...args) => {
+      renameCalls++
+      if (renameFailures > 0) { renameFailures--; const error = new Error("locked") as NodeJS.ErrnoException; error.code = "EPERM"; throw error }
+      return realFs.rename(...args)
+    },
+  })
+  const store = identityStore(key, home, fs)
+  const first = await store({ name: "Server A", used: new Set() })
+  const start = Date.now()
+  await expect(store({ legacyId: "legacy", boundId: "different", name: "Server B", used: new Set([first.replicaId]) })).rejects.toThrow()
+  const elapsed = Date.now() - start
+  expect(elapsed).toBeLessThan(3000)
+  expect(renameCalls).toBe(10)
+}))
+
+test("cleanup failure does not mask a successful save", async () => withHome(async (home) => {
+  const key = "project-for-identity-cleanup"
+  let cleanupShouldFail = true
+  let writeCalls = 0
+  let readCalls = 0
+  const fs = makeFs({
+    readFile: async (...args) => { readCalls++; return realFs.readFile(...args) },
+    writeFile: async (...args) => { writeCalls++; return realFs.writeFile(...args) },
+    rm: async (...args) => {
+      if (cleanupShouldFail) { cleanupShouldFail = false; const error = new Error("cleanup locked") as NodeJS.ErrnoException; error.code = "EPERM"; throw error }
+      return realFs.rm(...args)
+    },
+  })
+  const store = identityStore(key, home, fs)
+  const first = await store({ name: "Server A", used: new Set() })
+  expect(cleanupShouldFail).toBe(false)
+  expect(writeCalls).toBe(1)
+  expect(readCalls).toBe(0)
+  const file = join(home, `identity-${createHash("sha256").update(key).digest("hex").slice(0, 16)}.json`)
+  const saved = JSON.parse(await readFile(file, "utf8"))
+  expect(saved.replicaId).toBe(first.replicaId)
+}))

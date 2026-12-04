@@ -2,8 +2,9 @@ import type { ServerStore } from "../server-store"
 import * as storage from "../server-store"
 import { bindingKey, commitId, syncIdentifier, targetKey, type BoundSyncConfig, type SyncConfig } from "./config"
 import { GitHubError, publish, validateRemote, type GitHubTransport, type RemoteValue } from "./github"
+import { allAccepted } from "./epochs"
 import { IdentityError, type IdentityStore } from "./identity"
-import { layoutTransport } from "./layout-remote"
+import { layoutTransport, type LayoutRead } from "./layout-remote"
 import { equal } from "./projection"
 import { SettingsError } from "./settings-store"
 import { OFF_STATUS, type SyncStatus } from "./status"
@@ -211,14 +212,14 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
         alive()
       }
       if (!remote || remote.commit !== head) {
-        let downloaded: { text: string; commit: string; blob: string } | undefined
+        let downloaded: LayoutRead | undefined
         if (remote && docEtag && layout.probeDocument) {
           const probe = await verifyRemote(layout.probeDocument(repo, branch, path, head, docEtag))
           alive()
           if (probe.pollAfterMs) pollFloor = Math.max(pollFloor, deps.now() + probe.pollAfterMs)
           if (probe.notModified) {
             // The branch moved but these bytes are the known document: no decode.
-            remote = { value: remote.value, commit: head }
+            remote = { ...remote, commit: head }
           } else {
             downloaded = probe.value
             docEtag = probe.etag
@@ -233,7 +234,7 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
           if (downloaded.commit !== head) throw new GitHubError("unsafe")
           const decoded = validateRemote(downloaded.text, { boardId })
           if ("error" in decoded) throw new GitHubError(decoded.error === "schema" ? "schema" : "unsafe")
-          remote = { value: decoded.value, commit: head }
+          remote = { value: decoded.value, commit: head, sealed: downloaded.sealed }
         }
       }
       if (!remote) throw new GitHubError("unsafe")
@@ -281,7 +282,9 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       const { value } = remote
       if (!current?.sync?.config) throw RECONFIGURE
       await checkSettings(config)
-      const result = await deps.store.reconcile(config, { ...value, expectedHead: previous, head }, deps.checkout)
+      const result = await deps.store.reconcile(config, {
+        ...value, accepted: allAccepted(value.accepted, remote.sealed), expectedHead: previous, head,
+      }, deps.checkout)
       alive()
       effective = result.config
       if (result.changedVersion !== undefined) deps.changed(result.changedVersion)
@@ -322,10 +325,13 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       await checkSettings(config)
       let result: Awaited<ReturnType<typeof publish>>
       try {
-        result = await publish({ commit: async (ref, request) => {
-          await checkSettings(config)
-          return layout.commit(ref, request)
-        } }, effective, pending.slice(0, PUBLISH_BATCH), remote)
+        result = await publish({
+          commit: layout.commit,
+          commitReplay: async (ref, request, batches) => {
+            await checkSettings(config)
+            return layout.commitReplay(ref, request, batches)
+          },
+        }, effective, pending.slice(0, PUBLISH_BATCH), remote)
       } catch (error) {
         if (!(error instanceof GitHubError) || !["conflict", "timeout", "unknown"].includes(error.code)) throw error
         const priorHead = head
@@ -339,11 +345,11 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       alive()
       if (result.head === head) throw new GitHubError("unsafe")
       const saved = await deps.store.applyRemote({ binding, expectedHead: head, head: result.head,
-        board: result.nextDocument.board, accepted: result.nextDocument.accepted, conflicts: result.nextDocument.conflicts })
+        board: result.nextDocument.board, accepted: result.accepted, conflicts: result.nextDocument.conflicts })
       alive()
       if (!saved) throw RECONFIGURE
       if (saved.changed) deps.changed(saved.version)
-      remote = { value: result.nextDocument, commit: result.head }
+      remote = { value: result.nextDocument, commit: result.head, sealed: result.sealed }
       // A publication changed the branch; the next check must observe the new
       // representation instead of trusting an ETag for the old head.
       headEtag = undefined
@@ -432,7 +438,7 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       const typed = error instanceof SettingsError || error instanceof Attention || error instanceof storage.MissingReplicaIdentity ||
         error instanceof storage.ReplicaReconciliationRequired || error instanceof IdentityError
       const attention = typed ||
-        github && ["auth", "missing", "private", "unsafe", "schema", "rate_limit", "receipt_window_full", "legacy_layout",
+        github && ["auth", "missing", "private", "unsafe", "schema", "rate_limit", "receipt_window_full", "receipt_epoch_invalid", "legacy_layout",
           "not_default_branch"].includes(error.code)
       const message = github ? new GitHubError(error.code).message :
         typed ? error.message : "Kanban sync could not check the saved board."

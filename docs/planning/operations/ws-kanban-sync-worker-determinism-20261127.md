@@ -8,7 +8,7 @@ Evidence class: local, synthetic, in-process tests only
 
 `tests/sync_worker.test.ts` advanced its fake clock and then waited for ten real 2 ms timers. That made
 20 ms of loaded-machine filesystem time part of every worker assertion. The existing
-[seventh-review evidence](ws-kanban-github-sync-status-20261127.md#limits-and-deviations) records the
+seventh-review evidence records the
 same boundary causing the peer-change test to fail 5 of 6 focused runs before a bounded event-loop
 drain was added.
 

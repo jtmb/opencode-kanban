@@ -1,4 +1,4 @@
-import { Show, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
+import { ErrorBoundary, Show, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
 import { accessReason, type AccessRecord } from "../gui/access"
 import { KanbanSettings } from "../gui/settings-ipc"
 import { emptyBoard, encodeBoard } from "../model"
@@ -7,6 +7,7 @@ import { repoName, SYNC_INTERVALS } from "../sync/config"
 import { cleanValue } from "../sync/projection"
 import { boardRpc, errorText } from "./controller"
 import { GitHubConflictReview, useGitHubSync } from "./github-sync"
+import { formatSettingsDiagnostic } from "./settings-diagnostic"
 
 export const GITHUB_SYNC_PAGE = "github-sync"
 type Context = Parameters<typeof boardRpc>[0]
@@ -18,14 +19,36 @@ const intervals = SYNC_INTERVALS.map((ms, i) => ({
   value: String(ms), label: ["15 seconds", "30 seconds", "1 minute", "2 minutes", "5 minutes"][i]!,
 }))
 
-export function GitHubSettings(props: { ctx: Context; shortcut: Accessor<SettingsTarget | undefined>; user: string }) {
+type SettingsProps = { ctx: Context; shortcut: Accessor<SettingsTarget | undefined>; user: string }
+
+function settingsFallback(ctx: Context, error: unknown, reset: () => void) {
+  console.error(formatSettingsDiagnostic(error))
+  return <>
+    <p role="alert">Could not show Kanban sync settings: {errorText(error)}</p>
+    <ctx.ui.Button variant="ghost" onClick={reset}>Retry settings</ctx.ui.Button>
+  </>
+}
+
+export function GitHubSettings(props: SettingsProps) {
+  return <ErrorBoundary fallback={(error, reset) => settingsFallback(props.ctx, error, reset)}>
+    <GitHubSettingsPage {...props} />
+  </ErrorBoundary>
+}
+
+// The Desktop Select interpolates option values into quoted CSS selectors.
+// Keep the internal board key (which contains a newline) out of its menu.
+const selectKey = (location: ProjectLocation) => encodeURIComponent(JSON.stringify(locationKey(location)))
+
+function GitHubSettingsPage(props: SettingsProps) {
   const ctx = props.ctx
   const [choice, setChoice] = createSignal<string>()
   const choices = createMemo(() => {
     const projects = new Map<string, SettingsTarget>()
     for (const session of ctx.sessions.list()) {
       const location = !session.pending && projectLocation(session)
-      if (location && !projects.has(locationKey(location))) projects.set(locationKey(location), {
+      if (!location) continue
+      const key = selectKey(location)
+      if (!projects.has(key)) projects.set(key, {
         sessionID: session.id, location, directory: sessionDirectory(session) ?? location.directory,
       })
     }
@@ -38,7 +61,7 @@ export function GitHubSettings(props: { ctx: Context; shortcut: Accessor<Setting
   return <ctx.ui.SettingsLayout title="GitHub Sync" description="Share this project's Kanban board through an existing private GitHub repository.">
     <ctx.ui.SettingsSection title="Project">
       <ctx.ui.SettingsRow id="kanban-sync-project" title="OpenCode project" description="Only the selected project's board can be changed.">
-        <ctx.ui.Select label="OpenCode project" value={target() && locationKey(target()!.location)}
+        <ctx.ui.Select label="OpenCode project" value={target() && selectKey(target()!.location)}
           placeholder={target() ? projectName(target()!.location.directory) : "Choose a project"}
           options={[...choices()].map(([value, { location }]) => ({
             value, label: `${projectName(location.directory)} — ${ctx.servers.get(location.server)?.name ?? location.server} — ${location.directory}`,
@@ -48,9 +71,14 @@ export function GitHubSettings(props: { ctx: Context; shortcut: Accessor<Setting
         {target() ? ctx.servers.get(target()!.location.server)?.name ?? target()!.location.server : "No project selected"}
       </ctx.ui.SettingsRow>
     </ctx.ui.SettingsSection>
-    <Show when={target()} keyed fallback={<p>Open a session in the project, then choose it here or use the Board shortcut.</p>}>
-      {(selected) => <ProjectSettings ctx={ctx} target={selected} user={props.user} />}
-    </Show>
+    {/* Keep one DOM parent when the picker replaces its empty state or a project's section list. */}
+    <div style={{ display: "contents" }}>
+      <Show when={target()} keyed fallback={<p>Open a session in the project, then choose it here or use the Board shortcut.</p>}>
+        {(selected) => <ErrorBoundary fallback={(error, reset) => settingsFallback(ctx, error, reset)}>
+          <ProjectSettings ctx={ctx} target={selected} user={props.user} />
+        </ErrorBoundary>}
+      </Show>
+    </div>
   </ctx.ui.SettingsLayout>
 }
 
@@ -72,6 +100,7 @@ function ProjectSettings(props: { ctx: Context; target: SettingsTarget; user: st
   const [chosen, setChosen] = createSignal<string>()
   const [preview, setPreview] = createSignal<Preview>()
   const [message, setMessage] = createSignal<string>()
+  const [pauseMessage, setPauseMessage] = createSignal<string>()
   const [busy, setBusy] = createSignal(false)
   const sync = useGitHubSync({ ctx, sessionID: () => target.sessionID, user: props.user }, () => target.location, () => target.directory)
   const scope = (id: string) => ({ ...request, server: "sidecar" as const, projectID: id })
@@ -84,12 +113,12 @@ function ProjectSettings(props: { ctx: Context; target: SettingsTarget; user: st
     setConfig(value.config)
     setBound(value.bound)
   }
-  const run = async (fn: () => Promise<void>) => {
+  const run = async (fn: () => Promise<void>, report: (text?: string) => void = setMessage) => {
     if (busy() || signal.aborted) return
     setBusy(true)
-    setMessage(undefined)
+    report(undefined)
     try { await fn() } catch (error) {
-      if (!signal.aborted) setMessage(errorText(error))
+      if (!signal.aborted) report(errorText(error))
     } finally { if (!signal.aborted) setBusy(false) }
   }
   const visit = async () => {
@@ -115,12 +144,14 @@ function ProjectSettings(props: { ctx: Context; target: SettingsTarget; user: st
         : (await client.read(scope(id), { signal }), { owner: true, code: "owner", reason: accessReason("owner") } as AccessRecord)
     } catch (error) {
       if (signal.aborted) return
-      setAccess({ owner: false, code: "host-unavailable", reason: accessReason("host-unavailable"), failed: "ipc", detail: errorText(error) })
+      const detail = errorText(error)
+      setAccess({ owner: false, code: "host-unavailable", reason: accessReason("host-unavailable"), failed: "ipc", detail })
+      setMessage(`Could not check Kanban sync access: ${detail}`)
       return
     }
     if (signal.aborted) return
-    setAccess(result)
     if (result.owner) await client.read(scope(id), { signal })
+    if (!signal.aborted) setAccess(result)
   }
   void run(visit)
   const verifyProject = (result: { projectID: string }) => {
@@ -147,7 +178,9 @@ function ProjectSettings(props: { ctx: Context; target: SettingsTarget; user: st
     return result.preview
   }
   const save = async (next: Config) => {
-    await ipc().writeProject({ ...authorized(), config: { ...next, mode: next.mode ?? "join" } }, { signal })
+    if (await ipc().writeProject({ ...authorized(), config: { ...next, mode: next.mode ?? "join" } }, { signal }) !== true) {
+      throw new Error("Desktop did not confirm the settings write.")
+    }
   }
   const change = (patch: Partial<Config>) => run(async () => {
     const existing = config()
@@ -156,7 +189,11 @@ function ProjectSettings(props: { ctx: Context; target: SettingsTarget; user: st
     if (signal.aborted) return
     verifyProject(await rpc().syncReload(request, options))
     await readInfo()
-  })
+    if (patch.paused !== undefined && !signal.aborted && config()?.paused !== patch.paused) {
+      throw new Error("The server still reports the previous pause setting.")
+    }
+  }, patch.paused === undefined ? setMessage : (error) => setPauseMessage(error
+    ? `Could not ${patch.paused ? "pause" : "resume"} automatic sync: ${error}` : undefined))
   const connect = (mode: "seed" | "join") => run(async () => {
     const savedScope = authorized()
     const ready = await test()
@@ -205,12 +242,12 @@ function ProjectSettings(props: { ctx: Context; target: SettingsTarget; user: st
         {busy() ? "Checking who can change sync settings…"
           : access()?.reason ?? "This project's session could not be checked. Open a session in this project and choose it again."}
       </p>
-      <Show when={!busy() && access() && !access()!.owner}>
+      <Show when={!busy() && !owner() && (access() || message())}>
         <ctx.ui.Button size="small" variant="ghost" onClick={() => void run(visit)}>Check again</ctx.ui.Button>
-        <details data-kb-sync-diagnostic="">
+        <Show when={access()} keyed>{(result) => <details data-kb-sync-diagnostic="">
           <summary>Access details</summary>
-          <ctx.ui.Code content={`${access()!.code} · ${access()!.failed ?? "check"}: ${access()!.detail ?? "no values recorded"}`} />
-        </details>
+          <ctx.ui.Code content={`${result.code} · ${result.failed ?? "check"}: ${result.detail ?? "no values recorded"}`} />
+        </details>}</Show>
       </Show>
     </Show>
     <ctx.ui.SettingsSection title="Connection">
@@ -270,6 +307,7 @@ function ProjectSettings(props: { ctx: Context; target: SettingsTarget; user: st
       <ctx.ui.SettingsRow id="kanban-sync-pause" title="Pause automatic sync" description="An update already submitted may still land. Pending edits are kept.">
         <Show when={owner() && config()}>{button(config()?.paused ? "Resume" : "Pause", () => void change({ paused: !config()?.paused }))}</Show>
       </ctx.ui.SettingsRow>
+      <Show when={pauseMessage()}>{(text) => <p role="alert">{text()}</p>}</Show>
     </ctx.ui.SettingsSection>
     <ctx.ui.SettingsSection title="Status and recovery">
       <ctx.ui.SettingsRow id="kanban-sync-status" title="Status" description={sync.status()?.message}>

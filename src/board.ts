@@ -462,6 +462,17 @@ export function groupCards(board: Board, cards: readonly Card[], mode: Swimlane)
   return [...lanes.values()].sort((a, b) => order(a) - order(b) || a.label.localeCompare(b.label))
 }
 
+/**
+ * The cards the board draws. Subtasks live inside their ticket, so only the topmost card of each tree is drawn;
+ * a filter that matches a subtask draws its ticket. The epic swimlane lists every card under its epic instead.
+ */
+export function boardCards(board: Board, filters: Filters, mode: Swimlane): Card[] {
+  const matches = filterCards(board.cards, filters)
+  if (mode === "epic") return matches
+  const top = new Set(matches.map((card) => ancestors(board, card).at(-1)?.id ?? card.id))
+  return board.cards.filter((card) => top.has(card.id))
+}
+
 export interface WipState {
   count: number
   limit: number | null
@@ -469,9 +480,9 @@ export interface WipState {
 }
 
 /** WIP limits are advisory, as in Ingenium: a warning, never a block. */
-export function wipState(board: Board, columnId: string): WipState {
+export function wipState(board: Board, columnId: string, cards: readonly Card[] = board.cards): WipState {
   const limit = findColumn(board, columnId)?.wipLimit ?? null
-  const count = board.cards.filter((card) => card.columnId === columnId).length
+  const count = cards.filter((card) => card.columnId === columnId).length
   return { count, limit, over: limit !== null && count > limit }
 }
 
@@ -769,6 +780,57 @@ export function children(board: Board, id: string): Card[] {
   return board.cards.filter((card) => card.parentId === id).sort(compareCards)
 }
 
+/** A subtask's title without the topic its parent's title starts with: "Agent Office T7" under "Agent Office — all work" is "T7". */
+export function shortTitle(title: string, parent: string): string {
+  const topic = parent.split(/\s+[—–|-]\s+|:\s+/)[0]!.trim()
+  if (topic.length < 3 || topic === parent.trim() || !title.toLowerCase().startsWith(topic.toLowerCase())) return title
+  const rest = title.slice(topic.length)
+  // A one-word topic must be set off by punctuation, so "Fix the login" under "Fix — auth" stays whole.
+  if (!(/\s/.test(topic) ? /^(\s|:)/ : /^(\s+[—–|-]\s|:)/).test(rest)) return title
+  const short = rest.replace(/^[\s—–|:-]+/, "")
+  return short ? short[0]!.toUpperCase() + short.slice(1) : title
+}
+
+/** Rows of one part of a subtask tree, indented under their nearest ancestor in that part. `under` names a parent that is elsewhere. */
+export function nestRows(board: Board, top: string, cards: readonly Card[]): { card: Card; depth: number; under?: string }[] {
+  const depth = new Map<string, number>()
+  return cards.map((card) => {
+    const near = ancestors(board, card).find((parent) => depth.has(parent.id))
+    const above = near && depth.get(near.id)
+    const level = above === undefined ? 0 : above + 1
+    depth.set(card.id, level)
+    const under = card.parentId && card.parentId !== top && near?.id !== card.parentId ? getCard(board, card.parentId)?.title : undefined
+    return { card, depth: level, ...(under && { under }) }
+  })
+}
+
+/** Parent ID to direct children. Build it once when asking about many cards. */
+export function childMap(board: Board): Map<string, Card[]> {
+  const below = new Map<string, Card[]>()
+  for (const card of board.cards) {
+    if (!card.parentId) continue
+    const list = below.get(card.parentId)
+    if (list) list.push(card)
+    else below.set(card.parentId, [card])
+  }
+  return below
+}
+
+/** Every card below `id`, each parent followed by its own children, with its depth (0 = direct child). */
+export function descendants(board: Board, id: string, below = childMap(board)): { card: Card; depth: number }[] {
+  const column = new Map(board.columns.map((item, index) => [item.id, index]))
+  const seen = new Set([id])
+  const walk = (parent: string, depth: number): { card: Card; depth: number }[] =>
+    [...(below.get(parent) ?? [])]
+      .sort((a, b) => (column.get(a.columnId) ?? 0) - (column.get(b.columnId) ?? 0) || compareCards(a, b))
+      .flatMap((card) => {
+        if (seen.has(card.id)) return []
+        seen.add(card.id)
+        return [{ card, depth }, ...walk(card.id, depth + 1)]
+      })
+  return walk(id, 0)
+}
+
 export function ancestors(board: Board, card: Card): Card[] {
   const out: Card[] = []
   const seen = new Set([card.id])
@@ -929,5 +991,6 @@ export function counts(board: Board, cardId: string) {
     comments: board.comments.filter((c) => c.cardId === cardId).length,
     links: board.links.filter((l) => l.cardId === cardId).length,
     children: board.cards.filter((card) => card.parentId === cardId).length,
+    childrenDone: board.cards.filter((card) => card.parentId === cardId && isDoneColumn(board, card.columnId)).length,
   }
 }

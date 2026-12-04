@@ -8,6 +8,4 @@ This short index points to durable, source-backed project decisions shared by Co
 
 - [Board lives in server-side plugin storage](docs/memory/board-on-server.md)
 
-- [Kanban boards sync through one private GitHub repository](docs/memory/github-sync.md)
-
 - [Move column names stay local to preserve shared schema-2 compatibility](docs/memory/move-activity-sync-compatibility.md)

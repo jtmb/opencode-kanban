@@ -74,6 +74,23 @@ const sheet = `
 .kb-field { width: 100%; }
 .kb-scroll:focus-visible { outline: 2px solid ${focus}; outline-offset: -2px; }
 .kb-link { color: inherit; text-decoration: underline; text-decoration-color: ${border}; background: none; border: 0; padding: 0; font: inherit; text-align: left; }
+.kb-sub { container-type: inline-size; border-top: 0.5px solid ${border}; padding-top: 4px; }
+.kb-sub[data-full] { border-top: 0; padding-top: 0; }
+.kb-sub-fold { display: flex; gap: 4px; align-items: center; width: 100%; min-height: 24px; padding: 0 2px; box-sizing: border-box; color: inherit; background: none; border: 0; border-radius: 6px; font: inherit; text-align: left; }
+.kb-sub-list { display: flex; flex-direction: column; gap: 4px; margin-top: 6px; }
+.kb-sub-item { display: flex; gap: 8px; align-items: center; min-width: 0; }
+.kb-sub-row { display: flex; align-items: center; gap: 6px; flex: 1; min-width: 0; padding: 5px 8px; box-sizing: border-box; color: inherit; background: ${layer1}; border: 0; border-radius: 6px; box-shadow: 0 0 0 0.5px ${border}; font: inherit; text-align: left; }
+.kb-sub-type { display: inline-flex; flex-shrink: 0; color: ${faint}; }
+.kb-sub-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kb-sub-meta { display: flex; gap: 6px; align-items: center; justify-content: flex-end; max-width: 45%; flex-shrink: 0; min-width: 0; }
+.kb-sub-dot { display: inline-flex; }
+.kb-sub-tag { min-width: 0; max-width: 100%; height: 16px; line-height: 16px; padding: 0 5px; border-radius: 2px; font-weight: 530; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; box-sizing: border-box; }
+.kb-sub-status { flex: 0 1 auto; max-width: 45%; min-width: 0; overflow: hidden; }
+.kb-sub-row:hover, .kb-sub-fold:hover { background-color: ${hover}; }
+.kb-sub-row:focus-visible, .kb-sub-fold:focus-visible { outline: 2px solid ${focus}; outline-offset: -2px; }
+/* Narrow cards keep one line: a coloured dot stands for the status, whose name is in the row label. */
+@container (max-width: 279px) { .kb-sub-tag { display: none; } }
+@container (min-width: 280px) { .kb-sub-dot { display: none; } }
 .kb-link:hover { text-decoration-color: currentColor; }
 .kb-link:focus-visible { outline: 2px solid ${focus}; outline-offset: 2px; border-radius: 4px; }
 .kb-mark { background: color-mix(in srgb, ${warning} 30%, transparent); color: inherit; border-radius: 2px; }

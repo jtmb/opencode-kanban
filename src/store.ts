@@ -122,8 +122,10 @@ export interface Prefs {
   swimlane: Swimlane
   sortKey: SortKey
   sortDir: "asc" | "desc"
+  /** List subtasks under their parent card on the board. */
+  subtasks: boolean
 }
-export const DEFAULT_PREFS: Prefs = { density: "rich", swimlane: "none", sortKey: "updated", sortDir: "desc" }
+export const DEFAULT_PREFS: Prefs = { density: "rich", swimlane: "none", sortKey: "updated", sortDir: "desc", subtasks: true }
 export const PrefsSchema = Schema.Struct({ json: Schema.String })
 
 export function decodePrefs(json: string | undefined): Prefs {
@@ -140,6 +142,7 @@ export function decodePrefs(json: string | undefined): Prefs {
         ? (value.sortKey as SortKey)
         : DEFAULT_PREFS.sortKey,
       sortDir: value.sortDir === "asc" ? "asc" : "desc",
+      subtasks: value.subtasks !== false,
     }
   } catch {
     return { ...DEFAULT_PREFS }

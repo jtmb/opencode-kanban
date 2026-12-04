@@ -50,6 +50,15 @@ test("Desktop main confines writes, verifies project scope and refuses to replac
     expect(await readdir(home)).toEqual(["sync.json"])
     if (process.platform !== "win32") expect((await lstat(file)).mode & 0o777).toBe(0o600)
     expect(await writer.read(scope, caller)).toEqual([{ projectID: scope.projectID, name: "A fixture" }])
+    const seeded = { ...config("seed"), boardId: "seed-fixture" }
+    const seedScope = { ...scope, projectID: "project-seed" }
+    const seedWriter = settingsHandlers(async () => ({ owner: true, code: "owner", reason: "Fixture" }), { file, home })
+    expect(await seedWriter.writeProject({ ...seedScope, config: { ...seeded, paused: true } }, caller)).toBe(true)
+    const pausedSeed = (await readConfigFile(file))[seedScope.projectID]!
+    expect(pausedSeed.paused).toBe(true)
+    expect(await seedWriter.writeProject({ ...seedScope, config: { ...pausedSeed, paused: false } }, caller)).toBe(true)
+    expect((await readConfigFile(file))[seedScope.projectID]).toEqual(seeded)
+    await seedWriter.removeProject(seedScope, caller)
     for (const patch of [{ branch: "other" }, { repo: { id: "321", nameWithOwner: "other/data" } }]) {
       await expect(writer.writeProject({ ...scope, config: { ...config(), ...patch } }, caller)).rejects.toThrow("Disconnect")
     }

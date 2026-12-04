@@ -30,6 +30,7 @@ import {
 import { cleanValue, equal, order, projectBoard, stableStringify, type SharedBoard } from "./projection"
 import type { Accepted } from "./receipts"
 import type { Conflict } from "./changes"
+import { allAccepted, loadBoardEpochs, MAX_BOARD_EPOCHS, preservesReceipts } from "./epochs"
 
 export const BOARD_FILE_MAX = 2 * 1024 * 1024
 export const LEGACY_PATH = "board.json"
@@ -45,6 +46,8 @@ export type BoardFile = {
   board: SharedBoard
   accepted: Accepted
   conflicts: Conflict[]
+  /** Required only when the index points to sealed history. Old codecs reject the extra key. */
+  epochCount?: number
 }
 
 export type LibraryErrorCode =
@@ -108,7 +111,9 @@ export function validateBoardFile(bytes: string | Uint8Array, expected: { projec
     doc = JSON.parse(typeof bytes === "string" ? bytes : new TextDecoder("utf-8", { fatal: true }).decode(bytes))
   } catch { return { error: "corrupt" } }
   doc = normalizeRemoteMoveNames(doc)
-  if (!object(doc) || !exact(doc, FILE_KEYS)) return { error: "corrupt" }
+  if (!object(doc) || !exact(doc, `${FILE_KEYS}${Object.hasOwn(doc, "epochCount") ? " epochCount" : ""}`)) return { error: "corrupt" }
+  if (Object.hasOwn(doc, "epochCount") &&
+      (!Number.isSafeInteger(doc.epochCount) || Number(doc.epochCount) < 1 || Number(doc.epochCount) > MAX_BOARD_EPOCHS)) return { error: "corrupt" }
   if (doc.schema !== 2) return { error: "schema" }
   if (doc.projectId !== expected.projectId) return { error: "project" }
   if (!safeLabel(doc.projectName, 200) || !version(doc.version) || !isoStamp(doc.updatedAt)) return { error: "version" }
@@ -120,6 +125,7 @@ export function validateBoardFile(bytes: string | Uint8Array, expected: { projec
     schema: 2, projectId: doc.projectId as string, projectName: doc.projectName as string,
     version: doc.version as number, updatedAt: doc.updatedAt as string, boardId: checked.value.boardId,
     board: checked.value.board, accepted: checked.value.accepted, conflicts: checked.value.conflicts,
+    ...(typeof doc.epochCount === "number" && { epochCount: doc.epochCount }),
   } }
 }
 
@@ -214,14 +220,17 @@ export function boardLibrary(deps: LibraryDependencies) {
     return current.index
   }
 
-  async function readEntry(entry: IndexEntry, at: string): Promise<{ file: BoardFile; text: string }> {
+  async function readEntry(entry: IndexEntry, at: string, index: BoardIndex): Promise<{ file: BoardFile; text: string; accepted: Accepted }> {
     const text = await readText(entry.file, at)
     if (text === undefined) throw new BoardLibraryError("board_missing")
     const parsed = validateBoardFile(text, { projectId: entry.id })
     if ("error" in parsed) throw new BoardLibraryError(parsed.error === "project" || parsed.error === "version"
       ? "inconsistent" : "board_invalid")
     if (parsed.value.projectName !== entry.name) throw new BoardLibraryError("inconsistent")
-    return { file: parsed.value, text: stableStringify(parsed.value) }
+    try {
+      const sealed = await loadBoardEpochs(entry.id, parsed.value.epochCount, index.receiptEpochs, (path) => readText(path, at))
+      return { file: parsed.value, text: stableStringify(parsed.value), accepted: allAccepted(parsed.value.accepted, sealed) }
+    } catch { throw new BoardLibraryError("board_invalid") }
   }
 
   async function write(files: { path: string; text: string }[], at: string, message: string): Promise<string> {
@@ -269,7 +278,7 @@ export function boardLibrary(deps: LibraryDependencies) {
       const at = now()
       const index = current.index ?? emptyIndex(at)
       const existing = entryById(index, input.project.id)
-      if (existing) return { entry: existing, file: (await readEntry(existing, current.head)).file, head: current.head, created: false }
+      if (existing) return { entry: existing, file: (await readEntry(existing, current.head, index)).file, head: current.head, created: false }
       if (archivedById(index, input.project.id)) throw new BoardLibraryError("already_archived")
       const added = addProject(index, input.project, at)
       if ("error" in added) throw new BoardLibraryError(added.error)
@@ -285,15 +294,15 @@ export function boardLibrary(deps: LibraryDependencies) {
       return { entry: added.entry, file: sealed.value, head: next, created: true }
     },
 
-    async read(id: string): Promise<{ entry: IndexEntry; file: BoardFile; text: string; head: string }> {
+    async read(id: string): Promise<{ entry: IndexEntry; file: BoardFile; text: string; accepted: Accepted; head: string }> {
       const current = await snapshot()
       const index = requireIndex(current)
       const archived = archivedById(index, id)
       if (archived) throw new BoardLibraryError("archived")
       const entry = entryById(index, id)
       if (!entry) throw new BoardLibraryError("unknown_project")
-      const { file, text } = await readEntry(entry, current.head)
-      return { entry, file, text, head: current.head }
+      const { file, text, accepted } = await readEntry(entry, current.head, index)
+      return { entry, file, text, accepted, head: current.head }
     },
 
     /**
@@ -306,7 +315,10 @@ export function boardLibrary(deps: LibraryDependencies) {
       const index = requireIndex(current)
       const entry = entryById(index, id)
       if (!entry) throw new BoardLibraryError(archivedById(index, id) ? "archived" : "unknown_project")
-      const saved = await readEntry(entry, current.head)
+      const saved = await readEntry(entry, current.head, index)
+      // Only the wired replay path may advance an epoch-aware receipt set.
+      if (input.accepted && (saved.file.epochCount ? !equal(input.accepted, saved.file.accepted) :
+        !preservesReceipts(saved.accepted, input.accepted))) throw new BoardLibraryError("unsafe")
       if (saved.file.version !== expectedVersion) throw new BoardLibraryError("version_conflict")
       const stamp = bump(saved.file.updatedAt, at && isoStamp(at) ? at : now())
       const file: BoardFile = {
@@ -326,7 +338,7 @@ export function boardLibrary(deps: LibraryDependencies) {
       const index = requireIndex(current)
       const entry = entryById(index, id)
       if (!entry) throw new BoardLibraryError("unknown_project")
-      const saved = await readEntry(entry, current.head)
+      const saved = await readEntry(entry, current.head, index)
       const renamed = renameProject(index, id, name, bump(index.updatedAt, now()))
       if ("error" in renamed) throw new BoardLibraryError(renamed.error)
       const file: BoardFile = { ...saved.file, projectName: renamed.entry.name, version: saved.file.version + 1,
@@ -346,7 +358,7 @@ export function boardLibrary(deps: LibraryDependencies) {
       const index = requireIndex(current)
       const entry = entryById(index, id)
       if (!entry) throw new BoardLibraryError("unknown_project")
-      const saved = await readEntry(entry, current.head)
+      const saved = await readEntry(entry, current.head, index)
       const moved = migrateEntrySlug(index, id, bump(index.updatedAt, now()))
       if ("error" in moved) throw new BoardLibraryError(moved.error)
       if (moved.entry.file === entry.file) return { entry, previous: entry.file, head: current.head }
@@ -369,7 +381,7 @@ export function boardLibrary(deps: LibraryDependencies) {
       const index = requireIndex(current)
       const entry = entryById(index, id)
       if (!entry) throw new BoardLibraryError(archivedById(index, id) ? "already_archived" : "unknown_project")
-      const saved = await readEntry(entry, current.head)
+      const saved = await readEntry(entry, current.head, index)
       const archived = archiveProject(index, id, bump(index.updatedAt, now()))
       if ("error" in archived) throw new BoardLibraryError(archived.error)
       const next = await write([indexFiles(archived.index),
@@ -397,9 +409,8 @@ export function boardLibrary(deps: LibraryDependencies) {
       const index = current.index ?? emptyIndex(at)
       const existing = entryById(index, input.project.id)
       if (existing) {
-        const board = await readText(existing.file, current.head)
-        if (board !== undefined) return { migrated: false, entry: existing, head: current.head }
-        throw new BoardLibraryError("inconsistent")
+        await readEntry(existing, current.head, index)
+        return { migrated: false, entry: existing, head: current.head }
       }
       if (archivedById(index, input.project.id)) throw new BoardLibraryError("already_archived")
       const legacyHead = await deps.transport.head(repo, legacyBranch).catch(mapError)
@@ -453,7 +464,7 @@ export function boardLibrary(deps: LibraryDependencies) {
       const projects: { id: string; name: string; file: string; present: boolean; updatedAt: string | null }[] = []
       for (const entry of index.projects) {
         try {
-          const { file } = await readEntry(entry, current.head)
+          const { file } = await readEntry(entry, current.head, index)
           projects.push({ id: entry.id, name: entry.name, file: entry.file, present: true, updatedAt: file.updatedAt })
         } catch (error) {
           projects.push({ id: entry.id, name: entry.name, file: entry.file, present: false, updatedAt: null })
@@ -462,15 +473,14 @@ export function boardLibrary(deps: LibraryDependencies) {
       }
       const archived: { id: string; name: string; file: string; archive: string; present: boolean; updatedAt: string | null }[] = []
       for (const entry of index.archived) {
-        const copy = await readText(entry.archive, current.head)
-        let updatedAt: string | null = null
-        if (copy !== undefined) {
-          const parsed = validateBoardFile(copy, { projectId: entry.id })
-          if (!("error" in parsed)) updatedAt = parsed.value.updatedAt
+        try {
+          const { file } = await readEntry({ ...entry, file: entry.archive }, current.head, index)
+          archived.push({ id: entry.id, name: entry.name, file: entry.file, archive: entry.archive, present: true,
+            updatedAt: file.updatedAt })
+        } catch (error) {
+          archived.push({ id: entry.id, name: entry.name, file: entry.file, archive: entry.archive, present: false, updatedAt: null })
+          problems.push(`${entry.id}: ${error instanceof BoardLibraryError && error.code === "board_missing" ? "archive_missing" : "archive_invalid"}`)
         }
-        archived.push({ id: entry.id, name: entry.name, file: entry.file, archive: entry.archive, present: copy !== undefined,
-          updatedAt })
-        if (copy === undefined) problems.push(`${entry.id}: archive_missing`)
       }
       const known = new Set<string>([INDEX_PATH, ...index.projects.map((entry) => entry.file),
         ...index.archived.flatMap((entry) => [entry.file, entry.archive])])

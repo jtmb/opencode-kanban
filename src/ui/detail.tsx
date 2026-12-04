@@ -4,7 +4,7 @@ import { For, Show, createEffect, createMemo, createSignal, on, onMount } from "
 import {
   activityFor,
   ancestors,
-  children,
+  descendants,
   describeActivity,
   evaluateFormula,
   fieldValuesByName,
@@ -34,6 +34,7 @@ import { confirmDelete } from "./board"
 import type { Controller } from "./controller"
 import { MentionTextarea } from "./mention-input"
 import { loadAgents, openLinkedChat, openStartSessionDialog } from "./session-link"
+import { SubtaskList } from "./subtasks"
 import { LinkedStatuses } from "./swarm"
 import {
   border,
@@ -128,6 +129,14 @@ export function CardDetail(props: { c: Controller; cardId: string; onBack: () =>
     const current = card()
     return !!d && !!current && JSON.stringify(d) !== JSON.stringify(draftOf(current))
   })
+
+  // Opening another card replaces this one, so unsaved edits ask first, as Back does.
+  const openOther = (id: string) => {
+    if (!dirty()) return props.onOpen(id)
+    void c.ctx.dialogs
+      .confirm({ title: "Discard changes?", description: "Your edits to this card are not saved.", confirm: "Discard", danger: true })
+      .then((ok: boolean) => ok && props.onOpen(id))
+  }
 
   const save = async () => {
     if (saving()) return
@@ -239,7 +248,7 @@ export function CardDetail(props: { c: Controller; cardId: string; onBack: () =>
               <For each={ancestors(c.board(), card()!).reverse()}>
                 {(parent) => (
                   <>
-                    <button type="button" class="kb-link" onClick={() => props.onOpen(parent.id)}>
+                    <button type="button" class="kb-link" onClick={() => openOther(parent.id)}>
                       {parent.title}
                     </button>
                     <span aria-hidden="true">›</span>
@@ -301,6 +310,7 @@ export function CardDetail(props: { c: Controller; cardId: string; onBack: () =>
             </Field>
           </div>
 
+          <ChildCards c={c} card={card()!} onOpen={openOther} />
           <Section
             title="Description"
             actions={
@@ -414,8 +424,7 @@ export function CardDetail(props: { c: Controller; cardId: string; onBack: () =>
             </Section>
           </Show>
 
-          <ChildCards c={c} card={card()!} onOpen={props.onOpen} />
-          <Links c={c} card={card()!} onOpen={props.onOpen} />
+          <Links c={c} card={card()!} onOpen={openOther} />
           <Sessions c={c} card={card()!} />
           <Comments c={c} card={card()!} agents={agents} />
           <ActivityLog c={c} card={card()!} />
@@ -541,22 +550,12 @@ function Row(props: { children: any }) {
 }
 
 function ChildCards(props: { c: Controller; card: Card; onOpen: (id: string) => void }) {
-  const list = () => children(props.c.board(), props.card.id)
+  const list = () => descendants(props.c.board(), props.card.id)
   return (
     <Show when={list().length || props.card.issueType === "epic" || props.card.issueType === "story"}>
-      <Section title="Child cards">
-        <Show when={list().length} fallback={<div style={{ color: faint, ...font.body }}>No child cards. Set another card's parent to this one.</div>}>
-          <For each={list()}>
-            {(child) => (
-              <Row>
-                <span style={{ color: faint, ...font.meta, "min-width": "52px" }}>{ISSUE_TYPE_LABEL[child.issueType]}</span>
-                <button type="button" class="kb-link" style={{ flex: 1 }} onClick={() => props.onOpen(child.id)}>
-                  {child.title}
-                </button>
-                <span style={{ color: faint, ...font.meta }}>{props.c.board().columns.find((col) => col.id === child.columnId)?.name}</span>
-              </Row>
-            )}
-          </For>
+      <Section title="Subtasks">
+        <Show when={list().length} fallback={<div style={{ color: faint, ...font.body }}>No subtasks. Set another card's parent to this one.</div>}>
+          <SubtaskList c={props.c} parent={props.card} rows={list()} onOpen={props.onOpen} full />
         </Show>
       </Section>
     </Show>

@@ -5,7 +5,8 @@ import { BOARD_VERSION, FIELD_TYPES, ISSUE_TYPES, PRIORITIES } from "../model"
 import { applyOps, stripMoveNameSnapshotsFromOp, type Conflict, type PendingOp } from "./changes"
 import { syncIdentifier, validateConfig, type BoundSyncConfig, type SyncConfig } from "./config"
 import { cleanValue, equal, order, projectBoard, stableStringify, stripMoveNameSnapshots, type SharedBoard } from "./projection"
-import { addAccepted, isAccepted, MAX_ACCEPTED_IDS, operationId, type Accepted } from "./receipts"
+import { addAccepted, MAX_ACCEPTED_IDS, operationId, type Accepted } from "./receipts"
+import { allAccepted, splitAccepted, type EpochBatch } from "./epochs"
 
 export const MAX_REMOTE_BYTES = 2 * 1024 * 1024
 export const MAX_REMOTE_CONFLICTS = 100
@@ -234,6 +235,7 @@ const messages = {
   unsafe: "The GitHub binding, history, response, or board is unsafe.",
   schema: "Unsupported shared-board format. Update the Kanban plugin on every computer. Nothing was published.",
   receipt_window_full: "The shared board’s receipt window is full. Nothing was published; queued edits are still saved locally.",
+  receipt_epoch_invalid: "The sealed Kanban receipts are missing, corrupt, or inconsistent. Nothing was published.",
   conflict: "The GitHub branch moved. Read the latest board before retrying.",
   legacy_layout: "This repository still uses the old one-file-per-branch layout. Migrate it explicitly before syncing.",
   not_default_branch: "Every Kanban board must live on the repository's default branch. Nothing was changed.",
@@ -307,7 +309,8 @@ export type CommitRequest = {
 )
 export const MAX_COMMIT_FILES = 64
 export const MAX_COMMIT_BYTES = 8 * 1024 * 1024
-export type RemoteValue = { value: RemoteDocument; commit: string }
+export type RemoteValue = { value: RemoteDocument; commit: string; sealed?: Accepted }
+export type ReplayCommit = (ref: RepoRef, request: CommitRequest, batches: readonly EpochBatch[]) => Promise<{ head: string }>
 /** A conditional REST answer. `notModified` means GitHub replied 304: no body, no decode. */
 export type ConditionalPoll<T> =
   | { notModified: true; pollAfterMs?: number }
@@ -322,6 +325,8 @@ export interface GitHubTransport {
   /** A directory listing at an exact commit. Read-only and optional; used by verify/status only. */
   list?(ref: RepoRef, branch: string, path: string, atCommit?: string): Promise<{ entries: DirectoryEntry[]; commit: string }>
   proveAbsent?(ref: RepoRef, path: string, commit: string): Promise<void>
+  /** Create only; never update an existing branch. Used for an explicit migration backup. */
+  createBackupBranch?(ref: RepoRef, branch: string, head: string): Promise<void>
   commit(ref: RepoRef, request: CommitRequest): Promise<{ head: string }>
   check(ref: RepoRef): Promise<{ connected: boolean; private: boolean; account: string; writeAccess: "verified" | "unverified" }>
   /** Worker must prove that a newly observed head extends its saved last good head. */
@@ -382,6 +387,9 @@ function retryDelay(headers: string, now: number) {
 
 const CREATE = `mutation($input: CreateCommitOnBranchInput!) {
   createCommitOnBranch(input: $input) { commit { oid } }
+}`
+const CREATE_BACKUP = `mutation($input: CreateRefInput!) {
+  createRef(input: $input) { ref { name prefix target { oid } } }
 }`
 const FIND_BRANCH = `query($repo: ID!, $ref: String!) {
   node(id: $repo) { ... on Repository {
@@ -449,6 +457,8 @@ export function createGitHubTransport(run: CommandRunner = runGh, now: () => num
     if (response.http === 304) return fail("unsafe")
     return response.body
   }
+  const graphql = async (request: unknown) =>
+    parseObject(await api("graphql", ["--method", "POST", "--input", "-"], JSON.stringify(request)))
   async function metadataFor(name: string) {
     if (!safeRefPart(name) || !repoName.test(name)) return fail("unsafe")
     const endpoint = `repos/${name}`
@@ -585,6 +595,18 @@ export function createGitHubTransport(run: CommandRunner = runGh, now: () => num
       }
       return fail("unsafe")
     },
+    async createBackupBranch(ref, branch, head) {
+      if (!safeBranch(branch) || !oid(head)) return fail("unsafe")
+      const { nodeId } = await verified(ref)
+      if (!safeRefPart(nodeId) || !/^[a-z0-9_=-]+$/i.test(nodeId)) return fail("unsafe")
+      const response = await graphql({ query: CREATE_BACKUP, variables: {
+        input: { repositoryId: nodeId, name: `refs/heads/${branch}`, oid: head },
+      } })
+      const payload = object(response.data) ? response.data.createRef : undefined
+      const created = object(payload) ? payload.ref : undefined
+      if (!object(created) || created.name !== branch || created.prefix !== "refs/heads/" ||
+          !object(created.target) || created.target.oid !== head) return fail("unsafe")
+    },
     async commit(ref, request) {
       const { branch, expectedHead, message } = request
       let files: readonly FileChange[] = request.files ?? [{ path: request.path, text: request.text }]
@@ -611,7 +633,6 @@ export function createGitHubTransport(run: CommandRunner = runGh, now: () => num
       }
       const { nodeId } = await verified(ref)
       if (!safeRefPart(nodeId) || !/^[a-z0-9_=-]+$/i.test(nodeId)) return fail("unsafe")
-      const graphql = async (request: unknown) => parseObject(await api("graphql", ["--method", "POST", "--input", "-"], JSON.stringify(request)))
       // Resolve the global branch ID inside the already pinned repository. A
       // name that is reused by another repository cannot redirect the mutation.
       const lookup = await graphql({ query: FIND_BRANCH, variables: { repo: nodeId, ref: `refs/heads/${branch}` } })
@@ -656,56 +677,76 @@ export function createGitHubTransport(run: CommandRunner = runGh, now: () => num
   }
 }
 
-export function acknowledgement(document: RemoteDocument, replicaId: string, pending: readonly PendingOp[]) {
-  const confirmed = (id: string) => operationId(id)?.replicaId === replicaId && isAccepted(document.accepted, id)
+export function acknowledgement(document: RemoteDocument, replicaId: string, pending: readonly PendingOp[], sealed?: Accepted) {
+  const acceptedIds = new Set(allAccepted(document.accepted, sealed)[replicaId]?.ids)
+  const confirmed = (id: string) => operationId(id)?.replicaId === replicaId && acceptedIds.has(id)
   const accepted = [...new Set(pending.filter((p) => confirmed(p.id)).map((p) => p.id))]
   const conflicts = document.conflicts.filter((c) => confirmed(c.opId))
   return { accepted, conflicts }
 }
 
-/** One compare-and-set attempt. On timeout or conflict, the caller must read back before retrying. */
-export async function publish(transport: Pick<GitHubTransport, "commit">, config: BoundSyncConfig,
-  pending: readonly PendingOp[], remoteValue: RemoteValue) {
-  let settings: SyncConfig
-  try { settings = validateConfig(config) } catch { return fail("unsafe") }
-  const { repo, branch, path, boardId, paused } = settings
-  const { replica } = config
-  if (!syncIdentifier(replica.id)) return fail("unsafe")
-  const { value, commit } = remoteValue
-  if (paused || !oid(commit) || value.schema !== 2 || value.boardId !== boardId) return fail("unsafe")
-  // Even an in-memory snapshot at this API boundary must pass the wire rules.
-  const base = validateRemote(stableDocument(value), { boardId })
-  if ("error" in base) return fail("unsafe")
+/** Shared replay rules. Migration can count conflicts without encoding or acknowledging any. */
+export function replayPending(base: RemoteDocument, replicaId: string, pending: readonly PendingOp[]) {
+  if (!syncIdentifier(replicaId)) return fail("unsafe")
+  const accepted = new Set(base.accepted[replicaId]?.ids)
   const queue = new Map<string, PendingOp>()
   for (const op of pending.map(stripMoveNameSnapshotsFromOp)) {
     const parsed = operationId(op.id)
-    if (parsed?.replicaId !== replica.id || parsed.seq !== op.seq) return fail("unsafe")
-    if (isAccepted(base.value.accepted, op.id)) continue
+    if (parsed?.replicaId !== replicaId || parsed.seq !== op.seq) return fail("unsafe")
     const duplicate = queue.get(op.id)
     if (duplicate && !equal(duplicate, op)) return fail("unsafe")
     queue.set(op.id, op)
   }
-  const ops = [...queue.values()].sort((a, b) => a.seq - b.seq)
-  if (!ops.length) return { nextDocument: base.value, applied: [], conflicts: [], head: commit }
+  const ops = [...queue.values()].filter((op) => !accepted.has(op.id)).sort((a, b) => a.seq - b.seq)
+  if (!ops.length) return { board: base.board, applied: [], conflicts: [], updatedAt: base.updatedAt }
   let result: ReturnType<typeof applyOps>
   try {
     // These cannot normally enter the durable queue. If one does, keep it
     // unacknowledged locally rather than publishing a redacted receipt for it.
     if (!safeTree(ops) || !equal(ops, cleanValue(ops))) return fail("unsafe")
-    result = applyOps(base.value.board, ops)
+    result = applyOps(base.board, ops)
   } catch { return fail("unsafe") }
   const { board, applied, conflicts } = result
   if (applied.length + conflicts.length !== ops.length) return fail("unsafe")
-  const updatedAt = ops.reduce((at, op) => stamp(op.createdAt) && op.createdAt > at ? op.createdAt : at, base.value.updatedAt)
-  const accepted = addAccepted(base.value.accepted, replica.id, [...applied, ...conflicts.map((c) => c.opId)])
+  const updatedAt = ops.reduce((at, op) => stamp(op.createdAt) && op.createdAt > at ? op.createdAt : at, base.updatedAt)
+  return { board, applied, conflicts, updatedAt }
+}
+
+/** One compare-and-set attempt. On timeout or conflict, the caller must read back before retrying. */
+export async function publish(transport: Pick<GitHubTransport, "commit"> & { commitReplay?: ReplayCommit }, config: BoundSyncConfig,
+  pending: readonly PendingOp[], remoteValue: RemoteValue) {
+  let settings: SyncConfig
+  try { settings = validateConfig(config) } catch { return fail("unsafe") }
+  const { repo, branch, path, boardId, paused } = settings
+  const { replica } = config
+  const { value, commit, sealed } = remoteValue
+  if (paused || !oid(commit) || value.schema !== 2 || value.boardId !== boardId) return fail("unsafe")
+  // Even an in-memory snapshot at this API boundary must pass the wire rules.
+  const base = validateRemote(stableDocument(value), { boardId })
+  if ("error" in base) return fail("unsafe")
+  const acceptedBefore = allAccepted(base.value.accepted, sealed)
+  if (sealed && !transport.commitReplay) return fail("unsafe")
+  const { board, applied, conflicts, updatedAt } = replayPending({ ...base.value, accepted: acceptedBefore }, replica.id, pending)
+  if (!applied.length && !conflicts.length) return { nextDocument: base.value, applied, conflicts, head: commit, sealed, accepted: acceptedBefore }
+  const ids = [...applied, ...conflicts.map((c) => c.opId)]
+  const split = transport.commitReplay ? splitAccepted(base.value.accepted, replica.id, ids) : undefined
+  const accepted = split?.active ?? addAccepted(base.value.accepted, replica.id, ids)
   if (!accepted) return fail("receipt_window_full")
   if (conflicts.length > MAX_REMOTE_CONFLICTS) return fail("unsafe")
   const text = encodeRemote(boardId, board, accepted,
     [...base.value.conflicts, ...conflicts], updatedAt)
   const next = validateRemote(text, { boardId })
   if ("error" in next) return fail("unsafe")
-  const { head } = await transport.commit(repo, { branch, expectedHead: commit, path, text, message: "Update shared Kanban board" })
-  return { nextDocument: next.value, applied, conflicts, head }
+  const batches = split?.batches ?? []
+  // A batch contains the oldest receipts for this replica. Keep the same
+  // acceptance order the next reader will reconstruct from disk.
+  const nextSealed = batches.length ? { ...sealed, [replica.id]: {
+    ids: [...(sealed?.[replica.id]?.ids ?? []), ...batches.flatMap((batch) => batch.ids)],
+  } } : sealed
+  const all = allAccepted(next.value.accepted, nextSealed)
+  const request = { branch, expectedHead: commit, path, text, message: "Update shared Kanban board" }
+  const { head } = await (transport.commitReplay ? transport.commitReplay(repo, request, batches) : transport.commit(repo, request))
+  return { nextDocument: next.value, applied, conflicts, head, sealed: nextSealed, accepted: all }
 }
 
 function stableDocument(value: RemoteDocument) {

@@ -5,6 +5,7 @@ import { KanbanRpc } from "./rpc"
 import { BoardError } from "./board"
 import { boardIdentity, boardProjectKey, serverBoard, type BoardChanged } from "./server-board"
 import { boardTools, message, promise, type SessionID } from "./tools"
+import { registerGoalCommand } from "./goal-command"
 import { setupProjectSync } from "./sync/server"
 import { OFF_STATUS } from "./sync/status"
 import { wakeProjectWorker } from "./sync/registry"
@@ -152,6 +153,8 @@ export const defineServerPlugin = (activate = setupProjectSync) => Plugin.define
       editor.add(comment)
       editor.add(move)
     })
+    // `/kanban_goal`: the goal prompt under the board's binding rules (see goal-command.ts).
+    yield* registerGoalCommand(ctx)
   }).pipe(Effect.catch((error) => Effect.sync(() => console.warn("[kanban] server setup unavailable", error)))),
 })
 

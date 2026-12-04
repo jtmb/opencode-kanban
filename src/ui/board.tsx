@@ -1,12 +1,16 @@
 // Board view (Ingenium BoardView): columns, cards, pointer drag and drop, keyboard moves, bulk edit, swimlanes.
-import { For, Show, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
+import { For, Show, createEffect, createMemo, createSignal, onCleanup, type Accessor } from "solid-js"
 import {
   avatarHue,
+  boardCards,
+  childMap,
   columnCards,
+  compareCards,
   counts,
-  filterCards,
+  descendants,
   groupCards,
   initials,
+  isDoneColumn,
   isOverdue,
   timePie,
   wipState,
@@ -18,6 +22,7 @@ import { type Card, ISSUE_TYPE_LABEL, PRIORITIES, PRIORITY_LABEL, type Priority 
 import type { Controller } from "./controller"
 import { usePanelLayout } from "./layout"
 import { BOARD_COLUMN_GAP, BOARD_COLUMN_MIN, boardMinWidth } from "./responsive"
+import { SubtaskList } from "./subtasks"
 import { openStartSessionDialog } from "./session-link"
 import {
   border,
@@ -53,6 +58,8 @@ export interface BoardViewProps {
   c: Controller
   compact: Accessor<boolean>
   swimlane: Accessor<Swimlane>
+  /** List subtasks under their parent card. */
+  subtasks: Accessor<boolean>
   bulk: Accessor<boolean>
   selected: Accessor<ReadonlySet<string>>
   setSelected: (next: Set<string>) => void
@@ -78,8 +85,17 @@ export function BoardView(props: BoardViewProps) {
   const layout = usePanelLayout()
   const stacked = () => layout.stackBoard()
   const board = c.board
-  const visible = createMemo(() => filterCards(board().cards, c.filters()))
+  const visible = createMemo(() => boardCards(board(), c.filters(), props.swimlane()))
+  const below = createMemo(() => childMap(board()))
+  // Column counts ignore the filters but not the nesting.
+  const counted = createMemo(() => boardCards(board(), {}, props.swimlane()))
   const lanes = createMemo<Lane[]>(() => groupCards(board(), visible(), props.swimlane()))
+  // Bulk edit must not change cards the board no longer draws.
+  createEffect(() => {
+    const ids = new Set(visible().map((card) => card.id))
+    const kept = [...props.selected()].filter((id) => ids.has(id))
+    if (kept.length !== props.selected().size) props.setSelected(new Set(kept))
+  })
   const [drag, setDrag] = createSignal<Drag>()
   const [adding, setAdding] = createSignal<string>()
   const [addTitle, setAddTitle] = createSignal("")
@@ -90,10 +106,12 @@ export function BoardView(props: BoardViewProps) {
   let suppressClick = false
 
   const laneCards = (lane: Lane, columnId: string) =>
-    lane.cards.filter((card) => card.columnId === columnId).sort((a, b) => {
-      const order = columnCards(board(), columnId)
-      return order.indexOf(a) - order.indexOf(b)
-    })
+    lane.cards.filter((card) => card.columnId === columnId).sort(compareCards)
+
+  const shownIds = (card: Card) => {
+    const lane = lanes().find((l) => l.cards.some((x) => x.id === card.id))
+    return lane ? laneCards(lane, card.columnId).map((x) => x.id) : []
+  }
 
   const move = (cardId: string, columnId: string, index: number) => {
     const card = board().cards.find((x) => x.id === cardId)
@@ -161,10 +179,9 @@ export function BoardView(props: BoardViewProps) {
     const target = d.target
     if (!target) return
     const lane = lanes().find((l) => l.key === target.lane)
-    const index =
-      props.swimlane() === "none" || !lane
-        ? target.index
-        : laneIndexToColumnIndex(board(), d.cardId, target.columnId, laneCards(lane, target.columnId).map((x) => x.id), target.index)
+    const shown = lane ? laneCards(lane, target.columnId).map((x) => x.id) : []
+    if (shown.indexOf(d.cardId) === target.index) return
+    const index = laneIndexToColumnIndex(board(), d.cardId, target.columnId, shown, target.index)
     const args = resolveDrop(board(), d.cardId, target.columnId, index)
     if (args) move(args.cardId, args.columnId, args.index)
   }
@@ -194,7 +211,7 @@ export function BoardView(props: BoardViewProps) {
       const direction = arrowDirection(event.key)
       if (!direction) return
       event.preventDefault()
-      const args = keyboardMove(board(), card.id, direction)
+      const args = keyboardMove(board(), card.id, direction, shownIds(card))
       if (!args) return
       move(args.cardId, args.columnId, args.index)
       requestAnimationFrame(() => document.querySelector<HTMLElement>(`[data-kb-card="${card.id}"]`)?.focus())
@@ -248,8 +265,9 @@ export function BoardView(props: BoardViewProps) {
 
   const cardMenu = (card: Card) => {
     const b = board()
-    const index = columnCards(b, card.columnId).findIndex((x) => x.id === card.id)
-    const length = columnCards(b, card.columnId).length
+    const shown = shownIds(card)
+    const up = keyboardMove(b, card.id, "up", shown)
+    const down = keyboardMove(b, card.id, "down", shown)
     return [
       { label: "Open", icon: "square-arrow-top-right", onSelect: () => props.onOpen(card.id) },
       {
@@ -260,13 +278,13 @@ export function BoardView(props: BoardViewProps) {
           .map((col) => ({ label: col.name, onSelect: () => move(card.id, col.id, columnCards(b, col.id).length) })),
       },
       { type: "separator" as const },
-      { label: "Move up", icon: "arrow-up", keys: ["Alt", "↑"], disabled: index <= 0, onSelect: () => move(card.id, card.columnId, index - 1) },
+      { label: "Move up", icon: "arrow-up", keys: ["Alt", "↑"], disabled: !up, onSelect: () => up && move(up.cardId, up.columnId, up.index) },
       {
         label: "Move down",
         icon: "chevron-down",
         keys: ["Alt", "↓"],
-        disabled: index >= length - 1,
-        onSelect: () => move(card.id, card.columnId, index + 1),
+        disabled: !down,
+        onSelect: () => down && move(down.cardId, down.columnId, down.index),
       },
       { type: "separator" as const },
       { label: "Start session", icon: "bubble-5", onSelect: () => openStartSessionDialog(c, card) },
@@ -282,6 +300,19 @@ export function BoardView(props: BoardViewProps) {
       return est > 0 ? timePie(est, card().spentMinutes) : undefined
     }
     const selected = () => props.selected().has(card().id)
+    // The epic swimlane draws subtasks as cards, so it does not list them again.
+    const subtasks = createMemo(() => props.subtasks() && props.swimlane() !== "epic" ? descendants(board(), card().id, below()) : [])
+    // Counts every level, as the list does.
+    const total = createMemo(() => meta().children ? descendants(board(), card().id, below()) : [])
+    const totalDone = () => total().filter((row) => isDoneColumn(board(), row.card.columnId)).length
+    const SubtaskCount = () => (
+      <Show when={meta().children}>
+        <span style={{ display: "inline-flex", "align-items": "center", gap: "3px" }} aria-label={`${totalDone()} of ${total().length} subtasks done`}>
+          <c.ctx.ui.Icon name="bullet-list" size="small" />
+          {totalDone()}/{total().length} done
+        </span>
+      </Show>
+    )
     return (
       <div
         class="kb-card"
@@ -373,12 +404,7 @@ export function BoardView(props: BoardViewProps) {
                 {meta().links}
               </span>
             </Show>
-            <Show when={meta().children}>
-              <span style={{ display: "inline-flex", "align-items": "center", gap: "3px" }} aria-label={`${meta().children} child cards`}>
-                <c.ctx.ui.Icon name="bullet-list" size="small" />
-                {meta().children}
-              </span>
-            </Show>
+            <Show when={!subtasks().length}><SubtaskCount /></Show>
             <Show when={card().sessions.length}>
               <span style={{ display: "inline-flex", "align-items": "center", gap: "3px" }} aria-label={`${card().sessions.length} linked sessions`}>
                 <c.ctx.ui.Icon name="bubble-5" size="small" />
@@ -409,7 +435,15 @@ export function BoardView(props: BoardViewProps) {
             </Show>
           </div>
         </Show>
+        <Show when={props.compact() && meta().children && !subtasks().length}>
+          <div style={{ color: muted, ...font.meta }}>
+            <SubtaskCount />
+          </div>
+        </Show>
         <LinkedStatuses ctx={c.ctx} links={card().sessions} />
+        <Show when={subtasks().length}>
+          <SubtaskList c={c} parent={card()} rows={subtasks()} onOpen={props.onOpen} />
+        </Show>
       </div>
     )
   }
@@ -419,7 +453,7 @@ export function BoardView(props: BoardViewProps) {
   const ColumnView = (p: { columnId: string; lane: Lane; index: number }) => {
     const column = () => board().columns.find((col) => col.id === p.columnId)!
     const cards = () => laneCards(p.lane, p.columnId)
-    const wip = () => wipState(board(), p.columnId)
+    const wip = () => wipState(board(), p.columnId, counted())
     const target = () => {
       const t = drag()?.target
       return t && t.columnId === p.columnId && t.lane === p.lane.key ? t.index : undefined

@@ -154,8 +154,8 @@ const failure = (promise: Promise<unknown>) => promise.then(() => undefined, (er
 
 test("preview lists the registered projects, their files and last updated, and offers no Seed", async () => withFile(async (file) => {
   const repository = sharedRepository({ projects: [
-    { id: "board-crazy-racer", name: "Crazy Racer" },
-    { id: "board-xbox-revival", name: "Xbox Revival", updatedAt: "2026-11-02T09:00:00.000Z" },
+    { id: "board-demo-board", name: "Demo Board" },
+    { id: "board-example-tools", name: "Example Tools", updatedAt: "2026-11-02T09:00:00.000Z" },
   ] })
   const store = memoryStore()
   const worker = start(file, repository, store)
@@ -165,8 +165,8 @@ test("preview lists the registered projects, their files and last updated, and o
       required: true,
       reason: expect.stringContaining("already registers 2 projects"),
       projects: [
-        { id: "board-crazy-racer", name: "Crazy Racer", file: "boards/crazy-racer.json", present: true, updatedAt: stamp },
-        { id: "board-xbox-revival", name: "Xbox Revival", file: "boards/xbox-revival.json", present: true,
+        { id: "board-demo-board", name: "Demo Board", file: "boards/demo-board.json", present: true, updatedAt: stamp },
+        { id: "board-example-tools", name: "Example Tools", file: "boards/example-tools.json", present: true,
           updatedAt: "2026-11-02T09:00:00.000Z" },
       ],
     })
@@ -176,7 +176,7 @@ test("preview lists the registered projects, their files and last updated, and o
     // A board ID that is not in the index is refused and names the choices.
     const refused = await failure(worker.preview({ repository: "test/shared", branch: "main", boardId: "board-unknown-99" }))
     expect(refused?.message).toContain("not registered")
-    expect(refused?.message).toContain("Crazy Racer")
+    expect(refused?.message).toContain("Demo Board")
     expect(repository.commits).toEqual([])
     expect(store.writes()).toBe(0)
   } finally { await worker.release() }
@@ -184,17 +184,17 @@ test("preview lists the registered projects, their files and last updated, and o
 
 test("selecting a registered project binds to its board and writes nothing to the repository", async () => withFile(async (file) => {
   const repository = sharedRepository({ projects: [
-    { id: "board-crazy-racer", name: "Crazy Racer", card: "Crazy Racer board" },
-    { id: "board-xbox-revival", name: "Xbox Revival", card: "Xbox Revival board" },
+    { id: "board-demo-board", name: "Demo Board", card: "Demo Board board" },
+    { id: "board-example-tools", name: "Example Tools", card: "Example Tools board" },
   ] })
   const store = memoryStore()
   const worker = start(file, repository, store)
   try {
     const before = repository.paths()
-    const preview = await worker.preview({ repository: "test/shared", branch: "main", boardId: "board-xbox-revival" })
+    const preview = await worker.preview({ repository: "test/shared", branch: "main", boardId: "board-example-tools" })
     expect(preview.remotePresent).toBe(true)
     expect(preview.selection).toBeUndefined()
-    expect(preview.config.boardId).toBe("board-xbox-revival")
+    expect(preview.config.boardId).toBe("board-example-tools")
     expect(preview.config.path).toBe("board.json")
     // The setup flow persists the previewed config, then binds.
     await writeProject(file, key, { ...preview.config, mode: "join", approval: { head: preview.head, version: preview.version } })
@@ -202,14 +202,14 @@ test("selecting a registered project binds to its board and writes nothing to th
     expect(repository.commits).toEqual([])
     expect(repository.paths()).toEqual(before)
     const saved = await read(store, key)
-    expect(saved?.sync?.config?.boardId).toBe("board-xbox-revival")
-    expect(saved?.board.cards.map((card) => card.title)).toEqual(["Xbox Revival board"])
+    expect(saved?.sync?.config?.boardId).toBe("board-example-tools")
+    expect(saved?.board.cards.map((card) => card.title)).toEqual(["Example Tools board"])
   } finally { await worker.release() }
 }))
 
 test("a Seed with no binding never creates a duplicate beside a registered project", async () => withFile(async (file) => {
   const repository = sharedRepository({ projects: [
-    { id: "board-crazy-racer", name: "Crazy Racer" },
+    { id: "board-demo-board", name: "Demo Board" },
   ] })
   await writeProject(file, key, config({ mode: "seed", boardId: "board-fresh-0001" }))
   const store = memoryStore()
@@ -221,7 +221,7 @@ test("a Seed with no binding never creates a duplicate beside a registered proje
     expect(preview.selection).toBeUndefined()
     const refused = await failure(worker.bind())
     expect(refused?.message).toContain("already registers 1 project")
-    expect(refused?.message).toContain("Crazy Racer")
+    expect(refused?.message).toContain("Demo Board")
     expect(refused?.message).toContain("Choose one to join")
     expect(repository.commits).toEqual([])
     expect(await read(store, key)).toBeUndefined()
@@ -230,21 +230,21 @@ test("a Seed with no binding never creates a duplicate beside a registered proje
 
 test("a configured board ID bypasses selection and joins its own project", async () => withFile(async (file) => {
   const repository = sharedRepository({ projects: [
-    { id: "board-crazy-racer", name: "Crazy Racer", card: "Crazy Racer board" },
-    { id: "board-xbox-revival", name: "Xbox Revival", card: "Xbox Revival board" },
+    { id: "board-demo-board", name: "Demo Board", card: "Demo Board board" },
+    { id: "board-example-tools", name: "Example Tools", card: "Example Tools board" },
   ] })
-  await writeProject(file, key, config({ boardId: "board-crazy-racer" }))
+  await writeProject(file, key, config({ boardId: "board-demo-board" }))
   const store = memoryStore()
   const worker = start(file, repository, store)
   try {
     const preview = await worker.preview()
     expect(preview.selection).toBeUndefined()
     expect(preview.remotePresent).toBe(true)
-    expect(preview.config.boardId).toBe("board-crazy-racer")
+    expect(preview.config.boardId).toBe("board-demo-board")
     await worker.bind()
     expect(repository.commits).toEqual([])
     const saved = await read(store, key)
-    expect(saved?.board.cards.map((card) => card.title)).toEqual(["Crazy Racer board"])
+    expect(saved?.board.cards.map((card) => card.title)).toEqual(["Demo Board board"])
   } finally { await worker.release() }
 }))
 

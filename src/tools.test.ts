@@ -1,6 +1,7 @@
+import { Buffer } from "node:buffer"
 import { expect, test } from "bun:test"
 import { Tool } from "@opencode/plugin/effect"
-import { Effect } from "effect"
+import { Effect, Schema as S } from "effect"
 import { addComment, createCard, defaultEnv, editComment } from "./board"
 import plugin from "./index"
 import type { PanelOp } from "./board-ops"
@@ -121,6 +122,109 @@ test("kanban.get returns legacy move activity without requiring name snapshots",
   expect(data.activity.find((entry) => entry.id === "legacy-move")).not.toHaveProperty("fromName")
 })
 
+test("kanban.get shows bounded comment previews with the ID to fetch the full body", async () => {
+  const { board, create, comment, get } = fixture()
+  const { cardID } = await run<{ cardID: string }>(create.execute({ title: "Long delivery note" }, worker))
+  const body = `${"x".repeat(1000)}\nFull evidence goes here.`
+  const commentID = "c".repeat(512)
+  await board.edit({ projectID: "first", actor: "kanban" }, (data) => {
+    const { board: updated } = addComment(data, cardID, body, { ...defaultEnv("kanban"), id: () => commentID })
+    return { board: updated, result: undefined }
+  })
+  await run(comment.execute({ cardID, body: "Short note." }, worker))
+  const listing = await run<{ comments: { id: string; body: string }[] }>(get.execute({ cardID }, worker))
+  expect(listing.comments.map((c) => c.body)).toEqual([
+    "Short note.",
+    `${"x".repeat(1000)}…truncated; call kanban_get with commentID=${commentID} for the full body`,
+  ])
+  expect(listing.comments[1]?.id).toBe(commentID)
+
+  const decode = S.decodeUnknownSync(get.input)
+  expect(decode({ cardID })).toEqual({ cardID })
+  expect(() => decode({ cardID, commentID, commentOffset: "0" })).toThrow()
+  const detail = await run(get.execute(decode({ cardID, commentID, offset: 99 }), worker))
+  expect(detail).toMatchObject({ comment: { id: commentID, body }, nextCommentOffset: null })
+  expect(detail).not.toHaveProperty("comments")
+})
+
+test("kanban.get rejects unknown comment IDs or IDs from a different card", async () => {
+  const { create, comment, get } = fixture()
+  const { cardID } = await run<{ cardID: string }>(create.execute({ title: "First card" }, worker))
+  const otherCard = await run<{ cardID: string }>(create.execute({ title: "Second card" }, worker))
+  const { commentID } = await run<{ commentID: string }>(comment.execute({ cardID: otherCard.cardID, body: "Other note." }, worker))
+  for (const id of ["unknown", commentID]) {
+    await expect(run(get.execute({ cardID, commentID: id }, worker))).rejects.toThrow("That commentID is not on this card.")
+  }
+  await expect(run(get.execute({ cardID, commentOffset: 1 }, worker))).rejects.toThrow("Use commentOffset with commentID or commentHandle.")
+})
+
+test("kanban.get provides stable bounded handles for legacy comment IDs with identical previews", async () => {
+  const { board, create, comment, get } = fixture()
+  const { cardID } = await run<{ cardID: string }>(create.execute({ title: "Legacy comment IDs" }, worker))
+  const prefix = "c".repeat(512)
+  const ids = [`${prefix}a`, `${prefix}${"b".repeat(1488)}`]
+  const bodies = [`${"x".repeat(1000)}first`, `${"y".repeat(1000)}second`]
+  const append = (id: string, body: string) => board.edit({ projectID: "first", actor: "kanban" }, (data) => ({
+    board: addComment(data, cardID, body, { ...defaultEnv("kanban"), id: () => id }).board,
+    result: undefined,
+  }))
+  await append(ids[0]!, bodies[0]!)
+  await append(ids[1]!, bodies[1]!)
+  for (let i = 0; i < 11; i++) await run(comment.execute({ cardID, body: "Short note." }, worker))
+
+  type Listing = { comments: { id: string; body: string; commentHandle?: string }[]; nextOffset: number | null }
+  const list = (offset?: number) => run<Listing>(get.execute({ cardID, ...(offset !== undefined && { offset }) }, worker))
+  const page = await list()
+  expect(page.comments).toHaveLength(12)
+  expect(page.nextOffset).toBe(12)
+  const handles: string[] = []
+  const decode = S.decodeUnknownSync(get.input)
+  expect(() => decode({ cardID, commentHandle: 1 })).toThrow()
+  for (const [entry, fullBody] of [[page.comments[11]!, bodies[1]!], [(await list(12)).comments[0]!, bodies[0]!]] as const) {
+    expect(entry.id).toBe(`${prefix}…`)
+    expect(entry.commentHandle).toMatch(/^[a-f0-9]{64}$/)
+    expect(entry.body).toBe(`${fullBody.slice(0, 1000)}…truncated; call kanban_get with commentHandle=${entry.commentHandle} for the full body`)
+    expect(await run(get.execute(decode({ cardID, commentHandle: entry.commentHandle }), worker)))
+      .toMatchObject({ comment: { body: fullBody }, nextCommentOffset: null })
+    handles.push(entry.commentHandle!)
+  }
+  expect(new Set(handles).size).toBe(2)
+  await run(comment.execute({ cardID, body: "A newer note." }, worker))
+  expect((await list(12)).comments.map((entry) => entry.commentHandle)).toEqual(handles)
+  await expect(run(get.execute({ cardID, commentHandle: "0".repeat(64) }, worker)))
+    .rejects.toThrow("That commentHandle is not on this card.")
+  await append(ids[0]!, "Duplicate legacy ID.")
+  await expect(run(get.execute({ cardID, commentHandle: handles[1]! }, worker)))
+    .rejects.toThrow("That commentHandle is ambiguous")
+})
+
+test("kanban.get pages oversized comments without losing text or splitting emoji", async () => {
+  const { create, comment, get } = fixture()
+  const { cardID } = await run<{ cardID: string }>(create.execute({ title: "Paged note" }, worker))
+  const body = `${"x".repeat(48 * 1024 - 4)}😀${'"\n😀'.repeat(8000)}end`
+  const { commentID } = await run<{ commentID: string }>(comment.execute({ cardID, body }, worker))
+  await expect(run(get.execute({ cardID, commentID, commentOffset: 48 * 1024 - 3 }, worker)))
+    .rejects.toThrow("Invalid commentOffset")
+  type Page = { comment: { body: string }; nextCommentOffset: number | null; notice?: string }
+  const pages: string[] = []
+  let start = 0
+  for (let i = 0; i < 4; i++) {
+    const page = await run<Page>(get.execute({ cardID, commentID, commentOffset: start }, worker))
+    expect(Buffer.byteLength(JSON.stringify(page.comment.body))).toBeLessThanOrEqual(48 * 1024)
+    expect(page.comment.body).not.toMatch(/^[\uDC00-\uDFFF]|[\uD800-\uDBFF]$/u)
+    pages.push(page.comment.body)
+    if (page.nextCommentOffset === null) {
+      expect(page.notice).toBeUndefined()
+      break
+    }
+    expect(page.nextCommentOffset).toBe(start + page.comment.body.length)
+    expect(page.notice).toContain(`commentOffset=${page.nextCommentOffset}`)
+    start = page.nextCommentOffset
+  }
+  expect(pages).toHaveLength(3)
+  expect(pages.join("")).toBe(body)
+})
+
 test("kanban.get preserves distinct move column IDs longer than the display-name limit", async () => {
   const { board, create, get, move } = fixture()
   const { cardID } = await run<{ cardID: string }>(create.execute({ title: "Long column IDs" }, worker))
@@ -145,6 +249,53 @@ test("kanban.get preserves distinct move column IDs longer than the display-name
     activity: { type: string; from?: string; to?: string }[]
   }>(get.execute({ cardID }, worker))
   expect(data.activity.find((entry) => entry.type === "moved")).toMatchObject({ from, to })
+})
+
+test("agents can put cards under a parent, list its subtasks and remove the parent", async () => {
+  const { create, update, list, get, move } = fixture()
+  type Listed = { cards: { cardID: string; parentID: string | null }[] }
+  type Detail = { card: { parentId: string | null }; children: { cardID: string; title: string; columnId: string }[]; childCount: number; nextOffset: number | null }
+  const add = async (input: Parameters<typeof create.execute>[0]) => (await run<{ cardID: string }>(create.execute(input, worker))).cardID
+  const epic = await add({ title: "Epic", type: "epic" })
+  const first = await add({ title: "First", type: "subtask", parentID: epic })
+  const second = await add({ title: "Second" })
+  await run(update.execute({ cardID: second, parentID: epic, type: "subtask" }, worker))
+  await run(move.execute({ cardID: second, column: "In Progress" }, worker))
+  expect((await run<Listed>(list.execute({ parentID: epic }, worker))).cards.map((c) => [c.cardID, c.parentID])).toEqual([[first, epic], [second, epic]])
+  expect((await run<Listed>(list.execute({ parentID: epic, column: "Todo" }, worker))).cards.map((c) => c.cardID)).toEqual([first])
+  const detail = await run<Detail>(get.execute({ cardID: epic }, worker))
+  expect(detail.childCount).toBe(2)
+  expect(detail.children.map((c) => [c.title, c.columnId]).sort()).toEqual([["First", "todo"], ["Second", "in_progress"]])
+  // An edit that leaves parentID out keeps the parent.
+  await run(update.execute({ cardID: second, title: "Renamed" }, worker))
+  expect((await run<Detail>(get.execute({ cardID: second }, worker))).card.parentId).toBe(epic)
+  const decode = S.decodeUnknownSync(update.input)
+  await run(update.execute(decode({ cardID: second, parentID: null }), worker))
+  expect((await run<Detail>(get.execute({ cardID: second }, worker))).card.parentId).toBeNull()
+  for (let i = 0; i < 12; i++) await add({ title: `Extra ${i}`, parentID: epic })
+  const page = await run<Detail>(get.execute({ cardID: epic }, worker))
+  expect([page.children.length, page.childCount, page.nextOffset]).toEqual([12, 13, 12])
+  expect((await run<Detail>(get.execute({ cardID: epic, offset: 12 }, worker))).children).toHaveLength(1)
+})
+
+test("invalid parents are refused without changing the board", async () => {
+  const { board, create, update, list, events } = fixture()
+  const top = (await run<{ cardID: string }>(create.execute({ title: "Top" }, worker))).cardID
+  const child = (await run<{ cardID: string }>(create.execute({ title: "Child", parentID: top }, worker))).cardID
+  const foreign = (await run<{ cardID: string }>(create.execute({ title: "Elsewhere" }, secondProject))).cardID
+  const before = JSON.stringify(await board.get("first"))
+  const count = events.length
+  for (const parentID of ["missing", foreign]) {
+    await expect(run(create.execute({ title: "Bad", parentID }, worker))).rejects.toThrow("parent card no longer exists")
+    await expect(run(update.execute({ cardID: child, parentID }, worker))).rejects.toThrow("parent card no longer exists")
+    await expect(run(list.execute({ parentID }, worker))).rejects.toThrow("not in this project's board")
+  }
+  await expect(run(create.execute({ title: "Bad", parentID: "" }, worker))).rejects.toThrow("parentID must be a card ID")
+  await expect(run(update.execute({ cardID: child, parentID: " " }, worker))).rejects.toThrow("parentID must be a card ID")
+  await expect(run(update.execute({ cardID: top, parentID: top }, worker))).rejects.toThrow("its own parent")
+  await expect(run(update.execute({ cardID: top, parentID: child }, worker))).rejects.toThrow("its own ancestor")
+  expect(JSON.stringify(await board.get("first"))).toBe(before)
+  expect(events).toHaveLength(count)
 })
 
 test("delivery reference detection accepts path and URL conventions without requiring filesystem access", () => {

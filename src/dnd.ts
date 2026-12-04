@@ -40,15 +40,24 @@ export function resolveDrop(board: Board, cardId: string, columnId: string, inde
 
 export type Direction = "up" | "down" | "left" | "right"
 
-/** Alt+Arrow moves: up / down within the column, left / right to the neighbouring column's end. */
-export function keyboardMove(board: Board, cardId: string, direction: Direction): MoveArgs | undefined {
+/**
+ * Alt+Arrow moves: up / down within the column, left / right to the neighbouring column's end. `shown` is the
+ * drawn cards of the card's column, so up / down step over cards the board hides.
+ */
+export function keyboardMove(
+  board: Board,
+  cardId: string,
+  direction: Direction,
+  shown?: readonly string[],
+): MoveArgs | undefined {
   const card = board.cards.find((c) => c.id === cardId)
   if (!card) return undefined
-  const siblings = columnCards(board, card.columnId).filter((c) => c.id !== cardId)
-  const current = columnCards(board, card.columnId).findIndex((c) => c.id === cardId)
-  if (direction === "up") return current > 0 ? { cardId, columnId: card.columnId, index: current - 1 } : undefined
-  if (direction === "down") {
-    return current < siblings.length ? { cardId, columnId: card.columnId, index: current + 1 } : undefined
+  if (direction === "up" || direction === "down") {
+    const ids = shown ?? columnCards(board, card.columnId).map((c) => c.id)
+    const current = ids.indexOf(cardId)
+    const next = direction === "up" ? current - 1 : current + 1
+    if (current < 0 || next < 0 || next >= ids.length) return undefined
+    return { cardId, columnId: card.columnId, index: laneIndexToColumnIndex(board, cardId, card.columnId, ids, next) }
   }
   const col = board.columns.findIndex((c) => c.id === card.columnId)
   const target = board.columns[direction === "left" ? col - 1 : col + 1]

@@ -189,6 +189,66 @@ describe("search, filters and swimlanes", () => {
     const next = B.updateCard(board, ids[2]!, { issueType: "epic" }, env)
     expect(B.groupCards(next, next.cards, "type").map((l) => l.label)).toEqual(["Epic", "Task"])
   })
+  test("the board draws one card per ticket; filters find it through its subtasks", () => {
+    const { board, ids, env } = seeded()
+    let next = B.updateCard(board, ids[1]!, { parentId: ids[0]! }, env)
+    next = B.updateCard(next, ids[2]!, { parentId: ids[1]!, columnId: "done", priority: "high" }, env)
+    const titles = (filters: B.Filters, mode: B.Swimlane = "none") => B.boardCards(next, filters, mode).map((c) => c.title)
+    expect(titles({})).toEqual(["Alpha"])
+    expect(titles({ query: "gamma" })).toEqual(["Alpha"])
+    expect(titles({ priorities: ["high"] }, "assignee")).toEqual(["Alpha"])
+    expect(titles({ query: "nothing" })).toEqual([])
+    expect(titles({}, "epic")).toEqual(["Alpha", "Beta", "Gamma"])
+    expect(B.wipState(next, "done", B.boardCards(next, {}, "none")).count).toBe(0)
+    expect(B.counts(next, ids[1]!)).toMatchObject({ children: 1, childrenDone: 1 })
+    expect(B.counts(next, ids[0]!)).toMatchObject({ children: 1, childrenDone: 0 })
+    const orphan = { ...next, cards: next.cards.filter((c) => c.id !== ids[0]) }
+    expect(B.boardCards(orphan, {}, "none").map((c) => c.title)).toEqual(["Beta"])
+  })
+  test("descendants lists nested subtasks under their parent, unfinished columns first", () => {
+    const { board, ids, env } = seeded()
+    let next = B.updateCard(board, ids[1]!, { parentId: ids[0]!, columnId: "done" }, env)
+    next = B.updateCard(next, ids[2]!, { parentId: ids[0]! }, env)
+    const nested = B.createCard(next, { title: "Nested", parentId: ids[1]! }, env).board
+    const rows = (b: Board, id: string) => B.descendants(b, id).map((row) => [row.card.title, row.depth])
+    expect(rows(nested, ids[0]!)).toEqual([["Gamma", 0], ["Beta", 0], ["Nested", 1]])
+    expect(rows(nested, ids[2]!)).toEqual([])
+    const loop = { ...nested, cards: nested.cards.map((c) => c.id === ids[0] ? { ...c, parentId: ids[1]! } : c) }
+    expect(rows(loop, ids[0]!)).toEqual([["Gamma", 0], ["Beta", 0], ["Nested", 1]])
+  })
+  test("a subtask's short title drops its parent's topic", () => {
+    const parent = "Agent Office — all work"
+    expect(B.shortTitle("Agent Office T7 — live panel", parent)).toBe("T7 — live panel")
+    expect(B.shortTitle("Agent Office — finish T2", parent)).toBe("Finish T2")
+    expect(B.shortTitle("Agent Officer", parent)).toBe("Agent Officer")
+    expect(B.shortTitle("T4 room floor", parent)).toBe("T4 room floor")
+    expect(B.shortTitle("Agent Office", parent)).toBe("Agent Office")
+    expect(B.shortTitle("Ticket part", "Ticket")).toBe("Ticket part")
+    expect(B.shortTitle("Fix the login", "Fix — auth")).toBe("Fix the login")
+    expect(B.shortTitle("Fix: login", "Fix: auth")).toBe("Login")
+  })
+  test("a row whose parent is in the other part is not indented under a neighbour", () => {
+    const { board, ids, env } = seeded()
+    let next = B.updateCard(board, ids[1]!, { parentId: ids[0]! }, env)
+    next = B.updateCard(next, ids[2]!, { parentId: ids[0]!, columnId: "done" }, env)
+    next = B.createCard(next, { title: "X", parentId: ids[2]! }, env).board
+    const rows = B.descendants(next, ids[0]!).map((row) => row.card)
+    const part = (done: boolean) => B.nestRows(next, ids[0]!, rows.filter((c) => (c.columnId === "done") === done)).map((r) => [r.card.title, r.depth, r.under])
+    expect(part(false)).toEqual([["Beta", 0, undefined], ["X", 0, "Gamma"]])
+    expect(part(true)).toEqual([["Gamma", 0, undefined]])
+    expect(B.nestRows(next, ids[0]!, rows).map((r) => [r.card.title, r.depth])).toEqual([["Beta", 0], ["Gamma", 0], ["X", 1]])
+    // P done, Q under P unfinished, R under Q done, S under P done: S must not look like R's child.
+    const t = testEnv()
+    let tree = B.createCard(emptyBoard(), { title: "Top" }, t).board
+    const id = (title: string) => tree.cards.find((c) => c.title === title)!.id
+    for (const [title, parent, columnId] of [["P", "Top", "done"], ["Q", "P", "todo"], ["R", "Q", "done"], ["S", "P", "done"]] as const) {
+      tree = B.createCard(tree, { title, parentId: id(parent), columnId }, t).board
+    }
+    const all = B.descendants(tree, id("Top")).map((row) => row.card)
+    const list = (done: boolean) => B.nestRows(tree, id("Top"), all.filter((c) => (c.columnId === "done") === done)).map((r) => [r.card.title, r.depth, r.under])
+    expect(list(true)).toEqual([["P", 0, undefined], ["R", 1, "Q"], ["S", 1, undefined]])
+    expect(list(false)).toEqual([["Q", 0, "P"]])
+  })
   test("no swimlanes is one lane with every card", () => {
     const { board } = seeded()
     expect(B.groupCards(board, board.cards, "none")).toHaveLength(1)

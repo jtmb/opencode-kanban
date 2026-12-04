@@ -11,7 +11,7 @@ import {
 } from "../src/sync/layout"
 import { projectBoard, stableStringify } from "../src/sync/projection"
 
-const repo = { id: "1474817066", nameWithOwner: "jtmb/kanban-board-sync" }
+const repo = { id: "123", nameWithOwner: "test/board" }
 const branch = "main"
 const now = "2026-11-29T10:00:00.000Z"
 const later = "2026-11-29T11:00:00.000Z"

@@ -9,15 +9,15 @@ import {
 
 const entries = [{ package: "C:/work/plugins/kanban" }, { package: "C:/work/plugins/orchestration-plugin" }]
 const root = packageRoot(import.meta.url)
-const other = { projectID: "project-crazy-racer", directory: "C:\\work\\crazy-racer" }
+const other = { projectID: "project-demo-board", directory: "C:\\work\\demo-board" }
 
 describe("project-config registration guidance", () => {
   test("the refusal names both package entries, the project's opencode.jsonc and the reload", () => {
     const text = refusalText({ chat: other, bound: { projectID: "project-opencode", directory: "/work/opencode" }, entries })
-    expect(text).toContain('project "crazy-racer"')
-    expect(text).toContain("C:/work/crazy-racer")
+    expect(text).toContain('project "demo-board"')
+    expect(text).toContain("C:/work/demo-board")
     expect(text).toContain('project "opencode"')
-    expect(text).toContain("C:/work/crazy-racer/opencode.jsonc")
+    expect(text).toContain("C:/work/demo-board/opencode.jsonc")
     expect(text).toContain('  { "package": "C:/work/plugins/kanban" }')
     expect(text).toContain('  { "package": "C:/work/plugins/orchestration-plugin" }')
     expect(text).toMatch(/"plugins": \[/)
@@ -33,8 +33,8 @@ describe("project-config registration guidance", () => {
   })
 
   test("the target config file is the chat's project directory, with a portable display path", () => {
-    expect(configPath("C:\\work\\crazy-racer")).toBe("C:/work/crazy-racer/opencode.jsonc")
-    expect(configPath("C:/work/crazy-racer/")).toBe("C:/work/crazy-racer/opencode.jsonc")
+    expect(configPath("C:\\work\\demo-board")).toBe("C:/work/demo-board/opencode.jsonc")
+    expect(configPath("C:/work/demo-board/")).toBe("C:/work/demo-board/opencode.jsonc")
     expect(displayPath("\\\\server\\share\\repo\\")).toBe("//server/share/repo")
   })
 
@@ -67,11 +67,11 @@ describe("identity diagnostic", () => {
     expect(value.match).toBe(false)
     expect(value.matched).toBe("none")
     expect(value.failed).toEqual(["projectKey", "directory"])
-    expect(value.chat).toEqual({ projectID: "project-crazy-racer", directory: "C:/work/crazy-racer" })
+    expect(value.chat).toEqual({ projectID: "project-demo-board", directory: "C:/work/demo-board" })
     expect(value.plugin).toEqual({ projectID: "project-opencode", directory: "C:/work/opencode" })
-    expect(value.report).toContain('chat:    project "project-crazy-racer" (C:/work/crazy-racer)')
+    expect(value.report).toContain('chat:    project "project-demo-board" (C:/work/demo-board)')
     expect(value.report).toContain('plugin:  project "project-opencode" (C:/work/opencode)')
-    expect(value.report).toContain('failed:  project key and directory — chat "project-crazy-racer"')
+    expect(value.report).toContain('failed:  project key and directory — chat "project-demo-board"')
     expect(value.report).toContain("missing orchestration-plugin")
     expect(value.report).not.toMatch(/token|secret|password/i)
   })
@@ -79,7 +79,7 @@ describe("identity diagnostic", () => {
   test("two ids for one canonical directory are a directory match", () => {
     const value = diagnostic({
       chat: other,
-      bound: { projectID: "project-opencode", directory: "C:\\work\\crazy-racer\\" },
+      bound: { projectID: "project-opencode", directory: "C:\\work\\demo-board\\" },
       entries,
       registration: { status: "present", found: ["opencode-kanban", "orchestration-plugin"] },
     })
@@ -92,7 +92,7 @@ describe("identity diagnostic", () => {
   test("a same-project chat is a project-id match with no failed comparison", () => {
     const value = diagnostic({
       chat: other,
-      bound: { projectID: "project-crazy-racer", directory: "C:/work/crazy-racer" },
+      bound: { projectID: "project-demo-board", directory: "C:/work/demo-board" },
       entries,
       registration: { status: "present", found: ["opencode-kanban", "orchestration-plugin"] },
     })

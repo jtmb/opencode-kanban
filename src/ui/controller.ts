@@ -91,9 +91,10 @@ export interface Controller {
 }
 
 export function errorText(error: unknown) {
-  if (error instanceof Error) return error.message
-  const detail = error as { message?: unknown } | undefined
-  return typeof detail?.message === "string" ? detail.message : String(error)
+  const detail = error as { name?: unknown; message?: unknown } | undefined
+  if (typeof detail?.message !== "string") return String(error)
+  const name = typeof detail.name === "string" && detail.name ? detail.name : "Error"
+  return detail.message ? `${name}: ${detail.message}` : name
 }
 
 export function createController(

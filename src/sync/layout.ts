@@ -11,6 +11,7 @@
  * archive rules. No network, no filesystem, no clock.
  */
 import { stableStringify } from "./projection"
+import { validEpochIndex, type EpochRef } from "./epochs"
 
 export const BOARD_DIR = "boards"
 export const INDEX_PATH = "boards/index.json"
@@ -28,7 +29,8 @@ export type ProjectRef = { id: string; name: string }
 export type IndexEntry = { id: string; name: string; file: string }
 export type ArchivedEntry = IndexEntry & { archive: string; archivedAt: string }
 export type BoardIndex = {
-  schema: 2
+  schema: 2 | 3
+  receiptEpochs?: EpochRef[]
   updatedAt: string
   projects: IndexEntry[]
   archived: ArchivedEntry[]
@@ -126,7 +128,7 @@ export function emptyIndex(updatedAt: string): BoardIndex {
 /** Structural consistency: every project maps to exactly one distinct, well-formed file. */
 export function indexProblems(index: BoardIndex): IndexProblem[] {
   const problems: IndexProblem[] = []
-  if (index.schema !== 2) problems.push("schema")
+  if (index.schema !== 2 && index.schema !== 3 || (index.schema === 3) !== Object.hasOwn(index, "receiptEpochs")) problems.push("schema")
   if (!isoStamp(index.updatedAt)) problems.push("updated_at")
   if (!Array.isArray(index.projects) || index.projects.length > MAX_PROJECTS) problems.push("projects")
   if (!Array.isArray(index.archived) || index.archived.length > MAX_PROJECTS) problems.push("archived")
@@ -160,6 +162,7 @@ export function indexProblems(index: BoardIndex): IndexProblem[] {
     if (files.has(file)) problems.push("duplicate_file")
     files.add(file)
   }
+  if (index.schema === 3 && !validEpochIndex(index.receiptEpochs, ids)) problems.push("schema")
   return [...new Set(problems)]
 }
 
@@ -170,7 +173,7 @@ export function parseIndex(bytes: string | Uint8Array): { value: BoardIndex } | 
   try { value = JSON.parse(typeof bytes === "string" ? bytes : new TextDecoder("utf-8", { fatal: true }).decode(bytes)) } catch {
     return { error: "corrupt" }
   }
-  if (!object(value) || !exact(value, "schema updatedAt projects archived retired")) return { error: "corrupt" }
+  if (!object(value) || !exact(value, `schema updatedAt projects archived retired${value.schema === 3 ? " receiptEpochs" : ""}`)) return { error: "corrupt" }
   const problems = indexProblems(value as unknown as BoardIndex)
   return problems.length ? { error: problems[0]! } : { value: value as unknown as BoardIndex }
 }

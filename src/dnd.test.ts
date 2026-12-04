@@ -73,6 +73,14 @@ describe("keyboard moves", () => {
     expect(keyboardMove(board, ids[0]!, "up")).toBeUndefined()
     expect(keyboardMove(board, ids[2]!, "down")).toBeUndefined()
   })
+  test("up and down step over cards the board does not draw", () => {
+    const { board, ids } = board3()
+    const shown = [ids[0]!, ids[2]!]
+    expect(keyboardMove(board, ids[2]!, "up", shown)).toEqual({ cardId: ids[2]!, columnId: "todo", index: 0 })
+    expect(keyboardMove(board, ids[0]!, "down", shown)).toEqual({ cardId: ids[0]!, columnId: "todo", index: 2 })
+    expect(keyboardMove(board, ids[0]!, "up", shown)).toBeUndefined()
+    expect(keyboardMove(board, ids[2]!, "down", shown)).toBeUndefined()
+  })
   test("left and right go to the neighbouring column's end", () => {
     const { board, ids } = board3()
     expect(keyboardMove(board, ids[0]!, "right")).toEqual({ cardId: ids[0]!, columnId: "in_progress", index: 0 })

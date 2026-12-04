@@ -282,7 +282,7 @@ test("accepted mutation with lost reply is detected by exact-commit read-back af
   expect(acknowledgement(doc, "replica-b", []).conflicts).toEqual([])
   for (let replay = 0; replay < 2; replay++) {
     expect(await publish(restarted.transport, config, [...pending, ...pending], { value: doc, commit: fetched.commit }))
-      .toEqual({ nextDocument: doc, applied: [], conflicts: [], head: second })
+      .toMatchObject({ nextDocument: doc, applied: [], conflicts: [], head: second, accepted: doc.accepted })
   }
   expect(restarted.calls).toHaveLength(3)
   restarted.done()

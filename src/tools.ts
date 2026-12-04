@@ -1,9 +1,11 @@
+import { Buffer } from "node:buffer"
+import { createHash } from "node:crypto"
 import { Tool, type Plugin } from "@opencode/plugin/effect"
 import { Effect, Schema as S } from "effect"
 import {
-  activityFor, addComment, BoardError, columnCards, createCard, defaultEnv, getCard, linksFor, moveCard, updateCard,
+  activityFor, addComment, BoardError, children, columnCards, createCard, defaultEnv, getCard, linksFor, moveCard, updateCard,
 } from "./board"
-import { ISSUE_TYPES, PRIORITIES, type Board, type Card } from "./model"
+import { ISSUE_TYPES, PRIORITIES, type Board, type Card, type Comment } from "./model"
 import { notifyForChange, notifyForComment } from "./notifications"
 import { boardIdentity, type BoardIdentity, type ServerBoard } from "./server-board"
 
@@ -19,6 +21,13 @@ function requireCard(board: Board, id: string) {
   const card = getCard(board, id)
   if (!card) throw new BoardError("That card is not in this project's board.")
   return card
+}
+
+/** Maps the tool's parentID to the board field. An empty string is a mistake, not a request to clear the parent. */
+function parentField(parentID: string | null | undefined): { parentId?: string | null } {
+  if (parentID === undefined) return {}
+  if (parentID !== null && !parentID.trim()) throw new BoardError("parentID must be a card ID, or null on update to remove the parent.")
+  return { parentId: parentID }
 }
 
 function resolveColumn(board: Board, column: string) {
@@ -54,6 +63,55 @@ const editable = {
 }
 const cardID = { cardID: str }
 const clip = (value: string, limit = 180) => value.length > limit ? `${value.slice(0, limit)}…` : value
+const COMMENT_PREVIEW = 1000
+const COMMENT_PAGE_BYTES = 48 * 1024
+const COMMENT_ID_LIMIT = 512
+// Hash the JSON string to preserve even unpaired UTF-16 code units in legacy IDs.
+const commentHandle = (id: string) => createHash("sha256").update(JSON.stringify(id)).digest("hex")
+const commentDetails = (c: Comment, body: string) => ({
+  id: clip(c.id, COMMENT_ID_LIMIT), parentId: c.parentId && clip(c.parentId), author: clip(c.author), body, kind: c.kind, createdAt: clip(c.createdAt),
+})
+
+function commentBoundary(body: string, end: number) {
+  const before = body.charCodeAt(end - 1)
+  const after = body.charCodeAt(end)
+  return before >= 0xD800 && before <= 0xDBFF && after >= 0xDC00 && after <= 0xDFFF ? end - 1 : end
+}
+
+function listedComment(comment: Comment) {
+  const { body, id } = comment
+  const handle = id.length > COMMENT_ID_LIMIT ? commentHandle(id) : undefined
+  const reference = handle ? `commentHandle=${handle}` : `commentID=${id}`
+  const preview = body.length <= COMMENT_PREVIEW ? body :
+    `${body.slice(0, commentBoundary(body, COMMENT_PREVIEW))}…truncated; call kanban_get with ${reference} for the full body`
+  return { ...commentDetails(comment, preview), ...(handle && { commentHandle: handle }) }
+}
+
+function commentPage(comment: Comment, start: number, selector: "commentID" | "commentHandle") {
+  const { body } = comment
+  if (start < 0 || start > body.length || commentBoundary(body, start) !== start) {
+    throw new BoardError("Invalid commentOffset. Omit it for the start or use nextCommentOffset from the previous page.")
+  }
+  // Budget the JSON string as sent to the model, including escapes for newlines and quotes.
+  let lo = start
+  let hi = Math.min(body.length, start + COMMENT_PAGE_BYTES)
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    const text = body.slice(start, commentBoundary(body, mid))
+    if (Buffer.byteLength(JSON.stringify(text)) <= COMMENT_PAGE_BYTES) lo = mid
+    else hi = mid - 1
+  }
+  const end = commentBoundary(body, lo)
+  const nextCommentOffset = end < body.length ? end : null
+  return {
+    comment: commentDetails(comment, body.slice(start, end)),
+    nextCommentOffset,
+    ...(nextCommentOffset !== null && {
+      notice: `Comment body truncated for this page; call kanban_get again with the same cardID and ${selector} and commentOffset=${nextCommentOffset} for the rest.`,
+    }),
+  }
+}
+
 const moveActivity = (payload: Record<string, unknown>) => ({
   ...(typeof payload.from === "string" && { from: payload.from }),
   ...(typeof payload.to === "string" && { to: payload.to }),
@@ -63,7 +121,7 @@ const moveActivity = (payload: Record<string, unknown>) => ({
 const offset = (value?: number) => Math.max(0, value ?? 0)
 const summary = (card: Card) => ({
   cardID: clip(card.id), title: clip(card.title), columnId: clip(card.columnId), assignee: clip(card.assignee),
-  priority: card.priority, type: card.issueType,
+  priority: card.priority, type: card.issueType, parentID: card.parentId && clip(card.parentId),
 })
 const response = (output: Record<string, unknown>) => ({ content: JSON.stringify(output), output })
 
@@ -92,13 +150,15 @@ export function boardTools(host: ToolHost, board: ServerBoard) {
   }
 
   return [
-    tool("list", { assignee: opt(str), column: opt(str), offset: opt(S.Int), columnOffset: opt(S.Int) },
-      "List project board columns and cards (up to 30 each). Filter by assignee or column name/ID; paginate with offsets.",
+    tool("list", { assignee: opt(str), column: opt(str), parentID: opt(str), offset: opt(S.Int), columnOffset: opt(S.Int) },
+      "List project board columns and cards (up to 30 each). Filter by assignee, column name/ID, or parentID (the subtasks of that card); paginate with offsets.",
       async (input, identity) => {
         const data = await board.get(identity.projectID)
+        if (input.parentID !== undefined) requireCard(data, input.parentID)
         const columns = input.column !== undefined ? [resolveColumn(data, input.column)] : data.columns
         const cards = columns.flatMap((column) => columnCards(data, column.id))
           .filter((card) => input.assignee === undefined || card.assignee === input.assignee)
+          .filter((card) => input.parentID === undefined || card.parentId === input.parentID)
         const start = offset(input.offset)
         const colStart = offset(input.columnOffset)
         const limit = 30
@@ -109,45 +169,60 @@ export function boardTools(host: ToolHost, board: ServerBoard) {
           nextColumnOffset: columns.length > colStart + limit ? colStart + limit : null,
         }
       }),
-    tool("get", { ...cardID, offset: opt(S.Int) }, "Get a project card and up to 12 items each of comments, links, and activity.",
+    tool("get", { ...cardID, offset: opt(S.Int), commentID: opt(str), commentHandle: opt(str), commentOffset: opt(S.Int) },
+      "Get a project card and up to 12 items each of child cards (subtasks), comments, links, and activity. Pass cardID and either commentID or the listed commentHandle to read one comment; use nextCommentOffset as commentOffset when more of its body remains.",
       async (input, identity) => {
         const data = await board.get(identity.projectID)
         const card = requireCard(data, input.cardID)
+        const { commentID, commentHandle: handle, commentOffset } = input
+        if (commentID !== undefined && handle !== undefined) throw new BoardError("Use either commentID or commentHandle, not both.")
+        if (commentID !== undefined || handle !== undefined) {
+          const selector = handle === undefined ? "commentID" : "commentHandle"
+          const matches = data.comments.filter((c) => c.cardId === card.id && (handle === undefined
+            ? c.id === commentID
+            : c.id.length > COMMENT_ID_LIMIT && commentHandle(c.id) === handle))
+          if (matches.length === 0) throw new BoardError(`That ${selector} is not on this card.`)
+          if (matches.length > 1) throw new BoardError(`That ${selector} is ambiguous: it matches more than one comment on this card.`)
+          return commentPage(matches[0]!, commentOffset ?? 0, selector)
+        }
+        if (commentOffset !== undefined) throw new BoardError("Use commentOffset with commentID or commentHandle.")
         const start = offset(input.offset)
         const end = start + 12
         const comments = data.comments.filter((c) => c.cardId === card.id).reverse()
         const links = linksFor(data, card.id)
         const activity = activityFor(data, card.id)
+        const subtasks = children(data, card.id)
         return {
           card: { ...summary(card), description: clip(card.description, 4000), startDate: card.startDate && clip(card.startDate),
             dueDate: card.dueDate && clip(card.dueDate), parentId: card.parentId && clip(card.parentId),
             estimateMinutes: card.estimateMinutes, spentMinutes: card.spentMinutes, remainingMinutes: card.remainingMinutes },
-          comments: comments.slice(start, end).map((c) => ({
-            id: clip(c.id), parentId: c.parentId && clip(c.parentId), author: clip(c.author), body: clip(c.body, 1000), kind: c.kind, createdAt: clip(c.createdAt),
-          })),
+          children: subtasks.slice(start, end).map(summary), childCount: subtasks.length,
+          comments: comments.slice(start, end).map(listedComment),
           links: links.slice(start, end).map((l) => ({ id: clip(l.id), linkedId: clip(l.linkedId), type: l.type })),
           activity: activity.slice(start, end).map((a) => ({
             id: clip(a.id), actor: clip(a.actor), type: a.type, at: clip(a.at),
             ...(a.type === "moved" && moveActivity(a.payload)),
           })),
-          nextOffset: Math.max(comments.length, links.length, activity.length) > end ? end : null,
+          nextOffset: Math.max(subtasks.length, comments.length, links.length, activity.length) > end ? end : null,
         }
       }),
-    tool("create", { title: str, ...editable, column: opt(str) }, "Create a card in this project's board.",
+    tool("create", { title: str, ...editable, column: opt(str), parentID: opt(str) },
+      "Create a card in this project's board. Set parentID to put it under another card.",
       (input, identity) => board.edit(identity, (data) => {
         const env = defaultEnv(identity.actor)
-        const { type, column, ...fields } = input
+        const { type, column, parentID, ...fields } = input
         const { card, board: next } = createCard(data, {
-          ...fields, issueType: type, columnId: column === undefined ? undefined : resolveColumn(data, column).id,
+          ...fields, ...parentField(parentID), issueType: type, columnId: column === undefined ? undefined : resolveColumn(data, column).id,
         }, env)
         return { board: notifyForChange(next, undefined, card, env), result: { cardID: card.id, change: "created", columnId: card.columnId } }
       })),
-    tool("update", { ...cardID, title: opt(str), ...editable }, "Update a project card's fields. Use kanban.move to change columns.",
+    tool("update", { ...cardID, title: opt(str), ...editable, parentID: opt(S.NullOr(str)) },
+      "Update a project card's fields. Set parentID to put it under another card, or null to remove its parent. Use kanban.move to change columns.",
       (input, identity) => board.edit(identity, (data) => {
-        const { cardID, type, ...fields } = input
+        const { cardID, type, parentID, ...fields } = input
         const previous = requireCard(data, cardID)
         const env = defaultEnv(identity.actor)
-        const next = updateCard(data, cardID, { ...fields, ...(type && { issueType: type }) }, env)
+        const next = updateCard(data, cardID, { ...fields, ...parentField(parentID), ...(type && { issueType: type }) }, env)
         return { board: notifyForChange(next, previous, requireCard(next, cardID), env), result: { cardID, change: "updated" } }
       })),
     tool("comment", { ...cardID, body: str, kind: opt(S.Literal("delivery")) }, "Comment on a card; set kind to delivery for a delivery note with a file path or URL.",

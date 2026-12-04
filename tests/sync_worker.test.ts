@@ -165,6 +165,10 @@ function fixtureTransport(now: () => number) {
       if (loseReply) { loseReply = false; throw new GitHubError("timeout") }
       return { head: head() }
     },
+    async proveAbsent(_ref, path, at) {
+      expect(at).toBe(head())
+      if (path === INDEX_PATH || path === boardPath || extra.has(path)) throw new GitHubError("unsafe")
+    },
     async assertDescendant(_ref, previous, current) { expect(previous < current).toBe(true) },
     async check() { return { connected: true, private: true, account: "fixture", writeAccess: "verified" } },
   }
@@ -785,21 +789,23 @@ test("Test connection, bind and worker report the exact unsupported board messag
   expect(s.github.calls.commit).toEqual([])
 }))
 
-test("a full receipt window needs attention and leaves pending edits in the stored queue", async () => withServer(async (s) => {
+test("a full active receipt window seals history and drains pending edits", async () => withServer(async (s) => {
   const saved = (await s.current())!
   const id = saved.sync!.config!.replica.id!
   const original = projectBoard(saved.board).board
-  s.github.advance(encodeRemote(config.boardId, original,
-    { [id]: { ids: Array.from({ length: 2_000 }, (_, i) => `${id}:${i + 1}:test-token`) } }, []))
+  const prior = Array.from({ length: 2_000 }, (_, i) => `${id}:${i + 1}:test-token`)
+  s.github.advance(encodeRemote(config.boardId, original, { [id]: { ids: prior } }, []))
   const a = await s.open("main")
   await s.time.at(0)
   await a.rpc("mutate", { op: { version: saved.version, actor: "Panel", change: { kind: "create", input: { title: "Keep pending" } } } })
   const queue = (await s.current())?.sync?.pending
   expect(queue).toHaveLength(2)
   await s.time.at(2_000)
-  expect((await a.rpc("syncStatus")).status).toMatchObject({ state: "needs-attention", pending: 2, message: expect.stringContaining("receipt window is full") })
-  expect((await s.current())?.sync?.pending).toEqual(queue)
-  expect(s.github.calls.commit).toEqual([])
+  expect((await a.rpc("syncStatus")).status).toMatchObject({ state: "connected", pending: 0 })
+  expect((await s.current())?.sync?.pending).toEqual([])
+  expect((await s.current())?.sync?.accepted?.[id]?.ids).toEqual([...prior, ...queue!.map(({ id }) => id)])
+  expect(JSON.parse(s.github.document()).accepted[id].ids).toEqual(queue!.map(({ id }) => id))
+  expect(s.github.calls.commit).toEqual([2_000])
 }))
 
 test("peer changes reach both subscribers without an echo, and a stale head/lost reply does not duplicate local operations", async () => withServer(async (s) => {

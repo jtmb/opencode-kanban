@@ -4,6 +4,7 @@ import { createSync, windowChannel } from "./sync"
 import { Command, MenuItem, Panel, Plugin, SettingsPage, Slot, Store } from "@opencode/plugin/gui"
 import { main } from "./gui/main"
 import { decodePrefs, PrefsSchema, projectLocation, sessionDirectory, type Prefs } from "./store"
+import { addSidebarEntry } from "./sidebar-entry"
 import { applySummary, createController, setSync } from "./ui/controller"
 import { BoardPanel, type Request } from "./ui/panel"
 import { GITHUB_SYNC_PAGE, GitHubSettings, type SettingsTarget } from "./ui/github-settings"
@@ -175,15 +176,21 @@ const setup: Plugin.Setup<typeof definition> = (ctx) => {
         const board = header.board()
         return board.cards.filter((card) => !board.columns.find((col) => col.id === card.columnId)?.done).length
       })
+      const label = () => count() ? `Board (${count()} open)` : "Board"
       return (
-        <ctx.ui.Button size="small" variant="ghost-muted" icon="task" onClick={() => open(undefined, input.session)}>
-          <Show when={count()} fallback="Board">
-            {`Board (${count()} open)`}
-          </Show>
-        </ctx.ui.Button>
+        <ctx.ui.Tooltip value={label()} placement="bottom">
+          <ctx.ui.Button size="small" variant="ghost-muted" icon="task" onClick={() => open(undefined, input.session)}>
+            <Show when={count() > 0}>
+              <span aria-hidden="true" data-header-count="">{count()}</span>
+            </Show>
+            <span style={{ position: "absolute", width: "1px", height: "1px", overflow: "hidden", "clip-path": "inset(50%)", "white-space": "nowrap" }}>{label()}</span>
+          </ctx.ui.Button>
+        </ctx.ui.Tooltip>
       )
     },
   } as any)
+
+  addSidebarEntry(ctx, { id: ctx.id, title: "Board", icon: "task", order: 21, panelKey, fallback: () => open() })
 
   ctx.add(Slot, {
     at: "session.location.menu",

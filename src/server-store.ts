@@ -6,6 +6,7 @@ import { carryBlocked, localBoard, privateBackup } from "./sync/local"
 import { equal, projectBoard, type Quarantine, type SharedBoard } from "./sync/projection"
 import { identityStore, type IdentityStore } from "./sync/identity"
 import { isAccepted, newOpId, operationId, receiptFor, type Accepted } from "./sync/receipts"
+import { preservesReceipts } from "./sync/epochs"
 
 export type SyncReceipt = { head: string | null; opIds: string[] }
 export type SyncState = {
@@ -133,10 +134,11 @@ export function write(store: ServerStore, projectID: string, board: Board, expec
       const ids = new Set(undo.opIds)
       const first = sync.pending.length - ids.size
       if (first < 0 || sync.nextSeq !== undo.startSeq + ids.size || sync.pending.slice(first).some((op) =>
-        !ids.has(op.id) || sync.receipt.opIds.includes(op.id) || op.seq <= (sync.sendThrough ?? 0))) return refuse()
+        !ids.has(op.id) || sync.receipt.opIds.includes(op.id) || confirmedIds(sync, sync.accepted, op.id).length ||
+          op.seq <= (sync.sendThrough ?? 0))) return refuse()
       const pending = sync.pending.slice(0, first)
       if (undo.head !== sync.receipt.head && (!sync.remote ||
-          !equal(applyOps(sync.remote, pending, sync.receipt.opIds).board, undo.captured))) return refuse()
+          !equal(applyOps(sync.remote, pending, knownReceiptIds(sync)).board, undo.captured))) return refuse()
       sync.pending = pending
       if (sync.pendingAliases) for (const id of ids) delete sync.pendingAliases[id]
       // Reuse only the unsent tail we just removed, with fresh operation IDs.
@@ -273,12 +275,11 @@ function configure(store: ServerStore, projectID: string, input: unknown, setup:
     let reconciled = false
     if (pulled) {
       if (!priorConfig || initial.receipt.head !== pulled.expectedHead) throw new BoardConflict()
-      if (Object.entries(initial.accepted ?? {}).some(([replica, prior]) => {
-        const next = receiptFor(pulled.accepted, replica)
-        const ids = new Set(next?.ids)
-        // A legacy locally saved floor cannot prove which exact IDs GitHub accepted.
-        return !next || prior.ids.some((id) => !ids.has(id)) || ("floor" in prior && prior.floor !== 0)
-      })) throw new ReplicaReconciliationRequired()
+      if (!preservesReceipts(initial.accepted, pulled.accepted) ||
+          // A legacy locally saved floor cannot prove which exact IDs GitHub accepted.
+          Object.values(initial.accepted ?? {}).some((prior) => "floor" in prior && prior.floor !== 0)) {
+        throw new ReplicaReconciliationRequired()
+      }
       if (initial.receipt.head !== pulled.head || !initial.remote || !equal(initial.accepted, pulled.accepted) ||
           initial.pending.some((op) => confirmedIds(initial, pulled.accepted, op.id).length)) {
         assertSharedBoard(pulled.board)
@@ -379,8 +380,14 @@ function withConflicts(sync: SyncState, conflicts: readonly Conflict[], localOps
   }
 }
 
-const confirmedIds = (sync: SyncState, accepted: Accepted | undefined, id: string) =>
-  [id, ...sync.pendingAliases?.[id] ?? []].filter((candidate) => isAccepted(accepted, candidate))
+const confirmedIds = (sync: SyncState, accepted: Accepted | undefined, id: string,
+  has = (candidate: string) => isAccepted(accepted, candidate)) =>
+  [id, ...sync.pendingAliases?.[id] ?? []].filter(has)
+
+function* knownReceiptIds(sync: SyncState) {
+  yield* sync.receipt.opIds
+  for (const receipt of Object.values(sync.accepted ?? {})) yield* receipt.ids
+}
 
 function recordReceipt(sync: SyncState, ids: readonly string[], head: string, accepted?: Accepted,
   self = sync.config?.replica.id) {
@@ -393,8 +400,16 @@ function recordReceipt(sync: SyncState, ids: readonly string[], head: string, ac
   }
   sync.nextSeq = Math.max(sync.nextSeq, highest + 1)
   const confirmed = new Set([...sync.receipt.opIds, ...ids])
+  const byReplica = new Map<string, Set<string>>()
+  const has = (candidate: string) => {
+    const replica = operationId(candidate)?.replicaId
+    if (!replica) return false
+    let set = byReplica.get(replica)
+    if (!set) byReplica.set(replica, set = new Set(receiptFor(accepted, replica)?.ids))
+    return set.has(candidate)
+  }
   sync.pending = sync.pending.filter((op) => {
-    const matched = confirmedIds(sync, accepted, op.id)
+    const matched = confirmedIds(sync, accepted, op.id, has)
     if (!matched.length && !confirmed.has(op.id)) return true
     for (const id of matched) confirmed.add(id)
     if (sync.pendingAliases) delete sync.pendingAliases[op.id]
@@ -404,7 +419,7 @@ function recordReceipt(sync: SyncState, ids: readonly string[], head: string, ac
 }
 
 function mergeWorkingCopy(current: Current, sync: SyncState) {
-  const working = applyOps(sync.remote!, sync.pending, sync.receipt.opIds).board
+  const working = applyOps(sync.remote!, sync.pending, knownReceiptIds(sync)).board
   const board = localBoard(working, current.board, sync.checkout)
   sync.captured = working
   if (equal(current.board, board)) return
@@ -461,7 +476,8 @@ export function applyRemote(store: ServerStore, projectID: string, request: Remo
       request.opIds?.includes(op.id) || confirmedIds(sync, request.accepted, op.id).length)) return { ...record(current), changed: false }
     if (sync.receipt.head !== request.expectedHead) throw new BoardConflict()
     if (!request.board && !sync.remote) throw new BoardError("A remote snapshot is required before applying operations.")
-    const accepted = request.ops && applyOps(sync.remote!, request.ops, sync.receipt.opIds)
+    if (request.accepted && !preservesReceipts(sync.accepted, request.accepted)) throw new ReplicaReconciliationRequired()
+    const accepted = request.ops && applyOps(sync.remote!, request.ops, knownReceiptIds(sync))
     const remote = request.board ? structuredClone(request.board) : accepted!.board
     assertSharedBoard(remote)
     withConflicts(sync, [...request.conflicts ?? [], ...accepted?.conflicts ?? []])
@@ -483,7 +499,8 @@ export function acknowledge(store: ServerStore, projectID: string, opIds: readon
     const current = await read(store, projectID)
     if (!bound(current, receipt.binding)) return false
     const sync = current.sync
-    if (sync.receipt.head === receipt.head && opIds.every((id) => sync.receipt.opIds.includes(id))) return true
+    if (sync.receipt.head === receipt.head && opIds.every((id) =>
+      sync.receipt.opIds.includes(id) || confirmedIds(sync, sync.accepted, id).length)) return true
     if (sync.receipt.head !== receipt.expectedHead) throw new BoardConflict()
     withConflicts(sync, receipt.conflicts ?? [])
     if (sync.receipt.head !== receipt.head) delete sync.remote

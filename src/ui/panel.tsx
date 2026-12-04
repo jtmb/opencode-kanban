@@ -183,6 +183,13 @@ export function BoardPanel(props: {
     const f = c.filters()
     const mark = (on: boolean, label: string) => (on ? `✓ ${label}` : label)
     return [
+      ...(c.view() === "board" && swimlane() !== "epic" ? [
+        {
+          label: mark(props.prefs().subtasks, "Show subtasks"),
+          onSelect: () => props.setPrefs((p) => ({ ...p, subtasks: !p.subtasks })),
+        },
+        { type: "separator" as const },
+      ] : []),
       {
         type: "group" as const,
         label: "Priority",
@@ -344,7 +351,7 @@ export function BoardPanel(props: {
           </Show>
         </Match>
         <Match when={c.view() === "board"}>
-          <BoardView c={c} compact={compact} swimlane={swimlane} bulk={bulk} selected={selected} setSelected={setSelected} onOpen={open} />
+          <BoardView c={c} compact={compact} swimlane={swimlane} subtasks={() => props.prefs().subtasks} bulk={bulk} selected={selected} setSelected={setSelected} onOpen={open} />
         </Match>
         <Match when={c.view() === "list"}>
           <ListView

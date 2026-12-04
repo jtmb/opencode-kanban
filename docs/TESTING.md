@@ -82,7 +82,7 @@ compare-and-set `commit`. No network, credential or real repository is used.
 
 ## Duplicate project ids for one directory
 
-The host can hold two or more project rows for one canonical directory; the observed `crazy-racer` project has three.
+The host can hold two or more project rows for one canonical directory; the observed `demo-board` project has three.
 The directory is now the primary project comparison: a chat whose id differs but whose
 canonical directory matches is accepted and its diagnostic says `matched: directory`. A different directory is still
 refused. The chat's own id remains the storage key.
@@ -119,8 +119,7 @@ The cross-project test is mutation-sensitive: it was run once with the guard dis
 1. **Load the plugin.** Start or restart the background service so it loads (`opencode-cli service restart`).
 2. **Confirm it is active.** Settings → Extensions → Plugins shows `opencode-kanban`.
 3. **Run the behaviours.** Run every behaviour listed in K14 of the plan. The behaviours are also the live rows
-   of [PARITY.md](PARITY.md). Record a pass or fail and a screenshot for each one in the plan's evidence file
-   (`docs/planning/operations/ws-kanban-<date>.md` in veyra-core).
+   of [PARITY.md](PARITY.md). Record a pass or fail and a screenshot for each one in your test evidence.
 4. **Resize the side panel.** With the board open, drag the panel between ~320px and ~790px. At the narrow width
    the header actions (Project, Inbox with its count, Find, Board settings, New card) and the tab toolbar must
    wrap rather than overlap or clip; Board, List, Timeline and All boards must stay on one line; the search field
@@ -247,14 +246,10 @@ Get-NetTCPConnection -State Listen -LocalPort <port-a>,<port-b>
 a session from another project. A freshly started server can answer `rpc.unavailable` for a few seconds, so retry
 after the bind. Bind's immediate status can stay `needs-attention` until the worker's next tick. Apply a settings
 edit with `POST /api/location/reload`, then check that `GET /api/plugin` reports `opencode-kanban: active`.
-The probe calls the server by its id, `sidecar`; a displayed server name such as `DESKTOP-MLO1JLU` is only a label
+The probe calls the server by its id, `sidecar`; a displayed device name is only a label
 and is not accepted as the RPC identity.
 
-The default private target is `jtmb/kanban-board-sync` (numeric repository id `1474817066`). A real round trip has
-been verified there: seed, both-way sync, conflict recovery, and a restart that published an unconfirmed edit
-exactly once. The recorded runs, commits and counts are in the
-[G5](planning/operations/ws-kanban-github-sync-g5-20261127.md) and
-[G6](planning/operations/ws-kanban-github-sync-g6-20261127.md) evidence.
+The published procedure uses placeholders. In a private test repository, it verified seed, two-way sync, conflict recovery, and restart recovery.
 
 ### Honest limits of the live proof
 

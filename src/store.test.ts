@@ -62,7 +62,9 @@ describe("store", () => {
       swimlane: "epic",
       sortKey: "due",
       sortDir: "asc",
+      subtasks: true,
     })
+    expect(decodePrefs('{"subtasks":false}').subtasks).toBe(false)
     expect(decodePrefs("{bad")).toEqual(DEFAULT_PREFS)
   })
 })

@@ -27,6 +27,13 @@ feature-by-feature record.
 - **Board, List and Timeline views.**
   - **Board:** columns with WIP counts, compact or rich cards, and swimlanes by assignee, priority, type or
     epic.
+  - **Subtasks:** a parent card shows a minimized **Subtasks** line with a progress bar. Open it for one compact row per
+    unfinished subtask, with its status and assignee; finished ones fold behind an "N done" row. Rows leave out the topic the parent's title starts with. On
+    narrow cards a coloured dot stands for the status (its name is in the hover text), and "under X" names a parent
+    that is not in the same list. The
+    opened card lists them too, with a status you can change there. **Filter › Show subtasks** turns the board lists off
+    and on, and the choice is remembered. Grouping by epic draws subtasks as cards instead. WIP counts cover the cards
+    shown; filters do not change them. Bulk edit unselects cards that a search, filter or grouping hides.
   - **List:** a sortable table with click-to-edit title, assignee and priority.
   - **Timeline:** start-to-due bars over a day grid, grouped epic → story.
 - **Moving cards.**
@@ -38,8 +45,15 @@ feature-by-feature record.
   types, including a `"<field> + N days"` formula. A card also has threaded comments with 👍 / 👀 reactions,
   links (blocks / blocked by / relates to) and an activity log.
 - **Start a session from a card.** This opens a new chat in the project with the card's title and description as
-  the prompt; you can edit the prompt before it is sent. The chat is linked to the card, which lists it with an
-  "Open chat" action.
+  the prompt; you can edit the prompt before it is sent. Choose the agent and model, or leave the defaults. The model
+  list has a search and the chat picker's provider and name order; it does not show favorites, recents or hidden-model
+  choices. **Start with goal** sets the card as the chat's goal, using the `/kanban_goal` rules for that card and its
+  subtasks; it is off by default and works on the board's own machine. The chat is linked to the card, which lists it
+  with an "Open chat" action. Both goal modes tell the agent to act on a failed check rather than just report it.
+  For example, if no release contains a fix, the agent should trace the failure and, where authorized, build and test
+  a local fix. An owner stop takes effect immediately. Otherwise, if nothing in scope can proceed, the agent must
+  leave the goal open and record what failed, which alternatives it tried, and exactly what would unblock it.
+  These instructions apply when a goal is sent; they do not rewrite goals in existing chats.
 - **Bulk edit, search, filters and quick find.**
   - **Bulk edit:** move several cards, or set their priority or assignee, in one step.
   - **Search and filters:** search the cards and filter by priority, type and assignee.
@@ -98,11 +112,13 @@ On macOS, use `opencode service restart`. Settings → Extensions → Plugins th
 | Entry point | What it does |
 |---|---|
 | `+` menu before the panel tabs → **Board** | Opens the board tab in the side panel |
-| **Board** button in the chat header | Opens the board; shows the number of cards that are not done |
+| **Board** in the left sidebar, under Automations | Shows the board, or hides it when it is showing |
+| Task icon in the chat header | Opens the board; shows a count when cards are open, with a **Board** tooltip |
 | Command palette **Open board**, `mod+shift+k` | Opens the board |
 | Command palette **Find card**, `mod+shift+j` | Quick find over the project's cards |
 | `/card <title>` | Opens the new-card dialog with the title (or the composer text) filled in |
 | `/card-open <id or title>`, **Open card…** | Opens one card's detail view |
+| `/kanban_goal <goal>` | Sends the goal to the current chat under the board's binding rules: todo › in progress › review › done, a `@Reviewer` check on every card entering review, and done only when every card on the board is genuinely complete. With no goal text, the chat takes the goal from the conversation. Served by the server half, so it needs the server plugin loaded |
 | Project menu → **Add card…** | Opens the new-card dialog |
 
 Keyboard on a focused card: Enter opens it, Alt+Arrow moves it, and Space selects it in bulk mode.
@@ -111,10 +127,10 @@ Keyboard on a focused card: Enter opens it, Alt+Arrow moves it, and Space select
 
 | Tool | What it does |
 |---|---|
-| `kanban.list` | Lists up to 30 columns and cards per page; filter by `assignee` or `column` (name or ID). |
-| `kanban.get` | Shows a card by `cardID` with up to 12 comments, links and activity entries per page. |
-| `kanban.create` | Adds a card with `title` and optional `description`, `assignee`, `priority`, `type` and `column`. |
-| `kanban.update` | Changes a card's title, description, assignee, priority or type. |
+| `kanban.list` | Lists up to 30 columns and cards per page; filter by `assignee`, `column` (name or ID) or `parentID` (the subtasks of that card). Each card shows its `parentID`. |
+| `kanban.get` | Shows a card by `cardID` with its `childCount` and up to 12 subtasks (`children`), comments, links and activity entries per page. |
+| `kanban.create` | Adds a card with `title` and optional `description`, `assignee`, `priority`, `type`, `column` and `parentID` (puts it under another card). |
+| `kanban.update` | Changes a card's title, description, assignee, priority, type or `parentID`. Set `parentID` to `null` to remove the parent. A missing parent, the card itself or one of its own descendants is refused. |
 | `kanban.comment` | Adds a `body`; `kind: "delivery"` marks a delivery comment. |
 | `kanban.move` | Moves a card by `cardID` to a `column` (name or ID), optionally at a zero-based `index`. |
 
@@ -134,6 +150,15 @@ full title if there is no separator) is a display name, not proof of identity. T
 `kind: "delivery"` comment from that exact session with a file path or URL, for example `docs/ARCHITECTURE.md`.
 Comments from another session with the same title prefix, or older comments without a session ID, do not count.
 
+### Reading a full comment with `kanban_get`
+
+The card listing previews up to 12 comments per page and cuts long bodies at about 1,000 characters.
+Call `kanban_get` with `cardID` and the `commentID` from the truncation notice. When the displayed ID is
+shortened, use the fixed-length `commentHandle` shown in the listing instead. Pass only one of these
+two identifiers. The result contains just that comment. For a body larger than roughly 48 KiB, repeat
+the call with the same identifier and the returned `nextCommentOffset` as `commentOffset`, then join the
+body text in order. A `null` offset means there is no more text.
+
 ### Upgrading from the window-stored board
 
 On first open, the panel uploads a populated old board if the server has no board yet. If an agent already
@@ -149,7 +174,7 @@ Use the Board's compact GitHub status icon or search **GitHub Sync** in Desktop 
 
 **The project picker comes from open session tabs.** The picker is built from `ctx.sessions.list()`, so it offers only the projects of sessions that are currently open as tabs. A project that has no open session tab cannot be chosen there: open one of its sessions as a tab first, or use the Board shortcut, which supplies its own project. Sessions the host reports as pending are skipped.
 
-**A server name is not the RPC identity.** This machine's built-in server displays the name `DESKTOP-MLO1JLU`, while the id used by RPC calls is `sidecar`. A picker label or display name is never the identity used by RPC: the Settings writer and every RPC scope use the id, and the Desktop owner check rejects any other id. When you read a probe or refer to a server in settings, use the id, not the display name.
+**A server name is not the RPC identity.** The built-in server can display a device name, while the id used by RPC calls is `sidecar`. A picker label or display name is never the identity used by RPC: the Settings writer and every RPC scope use the id, and the Desktop owner check rejects any other id. When you read a probe or refer to a server in settings, use the id, not the display name.
 
 Enter an existing **private** GitHub repository dedicated to board data. Use **Test connection** to see the signed-in account, branch, and whether GitHub reports write access. It does not write to either board. **Seed** publishes the local board's shared fields to a branch without a board document; **Join** downloads an existing shared board. Both show the target and counts, save a local backup and ask for confirmation. Both act on the project selected above, so keep one of that project's session tabs open while you choose it, seed or join. Sign in through the server's GitHub credential helper, not through Kanban. Do not make a populated repository public: task text stays in GitHub's commit history.
 
@@ -157,7 +182,7 @@ New connections default to a 1-minute idle cadence. The presets 15 seconds, 30 s
 
 **No relay or webhook.** GitHub cannot push a change to this computer, and Kanban runs no relay server. Each computer watches with a cheap conditional check of the branch head and board document (`If-None-Match`); a `304 Not Modified` means nothing is read, decoded or written. This is not an instant push: a peer's change appears at the next conditional check. The Board therefore shows only connected, syncing or attention, not a live notification feed.
 
-**Verified.** A real private-GitHub round trip has been verified on `jtmb/kanban-board-sync`: seed, both-way sync, conflict recovery, and a restart that published an unconfirmed edit exactly once. The automated suite and its counts are in [docs/TESTING.md](docs/TESTING.md).
+**Verified.** A real private-GitHub round trip has been verified against a private test repository: seed, both-way sync, conflict recovery, and a restart that published an unconfirmed edit exactly once. The automated suite and its counts are in [docs/TESTING.md](docs/TESTING.md).
 
 ### Joining from another computer
 
@@ -214,8 +239,9 @@ npx --yes bun run build      # writes dist/gui-experimental.cjs (committed)
 
 ## Limits
 
-- **No left-sidebar entry.** The 2.3.2 plugin API has no top-level sidebar registry. The board is a side-panel tab
-  with the entry points listed above.
+- **The sidebar entry depends on the app's own markup.** The plugin API has no top-level sidebar registry, so the
+  entry is placed next to the app's Automations row (checked on Desktop 2.4.3). If the app has no such row, for
+  example with tabs along the top, the entry is not shown and the other entry points still work.
 - **Draft fallback cannot link.** If a server cannot create sessions through the API, "Start session" opens a
   draft chat with the prompt filled in. That draft cannot be linked to the card.
 - **WIP limits are advisory.** As in Ingenium, they warn but never block a move.

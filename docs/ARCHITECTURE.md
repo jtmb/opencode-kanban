@@ -9,6 +9,9 @@
   - the `session.header` and `session.location.menu` slots.
 - **Server half:** `src/index.ts` owns the boards and registers the `opencode-kanban.server` RPC and direct
   `kanban` agent tools. The panel uses the session's server client and needs this half to read or write a board.
+  It also registers the server-side slash command `/kanban_goal` (`src/goal-command.ts`) through the host's
+  `command.transform`, which sends the goal prompt to the current session. A host without that domain skips only
+  this command.
 
 ## Modules
 
@@ -55,7 +58,7 @@
   failed comparisons and what the host lists for that project's plugins; the panel shows it behind the **Diagnose**
   button, followed by the host's project rows for the chat's directory. Nothing in this path writes.
 - **The canonical directory is also a project identity.** The host can hold more than one project row for one
-  directory (its `project` table has no unique worktree key; observed three ids for `crazy-racer`). A chat whose id
+  directory (its `project` table has no unique worktree key; observed three ids for `demo-board`). A chat whose id
   differs from the instance's is therefore accepted when `sameDirectory()` says both name one canonical directory;
   the board still keys and stores under the **chat's** verified id, never the instance's, so the two ids keep separate
   keyspaces. A different directory is never accepted through this path. A same-id session in a different directory
@@ -80,7 +83,7 @@
   exact `sessionID`. Agent moves into Review or Done require a marked delivery comment with a path or URL from
   that session; the author slug is display-only. Older comments without session attribution remain readable.
   Panel edits and imported documents cannot create session-attributed delivery evidence.
-- **Window-only state.** Density, swimlane and list sort live in global `prefs`. The optional overview stores
+- **Window-only state.** Density, swimlane, the subtask lists and list sort live in global `prefs`. The optional overview stores
   derived counts only, not a second board. BroadcastChannel sync is limited to preferences and these summaries.
   Command dialogs still open outside the consuming effect so re-running it does not close the dialog.
 
@@ -95,7 +98,9 @@
   payload; only their IDs change. Never copy an `identity-*.json` file between active servers: a shared copy ID
   makes two servers drop each other's edits as duplicates. A legacy board with no identity file can adopt its
   saved ID if that ID is not already in the remote acceptance history. New bindings do not reuse IDs in that
-  history.
+  history. The identity file is written atomically through a temp file plus rename/link; transient Windows locks
+  on the destination are retried up to 10 times with bounded backoff, cleanup failures are best-effort, and
+  invalid identity contents fail fast.
 - Local edits to a bound board save the document, revision and pending changes in one host storage write.
   New operation IDs use a stable replica identifier, increasing sequence, and a random token. Pausing or changing the check interval
   does not reset the queue; target changes cannot redirect it. Bound panel Undo accepts only the server's
@@ -161,8 +166,8 @@
   sessions currently open as tabs, and sessions the host reports as pending are skipped. A project with no open
   session tab is not offered in the picker; the Board shortcut passes its own target without it. Choose the project
   while its tab is open, and keep it open through Seed or Join.
-- A picker label displays the host's server **name**, but that name is not the identity used by RPC calls. This
-  machine's built-in server displays `DESKTOP-MLO1JLU`; its id is `sidecar`. Every scope handed to RPC and the
+- A picker label displays the host's server **name**, but that name is not the identity used by RPC calls. The
+  built-in server can display a device name; its id is `sidecar`. Every scope handed to RPC and the
   main-process owner check in `src/gui/main.ts` use the id, and that check rejects any other id before it reads
   settings. Settings and RPC code must use `sidecar`, never the display name.
 - The owner write gate returns a record, not a thrown error: `opencode-kanban.settings` `access` answers `owner` or a
@@ -275,8 +280,8 @@ writer and do not edit board storage directly.
 
 The recorded proof reloaded the project location (`POST /api/location/reload`), confirmed `opencode-kanban: active`
 in `GET /api/plugin`, then previewed and bound; the joining profile ended `connected` with the owner's counts. See
-[G5 evidence](planning/operations/ws-kanban-github-sync-g5-20261127.md) and
-[G6 evidence](planning/operations/ws-kanban-github-sync-g6-20261127.md).
+G5 evidence and
+G6 evidence.
 
 ### Private GitHub transport
 
@@ -336,7 +341,10 @@ The shared repository holds every project on one branch instead of one `board.js
 - **Conflict rule: refuse.** Every write carries the branch head it read (`expectedHead`, enforced by GitHub's
   `createCommitOnBranch`) and the document `version`. If either moved, the write throws `version_conflict`,
   nothing is overwritten, and the codec re-reads. There is no blind last-writer-wins. Index plus board are one
-  atomic commit, so a reader never sees an index entry whose file is missing.
+  atomic commit, so a reader never sees an index entry whose file is missing. When an active receipt window
+  would overflow, the same commit writes the new sealed segment, its hash in the schema-3 index, and the
+  reduced active set. Readers verify all segments at the exact commit before replay; older readers refuse
+  the schema-3 index. See [sealed receipt epochs](SYNC-MIGRATION.md#sealed-receipt-epochs).
 - **Migration is explicit.** A branch that still holds the old `board.json` is reported as `legacy_layout` on
   read; the library never imports or overwrites it. `migrateLegacy` copies the old document to the new layout on
   the target branch, leaves the old branch untouched, and is idempotent.
@@ -367,7 +375,9 @@ server-entry-point round trip to a repository whose `commit` throws
 `the old single-file publish reached the wired transport` when a commit arrives with the old `path`/`text` shape
 instead of the layout's file list. A regression that sends the worker or binding back to `board.json` therefore fails
 a test rather than quietly writing the old document, and the same round trip asserts that `board.json` is never
-created. Only an explicit `migrateLegacy` reads the old file, and it leaves it in place.
+created. The library's snapshot-only `migrateLegacy` leaves the old file in place. For a bound default-branch
+board with a pending local queue, use the [queue-aware migration runbook](SYNC-MIGRATION.md). It keeps the
+original file on a backup branch and retires the old path in the same commit as the new layout.
 
 ### Agent lookup storage parity
 
@@ -448,9 +458,14 @@ Escape cancels a drag. The keyboard alternatives are the card menu and Alt+Arrow
 
 "Start session" runs these steps:
 
-1. A dialog shows the editable prompt (title, then description).
-2. `server.client.session.create({ title, location: { directory } })`.
-3. `session.prompt({ sessionID, text })`.
+1. A dialog shows the editable prompt (title, then description) and the target project's agents and chat models.
+   Changing the target reloads both lists and resets the picks. A list that fails leaves its default.
+   Models use the host's searchable `dialogs.select`, with the chat picker's order copied from Desktop 2.4.3. The app keeps
+   favorites, recents and model visibility in its own store with no plugin API, so every enabled chat model is listed.
+2. `server.client.session.create({ title, location: { directory }, agent?, model? })`; defaults send neither field.
+3. `session.prompt({ sessionID, text })`. With **Start with goal**, `session.command({ sessionID, name: "goal", text })`
+   instead: `cardGoal` in `src/goal-text.ts` names the card ID and shares its rules with `/kanban_goal`. It is offered only
+   when the server lists a `goal` command, and only on the board's own server. The host limit is 4000 characters.
 4. `linkSession` records `{ sessionID, server, title, createdAt }` on the card and logs `session_started`.
 5. `ctx.tabs.open({ server, id }, { focus: true })`.
 

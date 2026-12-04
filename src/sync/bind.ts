@@ -1,6 +1,7 @@
 import { encodeBoard, emptyBoard } from "../model"
 import { commitId, repoName, syncIdentifier, targetKey, validateConfig, type SyncConfig } from "./config"
 import { DEFAULT_REMOTE_PATH, encodeRemote, GitHubError, MAX_REMOTE_BYTES, validateRemote, type GitHubTransport } from "./github"
+import { allAccepted } from "./epochs"
 import { layoutTransport, type LayoutProjectStatus } from "./layout-remote"
 import { cleanValue, equal, projectBoard } from "./projection"
 import type { WorkerStore } from "./worker"
@@ -64,7 +65,7 @@ export function bindingActions(deps: Dependencies) {
       }
       const decoded = validateRemote(downloaded.text, { boardId })
       if ("error" in decoded) throw new GitHubError(decoded.error === "schema" ? "schema" : "unsafe")
-      remote = decoded.value
+      remote = { ...decoded.value, accepted: allAccepted(decoded.value.accepted, downloaded.sealed) }
     }
     return { local, projection, access, head, remote, catalog: catalogue }
   }
