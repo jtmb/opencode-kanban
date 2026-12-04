@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { cardGoal, GOAL_LIMIT } from "./goal-text"
+import { cardGoal, GOAL_LIMIT, PROMPT_ROOM } from "./goal-text"
 import { GOAL_COMMAND, GOAL_COMMAND_DESCRIPTION, goalPrompt, registerGoalCommand, type GoalCommandHost } from "./goal-command"
 
 type Definition = { name: string; description: string; execute: (input: never) => Effect.Effect<void, unknown> }
@@ -11,10 +11,12 @@ describe("/kanban_goal prompt", () => {
     expect(text).toContain("Goal request: ship the export\n")
     expect(text).toContain("todo > in progress > review > done")
     expect(text).toContain("@Reviewer agent must check it")
-    expect(text).toContain("USE THE BRAVE BROWSER")
+    expect(text).toContain("USE THE IN-APP BROWSER BY DEFAULT")
     expect(text).toContain("Add user requests to the board as they come in")
     expect(text).toContain("`delivery_check`")
-    expect(text).toContain("ask the owner to sign in once")
+    expect(text).toContain("When the operator asks for a sign-in")
+    expect(text).toContain("sign in yourself with the credentials the browser already has saved")
+    expect(text).toContain("all tasks on the board are genuinely complete")
     expect(text).not.toContain("$ARGUMENTS")
   })
 
@@ -75,6 +77,37 @@ describe("one card's goal", () => {
       expect(text).toContain("Keep the goal open")
     }
   })
+  test("both goal entry points keep the board fresh, act on reviews, and cover orchestrator and single-agent layouts", () => {
+    for (const text of [cardGoal(card), goalPrompt("Ship it")]) {
+      // Board freshness: a full sweep that also reads review comments, on start, resume and turn end.
+      expect(text).toContain("Never let the board go stale, subtasks included")
+      expect(text).toContain("On start, on resume and before ending a turn, page through")
+      expect(text).toContain("(all levels), read the comments of each one in review, and fix anything stale")
+      // Review follow-up, and a delivery comment before the move to review.
+      expect(text).toContain("Act on each review verdict at once")
+      expect(text).toContain("check whether its parent can follow")
+      expect(text).toContain("Never leave a reviewed item waiting in review")
+      expect(text).toContain("Before moving a card to review, run the project's check on the final files, call `delivery_check` and post a delivery comment")
+      // A self-review is never approval unless the owner explicitly allows it.
+      expect(text).toContain("a self-review never counts unless the owner explicitly allows it")
+      expect(text).toContain("leave the card in review as awaiting independent review")
+      // The two layouts follow the role, not whether a subagent was named.
+      expect(text).toContain("Orchestrator (you coordinate; you may not edit or run commands): delegate work and checks")
+      expect(text).toContain("dispatch the next step unasked")
+      expect(text).toContain("never give two running subagents the same files")
+      expect(text).toContain("If no subagent can run an item, mark it unresolved on its card and continue; never pause to ask")
+      expect(text).toContain("Single agent (you do the work yourself; delegation is optional)")
+      // Safeguards kept through the shortening.
+      expect(text).toContain("a board update or a list of next steps is not progress")
+      expect(text).toContain("Never repeat an unchanged check")
+      expect(text).toContain("finish on the signed-in page")
+      expect(text).toContain("why alternatives fail")
+      expect(text).toContain("claim missing proof")
+    }
+    expect(goalPrompt("x")).toContain("page through every card and subtask in scope (all levels)")
+    expect(cardGoal(card)).toContain("page through this card and its subtasks (all levels)")
+    expect(cardGoal(card)).not.toContain("every card and subtask in scope")
+  })
   test("points to the card and keeps the shared rules, scoped to it", () => {
     const text = cardGoal(card)
     expect(text).toContain("Complete Kanban card mx1-a-b: Ship it")
@@ -86,11 +119,11 @@ describe("one card's goal", () => {
     expect(text).not.toContain("Prompt from the owner")
     const shared = goalPrompt("x").split("\n").filter((line) => /MANDATORY|^1\.|^2\.|delivery_check|Verify UI/.test(line))
     expect(shared).toHaveLength(5)
-    expect(text).toContain("Send each card in scope that reaches review to @Reviewer")
+    expect(text).toContain("a self-review never counts unless the owner explicitly allows it")
     for (const line of shared) expect(text).toContain(line)
   })
   test("adds an edited prompt and leaves room for it under the host limit", () => {
     expect(cardGoal(card, "  Only the export. ")).toContain("Prompt from the owner:\nOnly the export.\n")
-    expect(cardGoal({ id: "m".repeat(20), title: "t".repeat(200) }).length).toBeLessThan(GOAL_LIMIT - 800)
+    expect(cardGoal({ id: "m".repeat(20), title: "t".repeat(200) }).length).toBeLessThan(GOAL_LIMIT - PROMPT_ROOM)
   })
 })

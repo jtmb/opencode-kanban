@@ -1,0 +1,22 @@
+{
+  "notes": {
+    "kanban-goal-board-hygiene": {
+      "applied": "2026-12-04T21:38:11+00:00",
+      "note_sha256": "aa2659eb88f97c884dfeb1f3c260fa4c827fecb9ad395f567cec5941abeb20dd",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-04T21:38:11+00:00",
+        "reference": "Owner request 2026-12-04 (goal instructions: board freshness, review follow-up, orchestrator and single-agent layouts) and independent review"
+      },
+      "sources": {
+        "src/goal-command.test.ts": "fb7891e617583c773646e2aad74e0b2d7c077a10abfcc8d9a0db92dce6cff15e",
+        "src/goal-text.ts": "b5b5a81d4dea05a68738fc6279a7b62c13117413f9bda700a770c3f48d9ebea2",
+        "tests/gui_smoke.test.mjs": "697fb4076830443724ae967b29f5245161e7c189561ca08c807036f044e00a67"
+      },
+      "updated": "2026-12-04",
+      "verified": "2026-12-04"
+    }
+  },
+  "version": 1
+}

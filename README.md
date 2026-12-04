@@ -50,6 +50,15 @@ feature-by-feature record.
   choices. **Start with goal** sets the card as the chat's goal, using the `/kanban_goal` rules for that card and its
   subtasks; it is off by default and works on the board's own machine. The chat is linked to the card, which lists it
   with an "Open chat" action. Both goal modes tell the agent to act on a failed check rather than just report it.
+  They also tell the agent to:
+  - keep the board current, subtasks included. On start, on resume and before ending a turn, it pages through every
+    card and subtask in scope, at all levels, reads the comments on each one in review, and fixes anything stale;
+  - post the delivery comment before moving a card to review, and act on every review verdict at once, so a reviewed
+    card or subtask never sits in review;
+  - follow its role. An orchestrator, which may not edit or run commands, delegates work and checks, dispatches the
+    next step as each result arrives, and marks an item unresolved if no subagent can run it, without pausing to ask.
+    A single agent does the work itself, and may delegate. If no `@Reviewer` can run, it posts a labelled self-review
+    and leaves the card in review. A self-review never counts as approval unless the owner explicitly allows it.
   For example, if no release contains a fix, the agent should trace the failure and, where authorized, build and test
   a local fix. An owner stop takes effect immediately. Otherwise, if nothing in scope can proceed, the agent must
   leave the goal open and record what failed, which alternatives it tried, and exactly what would unblock it.
@@ -118,7 +127,7 @@ On macOS, use `opencode service restart`. Settings → Extensions → Plugins th
 | Command palette **Find card**, `mod+shift+j` | Quick find over the project's cards |
 | `/card <title>` | Opens the new-card dialog with the title (or the composer text) filled in |
 | `/card-open <id or title>`, **Open card…** | Opens one card's detail view |
-| `/kanban_goal <goal>` | Sends the goal to the current chat under the board's binding rules: todo › in progress › review › done, a `@Reviewer` check on every card entering review, and done only when every card on the board is genuinely complete. With no goal text, the chat takes the goal from the conversation. Served by the server half, so it needs the server plugin loaded |
+| `/kanban_goal <goal>` | Sends the goal to the current chat under the board's binding rules: todo › in progress › review › done, a `@Reviewer` check on every card entering review, done only when every card on the board is genuinely complete, no stale cards or subtasks, prompt follow-up on review verdicts, and rules for both orchestrator and single-agent layouts (a self-review is never approval unless the owner allows it). With no goal text, the chat takes the goal from the conversation. Served by the server half, so it needs the server plugin loaded |
 | Project menu → **Add card…** | Opens the new-card dialog |
 
 Keyboard on a focused card: Enter opens it, Alt+Arrow moves it, and Space selects it in bulk mode.

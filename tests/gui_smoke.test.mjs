@@ -1513,7 +1513,11 @@ test("Start with goal is off by default and sends this card's scoped goal with t
   const { sessionID, name, text } = h.prompts[1].command
   assert.deepEqual([sessionID, name], ["ses_test1", "goal"])
   assert.ok(text.startsWith("Complete Kanban card " + id + ": Pick me"))
-  assert.match(text, /no released build is not by itself a blocker/)
+  assert.match(text, /missing release is not a blocker/)
+  assert.match(text, /Never let the board go stale, subtasks included/)
+  assert.match(text, /Act on each review verdict at once/)
+  assert.match(text, /Orchestrator \(you coordinate; you may not edit or run commands\)/)
+  assert.match(text, /Single agent \(you do the work yourself; delegation is optional\)/)
   assert.match(text, /fix the source, build locally and retest/)
   assert.match(text, /Honor an owner pause or stop immediately/)
   assert.match(text, /no safe, authorized step remains anywhere in scope/)
