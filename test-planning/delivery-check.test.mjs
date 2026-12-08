@@ -3017,7 +3017,7 @@ test("a note is resolved from every component that owns a changed path, and from
   }
 })
 // ---------------------------------------------------------------------------
-// scratch gate (card mx0p9i3o-2h-9szb5n)
+// scratch gate
 // ---------------------------------------------------------------------------
 
 test("no scratch policy passes with an explicit scratch-not-evaluated note", async () => {

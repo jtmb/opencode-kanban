@@ -5,13 +5,11 @@ is implemented, tested or implied by the README's contract sections.
 
 ## Scratch-leftover and scratch-budget failures — BUILT 2026-11-28
 
-Card `mx0p9i3o-2h-9szb5n` (epic `mx0p8krj-25-yuemmf`, part 3). Built in
-`src/planning/check.ts` as the `scratch` check: policy read from
+Built in `src/planning/check.ts` as the `scratch` check: policy read from
 `<artifacts>/temp/policy.json`, budget from a fresh `status` cache or a bounded
 walk, ownership from the host session id and from leases, live-lease and
-listening-port failures, and the GC `apply` command in every failure. See
-README "Scratch gate" and `docs/DELIVERY-CHECK.md`. The evidence is in
-`docs/planning/operations/ws-scratch-gate-20261128.md`.
+listening-port failures, and a cleanup command in every failure. See the
+[delivery check contract](DELIVERY-CHECK.md) and the planning tests.
 
 ## GC status cache — supplied by the root sweep
 

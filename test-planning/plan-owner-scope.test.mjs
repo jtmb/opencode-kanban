@@ -1,4 +1,4 @@
-// Card mwxt919m-8-f982a9: the Plan appendix must send startup reads to the
+// The Plan appendix must send startup reads to the
 // task's verified component owner, never to the enclosing checkout, the global
 // config root or a sibling component, and never by guessing from the persisted
 // location alone. These are prompt-contract assertions on the served text, not
@@ -55,7 +55,7 @@ test("optional integration absent: no plugin dependency and no invented scope", 
 
 test("regression: the disproved claims and ambiguous wording are gone", () => {
   // The review returned this claim: the persisted location is not always the
-  // owner (plugins/project-memory/plugins/repository-memory owns at its parent).
+  // owner (a nested adapter's component root is its owning parent).
   assert.equal(/persisted location is its component root/i.test(plan), false)
   assert.equal(/working repository/i.test(plan), false)
   assert.equal(/its handoff, existing plans/i.test(plan), false)

@@ -1,8 +1,7 @@
 # Owner scope: where Plan reads task state
 
 The Plan appendix this plugin appends tells the planner where to read task state.
-This page records the rule as served, the evidence behind it, and the matching
-change the standalone skill still needs.
+This page records the rule served by Kanban and its bundled planning skill.
 
 ## The rule as served
 
@@ -26,23 +25,17 @@ change the standalone skill still needs.
 ## Why the earlier wording failed
 
 The first served text said the session's persisted location *is* its component
-root. The nested case disproves it: `plugins/project-memory/plugins/repository-memory`
-keeps its handoff at the owner `plugins/project-memory`, not at the persisted
-location. A later review also removed the adapter that had tried to imitate the
+root. For example, a session in `plugins/example/nested-adapter` may belong to
+`plugins/example`, where the handoff lives. A later review also removed the adapter that had tried to imitate the
 host's shell permission check, so the guidance only describes reads, never
 execution.
 
-Evidence: `docs/planning/operations/ws-plan-owner-scope-20261126.md`; tests in
-`test-planning/plan-owner-scope.test.mjs`.
+The [owner-scope tests](../test-planning/plan-owner-scope.test.mjs) pin this rule.
 
-## The standalone skill still needs this
+## The bundled skill follows the same rule
 
-`skills/plan-accountability/SKILL.md`, "When planning" step 1, still reads:
-
-> Read the working repository's `MEMORY.md` and the relevant `docs/memory/*.md`
-> notes, its `HANDOFF.md` / `docs/CURRENT-WORK.md`, …
-
-Compatible replacement, for the skill owner:
+The [bundled skill](../skills/plan-accountability/SKILL.md), "When planning"
+step 1, uses the same owner-containment rule:
 
 > Read the task's verified component owner — resolved from the session's
 > persisted host location by documented containment (the nearest containing
@@ -54,15 +47,5 @@ Compatible replacement, for the skill owner:
 > sibling's state; with no verified owner, skip scope-dependent reads and report
 > the gap.
 
-This component does not edit the skill.
-
-## Config note, resolved
-
-Earlier in this workstream `opencode.jsonc` `instructions` carried a bare
-`"MEMORY.md"` entry alongside `~/.config/opencode/docs/RULES.md`; that entry
-could feed the monorepo index to other projects. The entry was present when
-first observed on 2026-11-26 and has since been removed: re-verified
-2026-11-28, the root `opencode.jsonc` and this component's `opencode.json` each
-list only `~/.config/opencode/docs/RULES.md`, and no `*.json`/`*.jsonc` file in
-the checkout has an `instructions` entry naming `MEMORY.md`. Nothing is owed
-here; the item is closed.
+Keep repository memory local. A bare `MEMORY.md` entry in global configuration
+can load the wrong repository's memory into other projects.
