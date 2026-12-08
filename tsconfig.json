@@ -11,5 +11,5 @@
     "types": ["vite/client", "bun"],
     "noEmit": true
   },
-  "include": ["src", "vite.config.ts"]
+  "include": ["src", "migration", "vite.config.ts"]
 }

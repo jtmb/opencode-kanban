@@ -5,9 +5,9 @@ import type { Plugin } from "@opencode/plugin/effect"
 import { Effect } from "effect"
 import { changedPaths, checkDelivery, reminderPathsAfterCheck, shouldBlockCommit, type DeliveryInput } from "./check"
 import { BUILD_APPENDIX, BUILD_MARKER, PLAN_APPENDIX, PLAN_MARKER } from "./prompt"
+import { CLEARED_PREFIX, importLegacyState, pendingState, STATE_PREFIX } from "./legacy-state"
 
 const REMINDER_KEY = "plan-accountability-changes"
-const STATE_PREFIX = "delivery-check.state."
 
 const INPUT = {
   type: "object",
@@ -72,9 +72,7 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
 
     const readState = (sessionID: string) =>
       Effect.gen(function* () {
-        const stored: any = yield* attempt(ctx.storage.get(STATE_PREFIX + sessionID))
-        const paths = Array.isArray(stored?.paths) ? stored.paths.filter((entry: unknown): entry is string => typeof entry === "string") : []
-        return { paths, updated: typeof stored?.updated === "number" ? stored.updated : 0 }
+        return pendingState(yield* attempt(ctx.storage.get(STATE_PREFIX + sessionID)))
       })
 
     const sessionDirectory = (sessionID: string) =>
@@ -86,9 +84,23 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
 
     const clearReminder = (sessionID: string) =>
       Effect.gen(function* () {
+        yield* attempt(ctx.storage.set(CLEARED_PREFIX + sessionID, Date.now()))
         yield* attempt(ctx.storage.remove(STATE_PREFIX + sessionID))
         yield* attempt(ctx.session.instructions.entry.remove({ sessionID: sessionID as any, key: REMINDER_KEY }))
       })
+
+    const migration = ctx.options?.planningLegacyState === undefined ? undefined
+      : yield* importLegacyState(ctx.storage, ctx.options.planningLegacyState).pipe(
+        Effect.tap((rows) => Effect.logInfo("legacy planning state imported", { rows: rows.length })),
+        Effect.catchCause(() => Effect.succeed(null)),
+      )
+    const migrationFailed = migration === null
+    if (migrationFailed) yield* Effect.logWarning("legacy planning state import failed")
+    for (const row of migration ?? []) {
+      yield* attempt(ctx.session.instructions.entry.put({
+        sessionID: row.sessionID as any, key: REMINDER_KEY, value: reminder(row.count) as any,
+      }))
+    }
 
     const pinReminder = (sessionID: string, paths: string[]) =>
       Effect.gen(function* () {
@@ -123,6 +135,10 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
         options: { codemode: false },
         execute: (raw: unknown, call: any) =>
           Effect.gen(function* () {
+            if (migrationFailed) return { content: JSON.stringify({
+              ok: false,
+              failures: [{ check: "migration", code: "legacy-state-unavailable", message: "The configured Kanban legacy state file could not be imported. Verify the export and reload before submitting a delivery check." }],
+            }) }
             const input = (raw ?? {}) as DeliveryInput
             const root = yield* sessionDirectory(call.sessionID)
             const state = yield* readState(call.sessionID)
@@ -160,9 +176,10 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
         Effect.gen(function* () {
           const resources: string[] = Array.isArray(evaluation?.resources) ? evaluation.resources.map((entry: unknown) => String(entry)) : []
           const state = yield* readState(evaluation.sessionID)
-          if (!shouldBlockCommit(ctx.options?.blockCommit === true, resources, state.paths)) return
+          if (!shouldBlockCommit(ctx.options?.blockCommit === true, resources, migrationFailed ? ["legacy migration pending"] : state.paths)) return
           evaluation.effect = "deny"
-          evaluation.message = `Files changed since the last passing delivery_check (${state.paths.length}); call delivery_check before committing or pushing.`
+          evaluation.message = migrationFailed ? "The configured legacy planning state could not be imported; verify the export and reload before committing or pushing."
+            : `Files changed since the last passing delivery_check (${state.paths.length}); call delivery_check before committing or pushing.`
         }) as any,
       )
     }

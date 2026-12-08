@@ -23,3 +23,11 @@ other plugin to register its instructions, tool, or skill.
 
 Run `npx --yes bun run check:all` from the Kanban package to run its Bun tests,
 the Node planning suite, and the design check.
+
+## Preserve pending checks when upgrading
+
+OpenCode stores each plugin's pending edits separately. If you used the former
+Plan Accountability plugin, use the one-time [migration procedure](../setup.md#preserve-pending-planning-checks).
+Kanban merges the pending paths from the old plugin with its own paths, preserves
+checks already cleared by Kanban, and restores each imported reminder. It never
+deletes the old plugin's stored records. A new install needs no transfer.
