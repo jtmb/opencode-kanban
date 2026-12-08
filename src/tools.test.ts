@@ -367,6 +367,7 @@ async function rpcFixture(projectID = "one", directory = "/repos/project") {
     importLegacy: Handler<{ sessionID: string; doc: string }>
   }
   const ctx = {
+    options: { planning: false },
     location: { project: { id: projectID }, directory },
     session: { get: ({ sessionID }: { sessionID: string }) => Effect.succeed({
       projectID: sessionID.startsWith("ses_global_") ? "global" : sessionID === "ses_second" ? "two" : "one",

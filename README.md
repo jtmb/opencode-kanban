@@ -236,6 +236,15 @@ shared board. A restore never rewrites GitHub.
 **Disconnect.** Settings → Kanban → GitHub Sync → **Disconnect**. Sync stops, the board, pending changes and backups
 stay on that computer, and GitHub history is untouched. Reconnect to the same repository to resume.
 
+## Planning and delivery gate
+
+Kanban includes Plan and Build instructions, the planning skill, and
+[`delivery_check`](docs/DELIVERY-CHECK.md).
+Checkout-wide staged and unstaged paths are report-only.
+Paths from an explicitly requested range qualify for
+docs coverage, memory-root selection, and check-log freshness.
+See [Planning and delivery gate](docs/PLANNING.md) for options and checks.
+
 ## Build
 
 Bun is not assumed to be installed; `npx --yes bun` runs it without a global install.

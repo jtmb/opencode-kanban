@@ -20,7 +20,9 @@
     "build": "vite build",
     "test": "bun test",
     "typecheck": "tsc --noEmit",
-    "verify": "bun run build && bun test && bun run typecheck && node scripts/design-check.mjs"
+    "verify": "bun run build && bun test && bun run typecheck && node scripts/design-check.mjs && bun run test:planning",
+    "test:planning": "node --experimental-strip-types --test test-planning/delivery-check.test.mjs test-planning/plan-owner-scope.test.mjs",
+    "check:all": "bun test && node --experimental-strip-types --test test-planning/delivery-check.test.mjs test-planning/plan-owner-scope.test.mjs && node scripts/design-check.mjs"
   },
   "exports": {
     ".": "./src/index.ts",

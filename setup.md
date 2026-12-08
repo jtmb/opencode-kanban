@@ -266,6 +266,40 @@ In the running app:
 Boards already saved in the project's plugin storage are not deleted by removing
 the plugin; they become invisible until it is loaded again.
 
+## Planning and delivery gate
+
+Kanban loads Plan Accountability by default. No separate planning plugin is
+needed. To keep the board but turn off the planning prompts, skill, reminder,
+and tool, merge `"options": { "planning": false }` into the existing Kanban
+entry without dropping its other options. Set `blockCommit: true` only if you
+want to deny commits and pushes while a delivery check is pending; it is off
+by default. `planning: false` also disables that rule.
+
+On Arch and Ubuntu, follow the Linux setup above for the Kanban entry. Use
+OpenCode V2 with the Plan and Build agents and support for `@opencode/plugin`
+2.3.2. Confirm `opencode --version`, `node --version`, `npm --version`, and
+`git --version`. Node.js 22.6+ and npm are needed for the local planning checks.
+From the Kanban package, run `npx --yes bun run check:all` and
+`npx --yes bun run typecheck`; both should exit 0. The planning layer has no
+additional Desktop bundle or OS-specific helper.
+
+Read back the current host without starting a chat:
+
+```sh
+opencode api get /api/plugin
+opencode api get /api/agent/plan
+opencode api get /api/agent/build
+opencode api get /api/skill
+```
+
+Expect `opencode-kanban` without a separate `plan-accountability` plugin,
+one Plan appendix and one Build appendix, and the `plan-accountability` skill
+from Kanban's `skills/plan-accountability/SKILL.md`. If an explicit refresh is
+needed, announce that it rebuilds every loaded location and can cancel pending
+prompts, then run `opencode api post /api/location/reload` and read back again.
+To roll back an option change, restore only that option and repeat the read-back.
+See [Planning and delivery gate](docs/PLANNING.md) for the tool contract and files.
+
 ## What this does not do
 
 - It does not install OpenCode Desktop.

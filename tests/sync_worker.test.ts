@@ -539,6 +539,7 @@ async function fixtureServer(file: string) {
     const started = new Promise<void>((r) => { ready = r })
     const end = new Promise<void>((r) => { close = r })
     const ctx = {
+      options: { planning: false },
       location: { directory, project: { id: project, directory } },
       storage: {
         get: (id: string) => Effect.promise(() => store.get(id)),

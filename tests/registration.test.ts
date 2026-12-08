@@ -53,6 +53,7 @@ async function host(bind: { id: string; directory: string }) {
     bind: async () => {}, disconnect: async () => {},
   })) as unknown as Parameters<typeof defineServerPlugin>[0])
   const ctx = {
+    options: { planning: false },
     location: { directory: bind.directory, project: { id: bind.id, directory: bind.directory } },
     storage: {
       get: (key: string) => Effect.sync(() => records.get(key)),

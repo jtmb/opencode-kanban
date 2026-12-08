@@ -6,6 +6,7 @@ import { BoardError } from "./board"
 import { boardIdentity, boardProjectKey, serverBoard, type BoardChanged } from "./server-board"
 import { boardTools, message, promise, type SessionID } from "./tools"
 import { registerGoalCommand } from "./goal-command"
+import { planningEnabled, registerPlanning } from "./planning/register"
 import { setupProjectSync } from "./sync/server"
 import { OFF_STATUS } from "./sync/status"
 import { wakeProjectWorker } from "./sync/registry"
@@ -19,6 +20,7 @@ export const VERSION = "0.1.0"
 export const defineServerPlugin = (activate = setupProjectSync) => Plugin.define({
   id: "opencode-kanban",
   effect: (ctx) => Effect.gen(function* () {
+    if (planningEnabled(ctx.options)) yield* registerPlanning(ctx)
     const projectKey = boardProjectKey(ctx.location.project.id, ctx.location.directory)
     // The package directory this server module runs from. It is the config entry a project needs; the host's own
     // listing is preferred when it reports one, and a sibling directory is only a fallback, never a requirement.
