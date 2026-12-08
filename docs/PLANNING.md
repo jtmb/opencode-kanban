@@ -7,6 +7,7 @@ other plugin to register its instructions, tool, or skill.
 - The Plan and Build appendices add planning and delivery instructions to the
   corresponding agents without adding a second copy. Their wording lives in
   [`src/planning/prompt.ts`](../src/planning/prompt.ts).
+  The Plan appendix also links each plan from its board card and a handoff, when those tools are present.
 - The direct [`delivery_check` tool](DELIVERY-CHECK.md) checks the caller's
   test evidence, documentation, declared decisions, and scratch cleanup. The
   caller runs the project check; the tool never executes it. Its implementation

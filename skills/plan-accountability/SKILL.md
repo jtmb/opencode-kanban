@@ -38,7 +38,15 @@ Do all of these in every planning response, unprompted:
    - one objective acceptance check per item (a command, observed behavior,
      file state, count or measurement) and the evidence each must record;
    - known blockers that need the owner, phrased as questions.
-3. **End with the paste-ready goal.** The last thing in the response is a
+3. **Link the plan on the board and in a handoff.** When a kanban board tool
+   is available, find the card that owns the work (create one per the board
+   rules if none exists), add the plan's absolute path to the card description
+   and post a comment with the plan path. When the `handoff` skill is
+   available, write or update a handoff document under `~/.opencode/plan/`
+   that links the plan and the card, then add the handoff path to the card as
+   well. If either tool is unavailable, say which link could not be made; never
+   block the plan on it.
+4. **End with the paste-ready goal.** The last thing in the response is a
    fenced `text` block holding exactly one line that starts with `/goal `.
    The owner pastes it; do not try to set the goal yourself and do not wait to
    be asked. Use this shape, with the real absolute plan path and item IDs:
@@ -49,7 +57,7 @@ Do all of these in every planning response, unprompted:
 
    Put the line in plain text above any closing remark only if the response
    would otherwise end on it; the fenced block must still be present.
-4. Plan mode researches and plans only. Implementation starts after the owner
+5. Plan mode researches and plans only. Implementation starts after the owner
    switches to Build.
 
 ## When executing a plan (Build agent under a /goal)

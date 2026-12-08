@@ -65,6 +65,7 @@ test("unchanged contract: goal line, plan file and Build delivery gate survive",
   assert.ok(PLAN_APPENDIX.startsWith(PLAN_MARKER))
   assert.ok(BUILD_APPENDIX.startsWith(BUILD_MARKER))
   assert.match(plan, /fenced `text` block containing exactly one line that starts with `\/goal `/)
+  assert.match(plan, /put the plan's absolute path on the card that owns the work/)
   assert.match(plan, /Do not set the goal yourself and do not wait for the user to request the line/)
   assert.match(plan, /plan file where you are permitted to write/)
   assert.match(BUILD_APPENDIX, /\*\*Delivery gate\.\*\*/)
