@@ -28,6 +28,17 @@ the Node planning suite, and the design check.
 
 OpenCode stores each plugin's pending edits separately. If you used the former
 Plan Accountability plugin, use the one-time [migration procedure](../setup.md#preserve-pending-planning-checks).
-Kanban merges the pending paths from the old plugin with its own paths, preserves
-checks already cleared by Kanban, and restores each imported reminder. It never
-deletes the old plugin's stored records. A new install needs no transfer.
+Kanban merges the pending paths from the old plugin with its own paths. It skips
+a legacy path only when a passing Kanban check already covered that path at or
+after the legacy record's timestamp, or when the same transfer row was already
+merged. A check for different paths cannot clear unseen legacy edits. Older
+session-wide clear times cannot establish which paths were checked.
+
+[`legacy-state.ts`](../src/planning/legacy-state.ts) saves the merged paths and
+the transfer marker together for each session. A later delivery check clears
+pending paths without clearing that marker. Reloading with the same transfer
+resumes any unfinished rows and retries failed reminder updates using the
+current pending paths. If the configured transfer cannot be imported,
+`delivery_check` reports the failure and the optional `blockCommit` guard keeps
+blocking commits and pushes until a reload can import it. Kanban never deletes
+the old plugin's stored records. A new install needs no transfer.

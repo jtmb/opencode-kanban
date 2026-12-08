@@ -305,8 +305,9 @@ See [Planning and delivery gate](docs/PLANNING.md) for the tool contract and fil
 Use this only when replacing the old `plan-accountability` plugin. The
 temporary exporter keeps that ID to read its storage; Kanban runs normally
 without it. Never publish or paste the transfer file: it contains local paths
-and session IDs. Use an empty file path in a private, existing local directory
-and use the same absolute or home-relative path throughout.
+and session IDs. Choose a file that does not exist yet in a private, existing
+local directory. Use the same absolute or `~/` path throughout; plain relative
+paths are rejected.
 
 1. Replace the old plugin's registration with a temporary entry pointing to
    Kanban's `migration/legacy-planning-state` directory, with option
@@ -320,10 +321,14 @@ and use the same absolute or home-relative path throughout.
    to the existing Kanban options, pointing to the transfer file. Announce
    and reload. Check for `legacy planning state imported` and verify that a
    previously pending session still reports its pending paths in
-   `delivery_check`. The log reports a count, not the paths.
+   `delivery_check`. The log reports a count, not the paths. If Kanban logs
+   that it could not update reminders, reload with the same transfer file:
+   it retries the reminders using the paths still pending at that point.
 4. Once verified, remove the temporary option and delete the transfer file.
    On failure, keep the source records and file, correct the configuration,
-   then reload. Do not remove the option while relying on an unverified import.
+   then reload with the same file. Kanban resumes the transfer without restoring
+   work checked after it was imported. Do not remove the option while relying
+   on an unverified import.
 
 ## What this does not do
 

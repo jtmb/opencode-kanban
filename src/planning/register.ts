@@ -2,10 +2,10 @@ import fs from "node:fs"
 import { fileURLToPath } from "node:url"
 import { Skill } from "@opencode/plugin"
 import type { Plugin } from "@opencode/plugin/effect"
-import { Effect } from "effect"
-import { changedPaths, checkDelivery, reminderPathsAfterCheck, shouldBlockCommit, type DeliveryInput } from "./check"
+import { Effect, Semaphore } from "effect"
+import { changedPaths, checkDelivery, isVerifiedChange, shouldBlockCommit, type DeliveryInput } from "./check"
 import { BUILD_APPENDIX, BUILD_MARKER, PLAN_APPENDIX, PLAN_MARKER } from "./prompt"
-import { CLEARED_PREFIX, importLegacyState, pendingState, STATE_PREFIX } from "./legacy-state"
+import { deliveryState, importLegacyState, STATE_PREFIX } from "./legacy-state"
 
 const REMINDER_KEY = "plan-accountability-changes"
 
@@ -62,18 +62,12 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
     // Side effects here must never fail the caller: the tracking hook runs after
     // every tool call and may not surface storage or instruction errors.
     const attempt = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-      Effect.gen(function* () {
-        try {
-          return yield* effect
-        } catch {
-          return undefined
-        }
-      })
+      effect.pipe(Effect.catchCause(() => Effect.succeed(undefined)))
 
+    // Don't let a successful check overwrite paths added by a concurrent edit hook.
+    const stateLock = yield* Semaphore.make(1)
     const readState = (sessionID: string) =>
-      Effect.gen(function* () {
-        return pendingState(yield* attempt(ctx.storage.get(STATE_PREFIX + sessionID)))
-      })
+      attempt(ctx.storage.get(STATE_PREFIX + sessionID).pipe(Effect.map(deliveryState)))
 
     const sessionDirectory = (sessionID: string) =>
       Effect.gen(function* () {
@@ -82,31 +76,32 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
         return typeof directory === "string" && directory.trim() ? directory : ctx.location.directory
       })
 
-    const clearReminder = (sessionID: string) =>
-      Effect.gen(function* () {
-        yield* attempt(ctx.storage.set(CLEARED_PREFIX + sessionID, Date.now()))
-        yield* attempt(ctx.storage.remove(STATE_PREFIX + sessionID))
-        yield* attempt(ctx.session.instructions.entry.remove({ sessionID: sessionID as any, key: REMINDER_KEY }))
-      })
+    const syncReminder = (sessionID: string, count: number) => count > 0
+      ? ctx.session.instructions.entry.put({ sessionID: sessionID as any, key: REMINDER_KEY, value: reminder(count) as any })
+      : ctx.session.instructions.entry.remove({ sessionID: sessionID as any, key: REMINDER_KEY })
 
+    let reminderFailures = 0
     const migration = ctx.options?.planningLegacyState === undefined ? undefined
-      : yield* importLegacyState(ctx.storage, ctx.options.planningLegacyState).pipe(
-        Effect.tap((rows) => Effect.logInfo("legacy planning state imported", { rows: rows.length })),
+      : yield* importLegacyState(ctx.storage, ctx.options.planningLegacyState, sessionDirectory, (sessionID, count) =>
+        syncReminder(sessionID, count).pipe(
+          Effect.asVoid,
+          Effect.catchCause(() => Effect.sync(() => { reminderFailures += 1 })),
+        ),
+      ).pipe(
+        Effect.tap((rows) => Effect.logInfo("legacy planning state imported", { rows })),
         Effect.catchCause(() => Effect.succeed(null)),
       )
     const migrationFailed = migration === null
     if (migrationFailed) yield* Effect.logWarning("legacy planning state import failed")
-    for (const row of migration ?? []) {
-      yield* attempt(ctx.session.instructions.entry.put({
-        sessionID: row.sessionID as any, key: REMINDER_KEY, value: reminder(row.count) as any,
-      }))
+    if (reminderFailures > 0) {
+      yield* Effect.logWarning("legacy planning reminders could not be updated; reload with the same transfer file to retry", { rows: reminderFailures })
     }
-
-    const pinReminder = (sessionID: string, paths: string[]) =>
-      Effect.gen(function* () {
-        yield* attempt(ctx.storage.set(STATE_PREFIX + sessionID, { paths, updated: Date.now() } as any))
-        yield* attempt(ctx.session.instructions.entry.put({ sessionID: sessionID as any, key: REMINDER_KEY, value: reminder(paths.length) as any }))
-      })
+    const stateUnavailable = {
+      content: JSON.stringify({
+        ok: false,
+        failures: [{ check: "storage", code: "pending-state-unavailable", message: "Kanban could not read or save pending paths. Retry the delivery check." }],
+      }),
+    }
 
     // The tool never executes a command and never asks the host to run one, so
     // there is no permission path to imitate here: the caller runs its check
@@ -142,17 +137,30 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
             const input = (raw ?? {}) as DeliveryInput
             const root = yield* sessionDirectory(call.sessionID)
             const state = yield* readState(call.sessionID)
+            if (!state) return stateUnavailable
+            const started = Date.now()
             const result = yield* Effect.tryPromise(() =>
               checkDelivery({ root, changed: state.paths, input, session: call.sessionID, agent: call.agent }),
             )
-            const pending = reminderPathsAfterCheck(state.paths, result.ok)
             if (result.ok) {
-              yield* clearReminder(call.sessionID)
-            } else if (pending.length > 0) {
-              yield* pinReminder(call.sessionID, pending)
+              const checked = new Map(state.checked)
+              const logAt = result.log ? Math.min(started, Date.parse(result.log.modified)) : undefined
+              for (const path of result.changeSource.eligible) {
+                const at = isVerifiedChange(path, result.conventions, root) ? logAt : started
+                if (at !== undefined) checked.set(path, Math.max(checked.get(path) ?? 0, at))
+              }
+              if (state.paths.length || checked.size) {
+                const saved = yield* attempt(ctx.storage.set(STATE_PREFIX + call.sessionID, {
+                  ...state, paths: [], checked: [...checked],
+                }).pipe(Effect.as(true)))
+                if (!saved) return stateUnavailable
+              }
+              yield* attempt(syncReminder(call.sessionID, 0))
+            } else if (state.paths.length > 0) {
+              yield* attempt(syncReminder(call.sessionID, state.paths.length))
             }
             return { content: JSON.stringify(result, null, 2) }
-          }) as any,
+          }).pipe(stateLock.withPermits(1)) as any,
       })
     })
 
@@ -164,9 +172,11 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
         const files = changedPaths(tool, event.input)
         if (files.length === 0) return
         const state = yield* readState(event.sessionID)
+        if (!state) return
         const merged = Array.from(new Set([...state.paths, ...files]))
-        yield* pinReminder(event.sessionID, merged)
-      }) as any,
+        yield* attempt(ctx.storage.set(STATE_PREFIX + event.sessionID, { ...state, paths: merged, updated: Date.now() }))
+        yield* attempt(syncReminder(event.sessionID, merged.length))
+      }).pipe(stateLock.withPermits(1)) as any,
     )
 
     // Optional commit block, off by default. Registered only when the plugin
@@ -176,10 +186,12 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
         Effect.gen(function* () {
           const resources: string[] = Array.isArray(evaluation?.resources) ? evaluation.resources.map((entry: unknown) => String(entry)) : []
           const state = yield* readState(evaluation.sessionID)
-          if (!shouldBlockCommit(ctx.options?.blockCommit === true, resources, migrationFailed ? ["legacy migration pending"] : state.paths)) return
+          const paths = migrationFailed || !state ? ["pending state unavailable"] : state.paths
+          if (!shouldBlockCommit(true, resources, paths)) return
           evaluation.effect = "deny"
           evaluation.message = migrationFailed ? "The configured legacy planning state could not be imported; verify the export and reload before committing or pushing."
-            : `Files changed since the last passing delivery_check (${state.paths.length}); call delivery_check before committing or pushing.`
+            : !state ? "Kanban could not read pending paths; retry before committing or pushing."
+            : `Files changed since the last passing delivery_check (${paths.length}); call delivery_check before committing or pushing.`
         }) as any,
       )
     }
