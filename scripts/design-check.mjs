@@ -61,7 +61,7 @@ for (const file of shipped) {
   if (!/\.(ts|tsx|mjs|js|json|md|cjs)$/.test(file)) continue
   const lines = readFileSync(file, "utf8").split("\n")
   lines.forEach((line, index) => {
-    if (/user|owner-name|C:\\\\Users\\\\|C:\\Users\\|\/home\/[a-z]/i.test(line)) report(file, index + 1, "portability-path", line.slice(0, 160))
+    if (/jdoe|owner-name|C:\\\\Users\\\\|C:\\Users\\|\/home\/[a-z]/i.test(line)) report(file, index + 1, "portability-path", line.slice(0, 160))
     if (/\bpython3\b/.test(line)) report(file, index + 1, "assumed-interpreter", line.slice(0, 160))
     if (/\bbun\b/.test(line) && !allowedBun.test(line) && !file.endsWith(".cjs")) report(file, index + 1, "assumed-bun", line.slice(0, 160))
   })

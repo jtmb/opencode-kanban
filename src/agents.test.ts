@@ -58,7 +58,7 @@ describe("the agents that ship with the Board", () => {
     for (const [, name] of goalPrompt("x").matchAll(/@(\w+)/g)) expect(names).toContain(name)
   })
   test("the text names no model, person, machine or repository", () => {
-    for (const a of readAgents()) expect(JSON.stringify(a)).not.toMatch(/[A-Za-z]:\\\\|\/home\/|\/Users\/|owner-name|user|veyra|"model"|not detected/i)
+    for (const a of readAgents()) expect(JSON.stringify(a)).not.toMatch(/[A-Za-z]:\\\\|\/home\/|\/Users\/|owner-name|jdoe|veyra|"model"|not detected/i)
   })
   test("a line the reader does not know is an error", () => {
     expect(() => parseAgent("---\nname: X\nmode: subagent\nmodel: y\n---\n\nz")).toThrow("Unknown line")
