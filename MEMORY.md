@@ -69,3 +69,6 @@ This short index points to durable, source-backed project decisions shared by Co
 - [The Board's controls take two rows with one style per control](docs/memory/board-controls-two-rows.md)
 - [The Board ships Reviewer, Docs and Memories; the user's own agent always wins](docs/memory/board-ships-its-agents.md)
 - [Kanban RPC replies omit optional keys instead of sending undefined](docs/memory/rpc-optional-key-never-undefined.md)
+- [A Done card never gains open work: the board reopens it](docs/memory/done-card-never-gains-open-work.md)
+- [A Desktop row shrinks a child only with shrink: true, minW 0 is not enough](docs/memory/desktop-row-shrinks-only-with-shrink.md)
+- [Bun on Windows: a file made by a hard link can refuse replacement for good; move it aside](docs/memory/sync-identity-lock-window.md)

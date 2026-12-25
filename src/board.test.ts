@@ -207,9 +207,10 @@ describe("search, filters and swimlanes", () => {
   })
   test("descendants lists nested subtasks under their parent, unfinished columns first", () => {
     const { board, ids, env } = seeded()
-    let next = B.updateCard(board, ids[1]!, { parentId: ids[0]!, columnId: "done" }, env)
+    let next = B.updateCard(board, ids[1]!, { parentId: ids[0]! }, env)
     next = B.updateCard(next, ids[2]!, { parentId: ids[0]! }, env)
-    const nested = B.createCard(next, { title: "Nested", parentId: ids[1]! }, env).board
+    next = B.createCard(next, { title: "Nested", parentId: ids[1]! }, env).board
+    const nested = B.moveCard(next, ids[1]!, "done", undefined, env)
     const rows = (b: Board, id: string) => B.descendants(b, id).map((row) => [row.card.title, row.depth])
     expect(rows(nested, ids[0]!)).toEqual([["Gamma", 0], ["Beta", 0], ["Nested", 1]])
     expect(rows(nested, ids[2]!)).toEqual([])
@@ -230,8 +231,9 @@ describe("search, filters and swimlanes", () => {
   test("a row whose parent is in the other part is not indented under a neighbour", () => {
     const { board, ids, env } = seeded()
     let next = B.updateCard(board, ids[1]!, { parentId: ids[0]! }, env)
-    next = B.updateCard(next, ids[2]!, { parentId: ids[0]!, columnId: "done" }, env)
+    next = B.updateCard(next, ids[2]!, { parentId: ids[0]! }, env)
     next = B.createCard(next, { title: "X", parentId: ids[2]! }, env).board
+    next = B.moveCard(next, ids[2]!, "done", undefined, env)
     const rows = B.descendants(next, ids[0]!).map((row) => row.card)
     const part = (done: boolean) => B.nestRows(next, ids[0]!, rows.filter((c) => (c.columnId === "done") === done)).map((r) => [r.card.title, r.depth, r.under])
     expect(part(false)).toEqual([["Beta", 0, undefined], ["X", 0, "Gamma"]])
@@ -241,9 +243,10 @@ describe("search, filters and swimlanes", () => {
     const t = testEnv()
     let tree = B.createCard(emptyBoard(), { title: "Top" }, t).board
     const id = (title: string) => tree.cards.find((c) => c.title === title)!.id
-    for (const [title, parent, columnId] of [["P", "Top", "done"], ["Q", "P", "todo"], ["R", "Q", "done"], ["S", "P", "done"]] as const) {
+    for (const [title, parent, columnId] of [["P", "Top", "todo"], ["Q", "P", "todo"], ["R", "Q", "done"], ["S", "P", "done"]] as const) {
       tree = B.createCard(tree, { title, parentId: id(parent), columnId }, t).board
     }
+    tree = B.moveCard(tree, id("P"), "done", undefined, t)
     const all = B.descendants(tree, id("Top")).map((row) => row.card)
     const list = (done: boolean) => B.nestRows(tree, id("Top"), all.filter((c) => (c.columnId === "done") === done)).map((r) => [r.card.title, r.depth, r.under])
     expect(list(true)).toEqual([["P", 0, undefined], ["R", 1, "Q"], ["S", 1, undefined]])
@@ -528,5 +531,51 @@ describe("presentation helpers", () => {
     expect(B.findCard(board, "lph")!.title).toBe("Alpha")
     expect(B.findCard(board, "a")).toBeUndefined()
     expect(B.findCard(board, "nothing")).toBeUndefined()
+  })
+})
+
+describe("a Done card never gains open work", () => {
+  // Epic > Story, both Done.
+  function closed() {
+    const { board, ids, env } = seeded()
+    let next = B.updateCard(board, ids[1]!, { parentId: ids[0]! }, env)
+    next = B.bulkMove(next, [ids[1]!, ids[0]!], "done", env)
+    env.tick()
+    return { board: next, epic: ids[0]!, story: ids[1]!, loose: ids[2]!, env }
+  }
+  const columns = (board: Board, ...ids: string[]) => ids.map((id) => B.getCard(board, id)!.columnId)
+
+  test("creating an open subtask reopens every Done card above it, with activity and no completion date", () => {
+    const { board, epic, story, env } = closed()
+    const { board: next, card } = B.createCard(board, { title: "New", parentId: story }, env)
+    expect(columns(next, epic, story, card.id)).toEqual(["in_progress", "in_progress", "todo"])
+    expect(B.getCard(next, epic)!.completedAt).toBeNull()
+    expect(B.activityFor(next, epic)[0]).toMatchObject({ type: "moved", payload: { from: "done", to: "in_progress" } })
+    expect(B.reopenedCards(board, next, card.id).sort()).toEqual([epic, story].sort())
+    expect(columns(board, epic, story)).toEqual(["done", "done"])
+  })
+  test("putting an open card under a Done card, and taking a subtask out of Done, reopen it", () => {
+    const { board, epic, story, loose, env } = closed()
+    expect(columns(B.updateCard(board, loose, { parentId: epic }, env), epic, story)).toEqual(["in_progress", "done"])
+    expect(columns(B.moveCard(board, story, "review", undefined, env), epic, story)).toEqual(["in_progress", "review"])
+    expect(columns(B.updateCard(board, story, { columnId: "todo" }, env), epic)).toEqual(["in_progress"])
+  })
+  test("finished subtasks, plain edits and closing the parent leave Done alone", () => {
+    const { board, epic, story, loose, env } = closed()
+    expect(columns(B.createCard(board, { title: "Old", parentId: epic, columnId: "done" }, env).board, epic)).toEqual(["done"])
+    expect(columns(B.updateCard(board, loose, { parentId: epic, columnId: "done" }, env), epic)).toEqual(["done"])
+    expect(columns(B.updateCard(board, story, { title: "Renamed" }, env), epic, story)).toEqual(["done", "done"])
+    const open = B.createCard(board, { title: "New", parentId: epic }, env)
+    expect(columns(B.bulkMove(open.board, [open.card.id, epic], "done", env), epic, open.card.id)).toEqual(["done", "done"])
+  })
+  test("a board without an In Progress column reopens into the subtask's own column", () => {
+    const { board, epic, story, env } = closed()
+    const small = { ...board, columns: board.columns.filter((column) => column.id === "todo" || column.done) }
+    expect(columns(B.createCard(small, { title: "New", parentId: story }, env).board, epic, story)).toEqual(["todo", "todo"])
+  })
+  test("an In Progress column that itself counts as done is not used to reopen a card", () => {
+    const { board, epic, story, env } = closed()
+    const odd = { ...board, columns: board.columns.map((column) => column.id === "in_progress" ? { ...column, done: true } : column) }
+    expect(columns(B.createCard(odd, { title: "New", parentId: story }, env).board, epic, story)).toEqual(["todo", "todo"])
   })
 })

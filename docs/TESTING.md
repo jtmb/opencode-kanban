@@ -1,5 +1,17 @@
 # Testing
 
+## Narrow panels
+
+`node tests/board-appearance.mjs <output-directory> longnames768:dark longnames820:light longnames910:dark` draws a long
+project and machine name in windows of those widths (panels of 309, 346 and 436). Every capture fails when the name,
+the actions, the tabs or the tools overlap.
+
+## A Done card never gains open work
+
+`bun test src/board.test.ts src/tools.test.ts` covers the rule in `src/board.ts` (`reopenAbove`): creating, reparenting
+and reopening a subtask move every Done card above it back to In Progress, and the tool reply lists them in
+`reopened`. Four of these tests fail when `reopenAbove` returns the board unchanged.
+
 ## Hook dispatch (VF-13)
 
 The scheduled due event uses midnight UTC. The board's **Due** and

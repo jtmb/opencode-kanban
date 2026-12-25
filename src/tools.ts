@@ -5,7 +5,7 @@ import { dirname, isAbsolute, join, resolve } from "node:path"
 import { Tool, type Plugin } from "@opencode/plugin/effect"
 import { Effect, Schema as S } from "effect"
 import {
-  activityFor, addComment, BoardError, children, columnCards, createCard, defaultEnv, getCard, linksFor, moveCard, updateCard,
+  activityFor, addComment, BoardError, children, columnCards, createCard, defaultEnv, getCard, linksFor, moveCard, reopenedCards, updateCard,
 } from "./board"
 import { ISSUE_TYPES, PRIORITIES, type Board, type Card, type Comment } from "./model"
 import { notifyForChange, notifyForComment } from "./notifications"
@@ -69,6 +69,12 @@ export function hasDeliveryReference(body: string) {
     /(?:^|[\s(`"'\[])(?:[\w+-]+(?:\.[\w+-]+)*\.[a-z][a-z0-9]{1,11}|README|LICENSE|Makefile|Dockerfile)(?=$|[\s`"')\]:,;.!])/im.test(body)
 }
 
+/** Tells the agent which Done cards its change moved back to In Progress. */
+function reopened(before: Board, after: Board, id: string) {
+  const ids = reopenedCards(before, after, id)
+  return ids.length ? { reopened: ids.map((item) => clip(item)) } : {}
+}
+
 function moveForAgent(board: Board, id: string, column: string, index: number | undefined, identity: ToolIdentity, repository: string | null) {
   requireCard(board, id)
   const target = resolveColumn(board, column)
@@ -80,9 +86,10 @@ function moveForAgent(board: Board, id: string, column: string, index: number | 
   }
   // Card 36: in a Git repository, a card or subtask reaching Done is the moment to commit its work.
   const remind = repository !== null && isDoneColumn(target)
+  const next = moveCard(board, id, target.id, index, defaultEnv(identity.actor))
   return {
-    board: moveCard(board, id, target.id, index, defaultEnv(identity.actor)),
-    result: { cardID: id, change: "moved", columnId: target.id, ...(remind && { commit: commitReminder(id) }) },
+    board: next,
+    result: { cardID: id, change: "moved", columnId: target.id, ...reopened(board, next, id), ...(remind && { commit: commitReminder(id) }) },
   }
 }
 
@@ -242,23 +249,23 @@ export function boardTools(host: ToolHost, board: ServerBoard, findRepository: (
         }
       }),
     tool("create", { title: str, ...editable, column: opt(str), parentID: opt(str) },
-      "Create a card in this project's board. Set parentID to put it under another card.",
+      "Create a card in this project's board. Set parentID to put it under another card; if that card (or one above it) is Done, it moves back to In Progress and is listed in `reopened`.",
       (input, identity) => board.edit(identity, (data) => {
         const env = defaultEnv(identity.actor)
         const { type, column, parentID, ...fields } = input
         const { card, board: next } = createCard(data, {
           ...fields, ...parentField(parentID), issueType: type, columnId: column === undefined ? undefined : resolveColumn(data, column).id,
         }, env)
-        return { board: notifyForChange(next, undefined, card, env), result: { cardID: card.id, change: "created", columnId: card.columnId } }
+        return { board: notifyForChange(next, undefined, card, env), result: { cardID: card.id, change: "created", columnId: card.columnId, ...reopened(data, next, card.id) } }
       })),
     tool("update", { ...cardID, title: opt(str), ...editable, parentID: opt(S.NullOr(str)) },
-      "Update a project card's fields. Set parentID to put it under another card, or null to remove its parent. Use kanban.move to change columns.",
+      "Update a project card's fields. Set parentID to put it under another card, or null to remove its parent; an open card put under a Done card moves that card back to In Progress (`reopened`). Use kanban.move to change columns.",
       (input, identity) => board.edit(identity, (data) => {
         const { cardID, type, parentID, ...fields } = input
         const previous = requireCard(data, cardID)
         const env = defaultEnv(identity.actor)
         const next = updateCard(data, cardID, { ...fields, ...parentField(parentID), ...(type && { issueType: type }) }, env)
-        return { board: notifyForChange(next, previous, requireCard(next, cardID), env), result: { cardID, change: "updated" } }
+        return { board: notifyForChange(next, previous, requireCard(next, cardID), env), result: { cardID, change: "updated", ...reopened(data, next, cardID) } }
       })),
     tool("comment", { ...cardID, body: str, kind: opt(S.Literal("delivery")) }, "Comment on a card; set kind to delivery for a delivery note with a file path or URL.",
       (input, identity) => board.edit(identity, (data) => {

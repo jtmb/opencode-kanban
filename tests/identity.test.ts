@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test"
 import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
-import { dirname, join } from "node:path"
+import { basename, dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import * as realFs from "node:fs/promises"
 import { identityStore, type IdentityFileSystem } from "../src/sync/identity"
@@ -37,6 +37,8 @@ test("a transient lock on replace is retried and the identity is saved", async (
   const attempts: string[] = []
   const fs = makeFs({
     rename: async (...args) => {
+      // Moving the old file aside is not an attempt to save the new one.
+      if (!String(args[0]).endsWith(".tmp")) return realFs.rename(...args)
       if (attempts.length < 2) {
         attempts.push("injected EPERM")
         throw Object.assign(new Error("locked"), { code: "EPERM" })
@@ -65,6 +67,38 @@ test("a transient lock on replace is retried and the identity is saved", async (
   const saved = JSON.parse(await readFile(file, "utf8"))
   expect(saved).toEqual(rewritten)
   expect(saved.name).toBe("Server B")
+}))
+
+// On Windows under Bun, a file created by a hard link whose other name was deleted can refuse every later replacement,
+// for every process and for good. It can still be renamed itself.
+test("a saved identity that can never be replaced in place is moved aside", async () => withHome(async (home) => {
+  const key = "project-for-identity-stuck"
+  const file = join(home, `identity-${createHash("sha256").update(key).digest("hex").slice(0, 16)}.json`)
+  const store = identityStore(key, home, makeFs({
+    rename: async (from, to) => {
+      if (to === file && await realFs.stat(file).then(() => true, () => false)) throw Object.assign(new Error("stuck"), { code: "EPERM" })
+      return realFs.rename(from, to)
+    },
+  }))
+  const first = await store({ name: "Server A", used: new Set() })
+  const rewritten = await store({ name: "Server B", used: new Set([first.replicaId]) })
+  expect(JSON.parse(await readFile(file, "utf8"))).toEqual(rewritten)
+  expect(await realFs.readdir(home)).toEqual([basename(file)])
+}))
+
+test("the old identity is put back when the new one cannot take its place", async () => withHome(async (home) => {
+  const key = "project-for-identity-restore"
+  const file = join(home, `identity-${createHash("sha256").update(key).digest("hex").slice(0, 16)}.json`)
+  const store = identityStore(key, home, makeFs({
+    rename: async (from, to) => {
+      if (String(from).endsWith(".tmp")) throw Object.assign(new Error("locked"), { code: "EPERM" })
+      return realFs.rename(from, to)
+    },
+  }))
+  const first = await store({ name: "Server A", used: new Set() })
+  await expect(store({ name: "Server B", used: new Set([first.replicaId]) })).rejects.toThrow("sync identity")
+  expect(JSON.parse(await readFile(file, "utf8"))).toEqual(first)
+  expect(await realFs.readdir(home)).toEqual([basename(file)])
 }))
 
 test("an invalid existing identity fails after a single attempt", async () => withHome(async (home) => {
@@ -98,7 +132,8 @@ test("a persistent lock stops within the retry budget", async () => withHome(asy
   await expect(store({ legacyId: "legacy", boundId: "different", name: "Server B", used: new Set([first.replicaId]) })).rejects.toThrow()
   const elapsed = Date.now() - start
   expect(elapsed).toBeLessThan(3000)
-  expect(renameCalls).toBe(10)
+  // Ten attempts; from the third on, each also tries to move the old file aside.
+  expect(renameCalls).toBe(18)
 }))
 
 test("cleanup failure does not mask a successful save", async () => withHome(async (home) => {

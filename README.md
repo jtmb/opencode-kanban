@@ -144,8 +144,8 @@ Keyboard on a focused card: Enter opens it, Alt+Arrow moves it, and Space select
 |---|---|
 | `kanban.list` | Lists up to 30 columns and cards per page; filter by `assignee`, `column` (name or ID) or `parentID` (the subtasks of that card). Each card shows its `parentID`. |
 | `kanban.get` | Shows a card by `cardID` with its `childCount` and up to 12 subtasks (`children`), comments, links and activity entries per page. |
-| `kanban.create` | Adds a card with `title` and optional `description`, `assignee`, `priority`, `type`, `column` and `parentID` (puts it under another card). |
-| `kanban.update` | Changes a card's title, description, assignee, priority, type or `parentID`. Set `parentID` to `null` to remove the parent. A missing parent, the card itself or one of its own descendants is refused. |
+| `kanban.create` | Adds a card with `title` and optional `description`, `assignee`, `priority`, `type`, `column` and `parentID` (puts it under another card). A Done parent moves back to In Progress (see below). |
+| `kanban.update` | Changes a card's title, description, assignee, priority, type or `parentID`. Set `parentID` to `null` to remove the parent. A missing parent, the card itself or one of its own descendants is refused. An open card put under a Done one moves that card back to In Progress. |
 | `kanban.comment` | Adds a `body`; `kind: "delivery"` marks a delivery comment. |
 | `kanban.move` | Moves a card by `cardID` to a `column` (name or ID), optionally at a zero-based `index`. |
 
@@ -164,6 +164,11 @@ Each call uses the calling session's project and checks its own permission. The 
 full title if there is no separator) is a display name, not proof of identity. To move into Review or Done, add a
 `kind: "delivery"` comment from that exact session with a file path or URL, for example `docs/ARCHITECTURE.md`.
 Comments from another session with the same title prefix, or older comments without a session ID, do not count.
+
+**A Done card never gains open work.** Creating an open subtask under a Done card, putting an open card under one, or
+moving a subtask out of Done moves every Done card above it back to In Progress in the same save. The board itself
+enforces this, so it applies to the agent tools, the panel, bulk edits and hooks alike; the agent's reply lists the
+cards under `reopened`. A finished subtask leaves its parent in Done.
 
 **Commit on Done.** When the calling session's project is inside a Git repository, moving a card or subtask to a done
 column returns a `commit` field. It tells the agent to commit that card's finished work now: stage only the paths the
@@ -285,8 +290,9 @@ Swarm, and these methods do nothing until something calls them:
   mentions appear in the board's Inbox, and a system notification is sent when the configured user is named.
 - **Board settings.** Add, rename, reorder and delete columns (a deleted column's cards move to a column you
   pick), set WIP limits, mark which columns count as done, and manage the custom fields.
-- **Panel-width layout.** The header and the toolbar are one row each at every width of the side panel, with
-  the same controls. Below 740 points the search field folds into an icon. Below 560 points the board's status
+- **Panel-width layout.** The header and the toolbar are one row each, and every control stays available at every
+  width of the side panel. Below 400 points the machine's name moves to the hover text, and below 340 New card
+  becomes an icon and the search, filter and view icons move under the tabs. Below 740 points the search field folds into an icon. Below 560 points the board's status
   columns stack full width instead of hiding the later statuses behind a horizontal pan, and a column with
   nothing to show takes one line. A wider panel keeps the horizontal kanban grid, bounded to the panel width so a long card wraps instead of inflating the board. Long
   card titles, column labels and metadata wrap instead of being clipped.

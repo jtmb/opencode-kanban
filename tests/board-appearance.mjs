@@ -17,6 +17,8 @@
 //   narrowswarm | realnarrow | searchnarrow: a narrow side panel with a Swarm, with the busy board (an empty column on one
 //   line) and with the search open. moremenu | viewmenu | filtermenu (and each with "narrow" after it): that menu open.
 //   hooksgrants | hooksallowed | hooksaddress: hook permissions before and after the webhook action is allowed, and with only the address allowed. Each scroll state fails unless the panel really moved (owner report, 2026-12-21).
+//   longnames<width>: a Swarm with a long project and machine name in a window that wide (for example longnames820).
+//   Every capture fails when two things in the header row, or the tabs and the tools beside them, overlap.
 // KANBAN_TREE_DIR, when set, keeps each capture's drawn tree there.
 // Writes <state>-<theme>.png and fails unless the tree shows the state's expected text and no "Stopped drawing".
 // The fixture refuses every server call except `read` (and `syncStatus` in syncing), so the header shows the sync warning (⚠) in every capture.
@@ -49,7 +51,8 @@ const STATES = ["populated", "empty", "loading", "error", "narrow", "wide", "rea
 // These sit in the More menu, whose rows the synthetic click driver cannot reach: the private copy answers it instead.
 const IN_MORE = ["find", "hooks", "settings"]
 const runs = process.argv.slice(3).map((arg) => { const [state, theme = "dark"] = arg.split(":"); return { state, theme } })
-if (!runs.length || runs.some(r => !STATES.includes(r.state) || !["dark", "light"].includes(r.theme))) {
+const LONG = /^longnames(\d{3,4})$/
+if (!runs.length || runs.some(r => !(STATES.includes(r.state) || LONG.test(r.state)) || !["dark", "light"].includes(r.theme))) {
   throw Error(`Choose captures as <state>[:<theme>]; states ${STATES.join(", ")}; themes dark, light`)
 }
 const exe = process.env.KANBAN_OFFSCREEN_EXE
@@ -127,6 +130,27 @@ const realBoard = (() => {
 })()
 // More columns than fit, so the board also scrolls sideways.
 const wideBoard = ["Design", "Testing", "Blocked", "Shipped"].reduce((b, name) => { const next = core.addColumn(b, name); return next.board || next }, realBoard)
+/** The drawn boxes that overlap: the name against the actions, each action against the next, the tabs against the tools. */
+function overlaps(tree) {
+  const boxes = new Map()
+  const walk = (node) => {
+    if (!node || typeof node !== "object") return
+    if (typeof node.path === "string" && Array.isArray(node.rect)) {
+      const at = node.path.match(/\/(header\/header-content|toolbar)\/(.+)$/)
+      if (at && node.path.includes("/side-body")) boxes.set(at[2], node.rect)
+    }
+    Object.values(node).forEach(walk)
+  }
+  walk(tree)
+  const actions = ["sync-control", "inbox-control", "more", "new-card"].map((key) => `header-actions/${key}`)
+  const tabs = [...boxes.keys()].filter((key) => /^views\/tab-[^/]+$/.test(key))
+  const names = [...boxes.keys()].filter((key) => key.startsWith("heading/"))
+  const pairs = [...names.map((key) => [key, "header-actions"]), ...actions.slice(1).map((key, i) => [actions[i], key]), ...tabs.map((key) => [key, "tools"])]
+  // Boxes on different rows never clash, whatever their left and right edges.
+  const clash = ([ax, ay, aw, ah], [bx, by, bw, bh]) => ax + aw > bx + 0.5 && bx + bw > ax + 0.5 && ay + ah > by + 0.5 && by + bh > ay + 0.5
+  return pairs.filter(([a, b]) => boxes.has(a) && boxes.has(b) && clash(boxes.get(a), boxes.get(b)))
+    .map(([a, b]) => `${a} ends at ${boxes.get(a)[0] + boxes.get(a)[2]}, ${b} starts at ${boxes.get(b)[0]}`)
+}
 const GRANTS = ["hooksgrants", "hooksallowed", "hooksaddress"]
 mkdirSync(output, { recursive: true })
 const root = mkdtempSync(join(tmpdir(), "board-look-"))
@@ -155,6 +179,10 @@ try {
   const starterSource = readFileSync(starterFile, "utf8")
   const BEGIN = "editor.SetText(core.sessionPrompt(card))\n      reload()"
   if (!starterSource.includes(BEGIN)) throw Error("lib/start-dialog.js changed: update the capture's node pick")
+  const projectsFile = join(dir, "lib", "projects.js")
+  const projectsSource = readFileSync(projectsFile, "utf8")
+  const NAMES = "return { name: parts.name, where: [parts.node,"
+  if (!projectsSource.includes(NAMES)) throw Error("lib/projects.js changed: update the capture's long names")
   const LIVE = "live = Contracts && typeof Contracts.Use === \"function\" ? Contracts.Use(CONTRACT_ID) : null"
   if (!swarmSource.includes(LIVE)) throw Error("lib/swarm.js changed: update the capture's Swarm stand-in")
   for (const { state, theme } of runs) {
@@ -168,7 +196,9 @@ try {
     writeFileSync(controllerFile, IN_MORE.includes(wanted) ? controllerSource.replace(MORE, `const picked = ${JSON.stringify(wanted)} || await Menu.OpenAsync({ anchorKey, label: "More"`) : controllerSource)
     const profile = join(root, name)
     mkdirSync(profile)
-    const swarmOn = SWARM_STATES.includes(state)
+    const long = LONG.exec(state)
+    const swarmOn = SWARM_STATES.includes(state) || !!long
+    writeFileSync(projectsFile, long ? projectsSource.replace(NAMES, 'return { name: "storefront-checkout", where: ["OFFICE-WORKSTATION-7",') : projectsSource)
     // Only the Swarm states see a Swarm: its contract is a fixed made-up value, followed "live".
     // startnode: the second machine and its project, as a person picks them with Run on and Project on node.
     // The card and dialog both use start-session. Give the synthetic click driver a unique target.
@@ -236,7 +266,7 @@ try {
     if (state.endsWith("scrolled")) events.push({ t: 3, type: "scroll", x: state === "detailscrolled" || state === "widescrolled" ? 1000 : 600, y: state === "startscrolled" ? 200 : 500, dy: -400 })
     if (state === "widescrolled") events.push({ t: 4, type: "scroll", x: 1000, y: 500, dx: -400 })
     if (events) writeFileSync(script, JSON.stringify(events))
-    const size = state === "startscrolled" ? "820x440" : state === "startnarrow" ? "820x800" : state === "normalscrolled" ? "1160x700" : state === "widescrolled" ? "1600x700" : state === "detailscrolled" ? "1400x700" : state.endsWith("scrolled") ? "820x700" : state === "hooksnarrow" || state === "hookstest" ? "820x1100" : state.startsWith("hooks") ? "1160x1100" :
+    const size = long ? `${long[1]}x800` : state === "startscrolled" ? "820x440" : state === "startnarrow" ? "820x800" : state === "normalscrolled" ? "1160x700" : state === "widescrolled" ? "1600x700" : state === "detailscrolled" ? "1400x700" : state.endsWith("scrolled") ? "820x700" : state === "hooksnarrow" || state === "hookstest" ? "820x1100" : state.startsWith("hooks") ? "1160x1100" :
       state === "detailnarrow" || state === "settingsnarrow" ? "820x1600" : state.startsWith("detail") ? "1400x1600"
       : state.includes("narrow") ? "820x800" : state === "wide" || state.startsWith("start") ? "1600x800" : "1160x800"
     const result = spawnSync(exe, ["--snap", join(output, `${name}.png`), "--theme", theme,
@@ -253,6 +283,8 @@ try {
     }
     if (process.env.KANBAN_TREE_DIR) writeFileSync(join(process.env.KANBAN_TREE_DIR, `${name}.tree.json`), tree)
     const expected = extraStates[state]?.[1] || { loading: "Loading board", error: "did not answer in time", empty: "No cards" }[state] || { real: "Acme Web - Follow-ups", scrolled: "Acme Web - Follow-ups", normalscrolled: "Acme Web - Follow-ups", widescrolled: "Acme Web - Follow-ups", startnarrow: "Start session", startscrolled: "Start session", swarm: "Running", narrowswarm: "This computer", realnarrow: "Acme Web - Follow-ups", allboards: "No board yet", projectmenu: "Refresh projects", syncing: "Syncing", start: "A new chat opens in this project", startnode: "The goal is the prompt below", startold: "Start with goal cannot be used here" }[state] || "Mobile hero image"
+    const clash = overlaps(JSON.parse(tree))
+    if (clash.length) throw Error(`${name} overlaps: ${clash.join("; ")}`)
     if (state.endsWith("scrolled")) {
       const key = { scrolled: "board-scroll", detailscrolled: "detail-body", settingsscrolled: "settings-body", normalscrolled: "board-scroll", widescrolled: "board-scroll", startscrolled: "body" }[state]
       const find = (node) => !node || typeof node !== "object" ? undefined : node.key === key && node.scroll ? node : Object.values(node).map(find).find(Boolean)

@@ -372,6 +372,45 @@
       "updated": "2026-12-20",
       "verified": "2026-12-20"
     },
+    "desktop-row-shrinks-only-with-shrink": {
+      "applied": "2026-12-25T05:44:03+00:00",
+      "note_sha256": "0e95c9ea390841d5e266e2dac73902fcf422985082130a702eb7e2c1d10e5080",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-25T05:44:03+00:00",
+        "reference": "independent review 2026-12-25"
+      },
+      "sources": {
+        "docs/planning/evidence/narrow-header-20261224/review.md": "1e4a8726634f6bcb8277c82214b8a2eebca30e21f44b73d72de5f23b8b7e95be",
+        "gui/lib/panel.js": "90858389c6ea422e2c1174437518826971c619dc7ef2a6b495367c54638af285",
+        "gui/lib/toolbar.js": "af900f7020ad5cce2f9fd21a4a5c9dbe18b4df122f89892f64e6970ee91cecc9",
+        "src/ui/responsive.ts": "49a479afff59017a6379624bf6107a81e1faf0376f8b7ccc5a11b53af3fd839c",
+        "tests/board-appearance.mjs": "96797674e7e2a85ad3c40f413109297e9c2b66d8f1059b89f18eb5807107cc59",
+        "tests/gui_views.test.mjs": "383164618456db6c4fe42d88ebf6ec49f420be1de32c94342d015188cde3a5d9"
+      },
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
+    },
+    "done-card-never-gains-open-work": {
+      "applied": "2026-12-25T05:44:51+00:00",
+      "note_sha256": "6b522fbaadbdeab75001916f2680b8545f329a04277406bbcce28321a306de05",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-25T05:44:51+00:00",
+        "reference": "owner chat message 2026-12-24"
+      },
+      "sources": {
+        "docs/planning/evidence/reopen-done-parent-20261224/review.md": "cfa47ef689f4f83a3b580e630e08e707636f815949bad34816f7e00620e201a2",
+        "src/board.test.ts": "26539c1e20b9b84b6d7ccae0203baac16855192e569bbd874b41a94a00d0f388",
+        "src/board.ts": "30cb3dbd748a5c61e2e88a05ea553c5526ca031a78aed0b54f90f1ad658e286f",
+        "src/tools.test.ts": "026742ce0eb8dc8743ee03fa5d44b25dae238e1955fe302ae4971255f5a1489f",
+        "src/tools.ts": "4158633aa25f1c8f105ee69857016426521327e0e672c384b6f83928313ababd"
+      },
+      "updated": "2026-12-24",
+      "verified": "2026-12-24"
+    },
     "due-date-calendar-day": {
       "applied": "2026-12-22T05:11:00+00:00",
       "note_sha256": "8739acab6fac364134dc559391badff2a5bbe11386340811810e547a0ae204cf",
@@ -1340,6 +1379,25 @@
       },
       "updated": "2026-12-19",
       "verified": "2026-12-19"
+    },
+    "sync-identity-lock-window": {
+      "applied": "2026-12-25T05:44:04+00:00",
+      "note_sha256": "70379d853dd4c01ba07c65d7c5f8e99c9411ed252231eb2430f2bd5cdea84e2f",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-25T05:44:04+00:00",
+        "reference": "independent review 2026-12-25"
+      },
+      "sources": {
+        "docs/planning/evidence/identity-lock-20261225/review.md": "101626deaaf48f82af8c2fdd89e34e424af1efec63335578d2fe5dea5d6229ff",
+        "src/sync/identity.ts": "f0e1fe38409c457d450d36834f1be44b0cb6535de0e250d98a598a363c324a9a",
+        "src/sync/registry.ts": "353b4811e24611587fae2d9674a2e07377b4140232967f6cb4ded961acd464ab",
+        "tests/identity.test.ts": "7bc7321af9d6d72559243af3610eea58f5c10863c65efb777a135e8cb6fe7a6a",
+        "tests/sync_worker.test.ts": "a7118b9cb8b2e21f1461bef72f39deb6892cbb1fdab5ee094e3e875319facff8"
+      },
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
     },
     "sync-identity-windows-lock": {
       "applied": "2026-12-22T05:54:07+00:00",

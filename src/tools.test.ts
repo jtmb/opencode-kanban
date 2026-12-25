@@ -328,6 +328,32 @@ test("agents can put cards under a parent, list its subtasks and remove the pare
   expect((await run<Detail>(get.execute({ cardID: epic, offset: 12 }, worker))).children).toHaveLength(1)
 })
 
+test("opening a subtask under a Done card moves that card back to In Progress and tells the agent", async () => {
+  const { create, update, move, comment, get } = fixture()
+  type Changed = { cardID: string; reopened?: string[] }
+  type Detail = { card: { columnId: string } }
+  const add = (input: Parameters<typeof create.execute>[0]) => run<Changed>(create.execute(input, worker))
+  const column = async (cardID: string) => (await run<Detail>(get.execute({ cardID }, worker))).card.columnId
+  const finish = async (cardID: string) => {
+    await run(comment.execute({ cardID, body: "See docs/result.md", kind: "delivery" }, worker))
+    return run<Changed>(move.execute({ cardID, column: "Done" }, worker))
+  }
+  const epic = (await add({ title: "Epic", type: "epic" })).cardID
+  expect((await finish(epic)).reopened).toBeUndefined()
+  const child = await add({ title: "Follow-up", type: "subtask", parentID: epic })
+  expect(child.reopened).toEqual([epic])
+  expect(await column(epic)).toBe("in_progress")
+
+  await finish(child.cardID)
+  await finish(epic)
+  expect((await run<Changed>(move.execute({ cardID: child.cardID, column: "In Progress" }, worker))).reopened).toEqual([epic])
+  await finish(child.cardID)
+  await finish(epic)
+  const loose = (await add({ title: "Loose" })).cardID
+  expect((await run<Changed>(update.execute({ cardID: loose, parentID: epic }, worker))).reopened).toEqual([epic])
+  expect(await column(epic)).toBe("in_progress")
+})
+
 test("invalid parents are refused without changing the board", async () => {
   const { board, create, update, list, events } = fixture()
   const top = (await run<{ cardID: string }>(create.execute({ title: "Top" }, worker))).cardID

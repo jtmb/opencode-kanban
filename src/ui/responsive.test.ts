@@ -5,11 +5,13 @@ import {
   PANEL_BOARD_STACK,
   PANEL_SHORT_TABS,
   PANEL_STACK,
+  PANEL_TIGHT,
   boardMinWidth,
   panelMode,
 } from "./responsive"
 
-const mode = (stackToolbar: boolean, stackBoard: boolean, shortTabs = false) => ({
+const mode = (stackToolbar: boolean, stackBoard: boolean, shortTabs = false, tight = false) => ({
+  tight,
   shortTabs,
   stackToolbar,
   stackBoard,
@@ -25,6 +27,8 @@ describe("panel layout", () => {
     expect(panelMode(0)).toEqual(mode(false, false))
     expect(panelMode(-20)).toEqual(mode(false, false))
     expect(panelMode(Number.NaN)).toEqual(mode(false, false))
+    expect(panelMode(PANEL_TIGHT - 1)).toEqual(mode(true, true, true, true))
+    expect(panelMode(PANEL_TIGHT)).toEqual(mode(true, true, true))
     expect(panelMode(PANEL_SHORT_TABS - 1)).toEqual(mode(true, true, true))
     expect(panelMode(PANEL_SHORT_TABS)).toEqual(mode(true, true))
     expect(panelMode(PANEL_BOARD_STACK - 1)).toEqual(mode(true, true))

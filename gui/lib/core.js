@@ -394,6 +394,24 @@ function describeActivity(board, entry) {
       return `${entry.actor} started a session: ${String((_d = p.title) != null ? _d : "")}`.trim();
   }
 }
+function reopenAbove(board, id, env) {
+  var _a, _b;
+  const card = requireCard(board, id);
+  if (isDoneColumn(board, card.columnId)) return board;
+  const target = (_a = board.columns.find((column) => !column.done && column.id === "in_progress")) != null ? _a : board.columns.find((column) => !column.done && column.name.trim().toLowerCase() === "in progress");
+  let next = board;
+  for (const parent of ancestors(board, card)) {
+    if (isDoneColumn(next, requireCard(next, parent.id).columnId)) next = moveCard(next, parent.id, (_b = target == null ? void 0 : target.id) != null ? _b : card.columnId, void 0, env);
+  }
+  return next;
+}
+function reopenedCards(before, after, id) {
+  return before.cards.filter((card) => {
+    if (card.id === id || !isDoneColumn(before, card.columnId)) return false;
+    const now = getCard(after, card.id);
+    return !!now && !isDoneColumn(after, now.columnId);
+  }).map((card) => card.id);
+}
 function createCard(board, input, env) {
   var _a, _b, _c, _d, _e, _f, _g, _h, _i, _j, _k;
   const title = input.title.trim();
@@ -429,7 +447,7 @@ function createCard(board, input, env) {
   if (card.parentId) assertParent(next, card.id, card.parentId);
   next.cards.push(card);
   log(next, env, card.id, "created", { column: columnId });
-  return { board: next, card };
+  return { board: card.parentId ? reopenAbove(next, card.id, env) : next, card };
 }
 const EDITABLE = [
   "title",
@@ -472,7 +490,7 @@ function updateCard(board, id, patch, env) {
     log(next, env, id, "edited", { fields: changed });
   }
   if (columnId && columnId !== card.columnId) next = moveCard(next, id, columnId, void 0, env);
-  return next;
+  return changed.includes("parentId") ? reopenAbove(next, id, env) : next;
 }
 function deleteCard(board, id) {
   const next = clone$2(board);
@@ -519,7 +537,7 @@ function moveCard(board, id, columnId, index, env) {
       ...toName !== void 0 && { toName }
     });
   }
-  return next;
+  return from !== columnId && target.parentId ? reopenAbove(next, id, env) : next;
 }
 function bulkMove(board, ids2, columnId, env) {
   let next = board;
@@ -1420,6 +1438,7 @@ function boardFailureText(error, directory) {
   return `the board server refused this chat's project "${projectName(directory)}" (${directory}). Add the Kanban and Orchestration plugin entries to that project's opencode.jsonc and reload OpenCode. (${detail})`;
 }
 const PANEL_SHORT_TABS = 400;
+const PANEL_TIGHT = 340;
 const PANEL_STACK = 740;
 const PANEL_BOARD_STACK = 560;
 const BOARD_COLUMN_MIN = 240;
@@ -1431,6 +1450,7 @@ function boardMinWidth(columns) {
 function panelMode(width) {
   const value = Number.isFinite(width) && width > 0 ? width : 0;
   return {
+    tight: value > 0 && value < PANEL_TIGHT,
     shortTabs: value > 0 && value < PANEL_SHORT_TABS,
     stackToolbar: value > 0 && value < PANEL_STACK,
     stackBoard: value > 0 && value < PANEL_BOARD_STACK
@@ -1852,6 +1872,7 @@ exports.OFF_STATUS = OFF_STATUS;
 exports.PANEL_BOARD_STACK = PANEL_BOARD_STACK;
 exports.PANEL_SHORT_TABS = PANEL_SHORT_TABS;
 exports.PANEL_STACK = PANEL_STACK;
+exports.PANEL_TIGHT = PANEL_TIGHT;
 exports.PRIORITIES = PRIORITIES;
 exports.PRIORITY_LABEL = PRIORITY_LABEL;
 exports.PRIORITY_WEIGHT = PRIORITY_WEIGHT;
@@ -1969,6 +1990,7 @@ exports.relativeTime = relativeTime;
 exports.remapSessions = remapSessions;
 exports.removeFieldDef = removeFieldDef;
 exports.removeLink = removeLink;
+exports.reopenedCards = reopenedCards;
 exports.repoName = repoName;
 exports.resolveDrop = resolveDrop;
 exports.rootEpic = rootEpic;

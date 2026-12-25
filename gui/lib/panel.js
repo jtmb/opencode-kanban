@@ -33,25 +33,29 @@ function headerActions(m) {
     allBoards ? null : syncControl(m),
     countedIcon("inbox", { icon: "speech-bubble", label: inboxName, onPress: () => m.actions.openInbox() }, count),
     ui.iconButton({ key: "more", icon: "outline-dots", size: "small", variant: "ghost-muted", label: "More", help: "More", menuTrigger: true, onPress: () => m.actions.openMoreMenu("more", !allBoards) }),
-    ui.button({ key: "new-card", text: "New card", icon: "plus", size: "small", variant: "contrast", ml: 4, onPress: () => m.actions.openCreate() }),
+    m.mode.tight
+      ? ui.iconButton({ key: "new-card", icon: "plus", size: "small", variant: "contrast", label: "New card", help: "New card", ml: 4, onPress: () => m.actions.openCreate() })
+      : ui.button({ key: "new-card", text: "New card", icon: "plus", size: "small", variant: "contrast", ml: 4, onPress: () => m.actions.openCreate() }),
   ]
 }
 
 /**
  * The board's name: the project first, its machine after it. With Swarm it is the project switcher, as the name of what
- * a screen shows is where people look to change it.
+ * a screen shows is where people look to change it. Every box from the row down to the texts may shrink: one that may not
+ * keeps its full width and runs under the actions (owner, 2026-12-24). A narrow panel leaves the machine to the hover text.
  */
 function boardName(title, m) {
   const swarmOn = !!(m && m.swarm && m.swarm.active() && m.projects && m.home)
+  const where = m && m.mode.shortTabs ? "" : title.where
   const parts = [
     ui.text("{1}", Object.assign({ key: "name", color: "text-strong", truncate: true, shrink: true }, FONT.title), title.name),
-    title.where ? label(title.where, "meta", { key: "where", color: "text-weak", truncate: true, shrink: true }) : null,
+    where ? label(where, "meta", { key: "where", color: "text-weak", truncate: true, shrink: true }) : null,
   ]
-  const line = { key: "meta", gap: 6, align: "center", minW: 0, label: title.full || title.name, help: title.full || title.name }
+  const line = { key: "meta", gap: 6, align: "center", minW: 0, shrink: true, label: title.full || title.name, help: title.full || title.name }
   if (!swarmOn) return ui.row(line, parts)
   return ui.frame({
-    key: "project-menu", direction: "row", gap: 4, align: "center", h: 24, px: 6, ml: -6, minW: 0, radius: 4, hover: "surface-hover",
-    focusable: true, role: "button", label: `Project: ${title.full}`, help: "Switch project", keys: ["Enter"],
+    key: "project-menu", direction: "row", gap: 4, align: "center", h: 24, px: 6, ml: -6, minW: 0, shrink: true, radius: 4, hover: "surface-hover",
+    focusable: true, role: "button", label: `Project: ${title.full}`, help: `${title.full} — switch project`, keys: ["Enter"],
     onKey: () => m.openProjectMenu("project-menu"), onPress: () => m.openProjectMenu("project-menu"),
   }, [ui.row(line, parts), ui.icon("chevron-down", { key: "chevron", size: 12, color: "icon-weak" })])
 }
@@ -180,7 +184,7 @@ function renderPanel(entry, props, env) {
 /** The memo version for one panel: everything renderPanel reads that can change. */
 function panelVersion(entry, props, prefsVersion, now) {
   const mode = core.panelMode(props && props.width)
-  const layout = `${mode.shortTabs ? 1 : 0}${mode.stackToolbar ? 1 : 0}${mode.stackBoard ? 1 : 0}:${props && props.width}`
+  const layout = `${mode.tight ? 1 : 0}${mode.shortTabs ? 1 : 0}${mode.stackToolbar ? 1 : 0}${mode.stackBoard ? 1 : 0}:${props && props.width}`
   return [entry.session.revision(), entry.controller.version(), prefsVersion, layout, new Date(now).toDateString()].join("|")
 }
 

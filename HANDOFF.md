@@ -694,6 +694,8 @@ See [test-stability evidence](docs/planning/operations/ws-kanban-sync-worker-det
 was not reproduced here. The shared clock's fixed budget was a real timing dependency, already recorded
 for the peer-change test; this change removes that dependency but does not claim a proven cause for the
 unreproduced legacy-test failure.
+**Resolved 2026-12-25 (my2iudps-3-7judp1):** the failure was a real save defect, not a flake: the identity file
+could refuse replacement for good. See [the evidence](docs/planning/evidence/identity-lock-20261225/review.md).
 
 **Open.** Local acceptance is complete. Packaged Desktop and live GitHub behavior were not exercised.
 

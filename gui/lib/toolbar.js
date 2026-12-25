@@ -117,6 +117,11 @@ function toolbar(m) {
       : null,
   ])
   if (folded && searching) return ui.row({ key: "toolbar", w: "full", h: TOOLBAR_H, gap: 8, align: "center", px: 12 }, [field, controls])
+  // Too narrow for both: the tools go under the tabs rather than over them.
+  if (mode.tight) return ui.col({ key: "toolbar", w: "full", px: 12, pt: 4 }, [
+    tabs,
+    ui.row({ key: "tools", h: 32, align: "center", justify: "end" }, [controls]),
+  ])
   // The tab strip takes the whole row, so its base line runs to the edge; the tools are pinned over its free end.
   return ui.box({ key: "toolbar", w: "full", px: 12, pt: 4 }, [
     tabs,

@@ -572,11 +572,34 @@ function swarmServices(extra) {
   }
 }
 
+// Owner, 2026-12-24: "ui gets broken in kanban when the sidepanel is smaller (text overlaps eachother)".
+test("panel: in a narrow panel the name shortens instead of running under the actions", () => {
+  const swarm = swarmServices()
+  return withPanel({ services: swarm.services }, async (p) => {
+    for (const width of [256, 339, 340, 399, 400, 700]) {
+      const tree = p.render({ width })
+      const header = findByKey(tree, "header"), toolbar = findByKey(tree, "toolbar")
+      // One box that may not shrink keeps its full width, and everything in it is drawn over the actions.
+      for (const key of ["project-menu", "meta", "name"]) assert.equal(findByKey(header, key).props.shrink, true, `${key} shrinks at ${width}`)
+      for (const key of ["project-menu", "meta"]) assert.equal(findByKey(header, key).props.minW, 0, `${key} at ${width}`)
+      assert.equal(findByKey(header, "name").props.truncate, true)
+      assert.equal(!!findByKey(header, "where"), width >= 400, `the machine at ${width}`)
+      const create = findByKey(header, "new-card")
+      assert.equal(create.type, width < 340 ? "iconButton" : "button")
+      assert.equal(create.props.variant, "contrast")
+      if (width < 340) assert.ok(create.props.help === "New card" && create.props.label === "New card")
+      assert.equal(!!findByKey(toolbar, "tools").props.pin, width >= 340, `the tools leave the tabs' row at ${width}`)
+      for (const key of ["sync", "inbox", "more"]) assert.ok(findByKey(header, key), `${key} at ${width}`)
+      for (const key of ["views", "search-toggle", "filter", "view-options"]) assert.ok(findByKey(toolbar, key), `${key} at ${width}`)
+    }
+  })
+})
+
 // Owner, 2026-12-22: "simplify it, make it look good ... and dont remove functionality".
 test("panel: two rows at every width, one style of control, and every function still reachable", () => {
   const swarm = swarmServices()
   return withPanel({ services: swarm.services }, async (p) => {
-    for (const width of [320, 420, 590, 700, 1200]) {
+    for (const width of [340, 420, 590, 700, 1200]) {
       const tree = p.render({ width })
       const header = findByKey(tree, "header"), toolbar = findByKey(tree, "toolbar")
       assert.equal(findByKey(header, "header-content").type, "row", "the header is one row")
@@ -676,7 +699,7 @@ test("swarm: the Project menu lists each machine's projects and opens another ma
     const menu = findByKey(tree, "project-menu")
     assert.ok(menu, "the header has the Project menu while Swarm is in use")
     // The board's name is the project switcher.
-    assert.equal(menu.props.help, "Switch project")
+    assert.match(menu.props.help, / — switch project$/, "the hover text carries the full name, which a narrow panel shortens")
     assert.equal(findByKey(tree, "meta").props.label, "This computer · app")
     assert.deepEqual(findByKey(tree, "views").props.items.map((i) => i.id), ["board", "list", "timeline", "all"])
     p.control.pick = (spec) => spec.items.find((i) => i.title === "api — /srv/api").id

@@ -249,6 +249,32 @@ export interface CardInput {
   customFields?: Record<string, unknown>
 }
 
+/**
+ * A Done card never has open work under it. When card `id` is open, every Done card above it moves back to In Progress
+ * (or to the open card's own column on a board without one). Called by every change that can put an open card under a
+ * Done one, so the agent tools, the panel, bulk edits and hooks all follow it.
+ */
+function reopenAbove(board: Board, id: string, env: Env): Board {
+  const card = requireCard(board, id)
+  if (isDoneColumn(board, card.columnId)) return board
+  const target = board.columns.find((column) => !column.done && column.id === "in_progress")
+    ?? board.columns.find((column) => !column.done && column.name.trim().toLowerCase() === "in progress")
+  let next = board
+  for (const parent of ancestors(board, card)) {
+    if (isDoneColumn(next, requireCard(next, parent.id).columnId)) next = moveCard(next, parent.id, target?.id ?? card.columnId, undefined, env)
+  }
+  return next
+}
+
+/** The cards a change to `id` took out of Done besides `id` itself. */
+export function reopenedCards(before: Board, after: Board, id: string): string[] {
+  return before.cards.filter((card) => {
+    if (card.id === id || !isDoneColumn(before, card.columnId)) return false
+    const now = getCard(after, card.id)
+    return !!now && !isDoneColumn(after, now.columnId)
+  }).map((card) => card.id)
+}
+
 export function createCard(board: Board, input: CardInput, env: Env): { board: Board; card: Card } {
   const title = input.title.trim()
   if (!title) throw new BoardError("A card needs a title.")
@@ -284,7 +310,7 @@ export function createCard(board: Board, input: CardInput, env: Env): { board: B
   if (card.parentId) assertParent(next, card.id, card.parentId)
   next.cards.push(card)
   log(next, env, card.id, "created", { column: columnId })
-  return { board: next, card }
+  return { board: card.parentId ? reopenAbove(next, card.id, env) : next, card }
 }
 
 export type CardPatch = Partial<Omit<Card, "id" | "createdAt" | "updatedAt" | "sessions" | "rank">>
@@ -331,7 +357,7 @@ export function updateCard(board: Board, id: string, patch: CardPatch, env: Env)
     log(next, env, id, "edited", { fields: changed })
   }
   if (columnId && columnId !== card.columnId) next = moveCard(next, id, columnId, undefined, env)
-  return next
+  return changed.includes("parentId") ? reopenAbove(next, id, env) : next
 }
 
 export function deleteCard(board: Board, id: string): Board {
@@ -383,7 +409,7 @@ export function moveCard(board: Board, id: string, columnId: string, index: numb
     })
   }
   void card
-  return next
+  return from !== columnId && target.parentId ? reopenAbove(next, id, env) : next
 }
 
 export function bulkMove(board: Board, ids: readonly string[], columnId: string, env: Env): Board {

@@ -306,7 +306,8 @@
   saved ID if that ID is not already in the remote acceptance history. New bindings do not reuse IDs in that
   history. The identity file is written atomically through a temp file plus rename/link; transient Windows locks
   on the destination are retried up to 10 times with bounded backoff, cleanup failures are best-effort, and
-  invalid identity contents fail fast.
+  invalid identity contents fail fast. Under Bun on Windows a hard-linked file can refuse replacement for good, so
+  from the third attempt the old file is moved aside first, and put back if the new one cannot take its place.
 - Local edits to a bound board save the document, revision and pending changes in one host storage write.
   New operation IDs use a stable replica identifier, increasing sequence, and a random token. Pausing or changing the check interval
   does not reset the queue; target changes cannot redirect it. Bound panel Undo accepts only the server's

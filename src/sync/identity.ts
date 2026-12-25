@@ -18,6 +18,8 @@ export class IdentityError extends Error {
 
 const LOCK_CODES = new Set(["EPERM", "EBUSY", "EACCES"])
 const MAX_ATTEMPTS = 10
+/** Plain retries before the old file is moved aside. */
+const PLAIN_RETRIES = 2
 
 function identityFile(projectKey: string, home: string, fs: IdentityFileSystem) {
   const file = join(home, `identity-${createHash("sha256").update(projectKey).digest("hex").slice(0, 16)}.json`)
@@ -137,6 +139,23 @@ export function movedIdentityTransaction(projectKey: string, home: string,
 
 export function identityStore(projectKey: string, home = syncHome(), fs: IdentityFileSystem = defaultFs): IdentityStore {
   const { file, read } = identityFile(projectKey, home, fs)
+  /**
+   * Put `temp` in place of the saved identity. Under Bun on Windows a file made by the hard link below, once its other
+   * name is deleted, sometimes refuses every replacement for good, so waiting cannot help. It can still be renamed:
+   * after two plain retries it is moved aside first, and put back if the new file cannot take its place.
+   */
+  const replace = async (temp: string, attempt: number) => {
+    try { return await fs.rename(temp, file) } catch (error) {
+      if (attempt < PLAIN_RETRIES || !LOCK_CODES.has((error as NodeJS.ErrnoException).code ?? "")) throw error
+    }
+    const aside = `${file}.${randomUUID()}.old`
+    await fs.rename(file, aside)
+    try { await fs.rename(temp, file) } catch (error) {
+      await fs.rename(aside, file)
+      throw error
+    }
+    try { await fs.rm(aside, { force: true }) } catch { /* the new identity is saved */ }
+  }
   return async ({ legacyId, boundId, name, used }) => {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const temp = `${file}.${randomUUID()}.tmp`
@@ -152,7 +171,7 @@ export function identityStore(projectKey: string, home = syncHome(), fs: Identit
         if (!folder.isDirectory()) throw new IdentityError()
         await fs.writeFile(temp, JSON.stringify(value), { flag: "wx", mode: 0o600 })
         if (existing) {
-          await fs.rename(temp, file)
+          await replace(temp, attempt)
         } else {
           try {
             await fs.link(temp, file)
