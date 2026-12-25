@@ -1,5 +1,7 @@
 import { Buffer } from "node:buffer"
 import { createHash } from "node:crypto"
+import { existsSync } from "node:fs"
+import { dirname, isAbsolute, join, resolve } from "node:path"
 import { Tool, type Plugin } from "@opencode/plugin/effect"
 import { Effect, Schema as S } from "effect"
 import {
@@ -12,7 +14,31 @@ import { boardIdentity, type BoardIdentity, type ServerBoard } from "./server-bo
 type Host = Pick<Parameters<Plugin.Plugin["effect"]>[0], "session" | "permission">
 export type SessionID = Parameters<Host["session"]["get"]>[0]["sessionID"]
 type ToolHost = { session: Pick<Host["session"], "get">; permission: Pick<Host["permission"], "assert"> }
-type ToolIdentity = BoardIdentity & { sessionID: SessionID }
+type ToolIdentity = BoardIdentity & { sessionID: SessionID; directory?: string }
+
+/**
+ * Card 36 (owner 2026-12-17): the Git repository that contains a directory, found by looking for `.git` (a folder,
+ * or a file in a worktree or submodule) in it and its parents. File-system checks only: no `git` process, so no
+ * console window and no assumed binary. Null outside a repository or for a relative or empty path.
+ */
+export function gitRoot(directory: string | undefined, exists: (path: string) => boolean = existsSync): string | null {
+  if (!directory || !isAbsolute(directory)) return null
+  let current = resolve(directory)
+  for (let depth = 0; depth < 64; depth++) {
+    if (exists(join(current, ".git"))) return current
+    const parent = dirname(current)
+    if (parent === current) return null
+    current = parent
+  }
+  return null
+}
+
+const isDoneColumn = (column: { id: string; name: string; done: boolean }) =>
+  column.done || column.id === "done" || column.name.trim().toLowerCase() === "done"
+
+/** The reminder a move to Done returns in a Git repository. */
+export const commitReminder = (cardID: string) =>
+  `This project is a Git repository: commit this card's finished work now. Stage only the paths the work changed (never git add -A or another session's changes), put the card ID ${cardID} in the commit message, push only where approved, and report the commit hash on the card.`
 
 export const message = (error: unknown) => error instanceof Error ? error.message : String(error)
 export const promise = <T>(run: () => Promise<T>) => Effect.tryPromise({ try: run, catch: (error) => new Tool.Error({ message: message(error) }) })
@@ -43,16 +69,21 @@ export function hasDeliveryReference(body: string) {
     /(?:^|[\s(`"'\[])(?:[\w+-]+(?:\.[\w+-]+)*\.[a-z][a-z0-9]{1,11}|README|LICENSE|Makefile|Dockerfile)(?=$|[\s`"')\]:,;.!])/im.test(body)
 }
 
-function moveForAgent(board: Board, id: string, column: string, index: number | undefined, identity: ToolIdentity) {
+function moveForAgent(board: Board, id: string, column: string, index: number | undefined, identity: ToolIdentity, repository: string | null) {
   requireCard(board, id)
   const target = resolveColumn(board, column)
   const name = target.name.trim().toLowerCase()
-  if (target.done || target.id === "review" || target.id === "done" || name === "review" || name === "done") {
+  if (isDoneColumn(target) || target.id === "review" || name === "review") {
     const delivered = board.comments.some((comment) => comment.cardId === id && comment.sessionID === identity.sessionID &&
       comment.kind === "delivery" && hasDeliveryReference(comment.body))
     if (!delivered) throw new BoardError("Add a delivery comment with a file path or URL before moving this card to Review or Done.")
   }
-  return { board: moveCard(board, id, target.id, index, defaultEnv(identity.actor)), result: { cardID: id, change: "moved", columnId: target.id } }
+  // Card 36: in a Git repository, a card or subtask reaching Done is the moment to commit its work.
+  const remind = repository !== null && isDoneColumn(target)
+  return {
+    board: moveCard(board, id, target.id, index, defaultEnv(identity.actor)),
+    result: { cardID: id, change: "moved", columnId: target.id, ...(remind && { commit: commitReminder(id) }) },
+  }
 }
 
 const str = S.String
@@ -125,9 +156,9 @@ const summary = (card: Card) => ({
 })
 const response = (output: Record<string, unknown>) => ({ content: JSON.stringify(output), output })
 
-export function boardTools(host: ToolHost, board: ServerBoard) {
-  function tool<F extends S.Struct.Fields>(
-    name: "list" | "get" | "create" | "update" | "comment" | "move",
+export function projectTool(host: ToolHost) {
+  return function tool<F extends S.Struct.Fields>(
+    name: string,
     fields: F,
     description: string,
     run: (input: S.Struct<F>["Type"], identity: ToolIdentity) => Promise<Record<string, unknown>>,
@@ -139,7 +170,7 @@ export function boardTools(host: ToolHost, board: ServerBoard) {
       execute(input: S.Struct<F>["Type"], { sessionID }: { sessionID: SessionID }) {
         return host.session.get({ sessionID }).pipe(
           Effect.mapError((error) => new Tool.Error({ message: message(error) })),
-          Effect.flatMap((session) => promise(async () => boardIdentity(session, sessionID))),
+          Effect.flatMap((session) => promise(async () => ({ ...boardIdentity(session, sessionID), directory: session.location?.directory }))),
           Effect.flatMap((identity) => host.permission.assert({
             sessionID, action, resources: [`project:${identity.projectID}`],
           }).pipe(Effect.flatMap(() => promise(() => run(input, { ...identity, sessionID }))))),
@@ -149,6 +180,10 @@ export function boardTools(host: ToolHost, board: ServerBoard) {
     } as const
   }
 
+}
+
+export function boardTools(host: ToolHost, board: ServerBoard, findRepository: (directory: string | undefined) => string | null = gitRoot) {
+  const tool = projectTool(host)
   return [
     tool("list", { assignee: opt(str), column: opt(str), parentID: opt(str), offset: opt(S.Int), columnOffset: opt(S.Int) },
       "List project board columns and cards (up to 30 each). Filter by assignee, column name/ID, or parentID (the subtasks of that card); paginate with offsets.",
@@ -232,7 +267,10 @@ export function boardTools(host: ToolHost, board: ServerBoard) {
         const { comment, board: next } = addComment(data, cardID, body, env, null, kind, identity.sessionID)
         return { board: notifyForComment(next, cardID, body, env), result: { cardID, change: "commented", commentID: comment.id, kind } }
       })),
-    tool("move", { ...cardID, column: str, index: opt(S.Int) }, "Move a project card to a column by name or ID. Review and Done require your delivery comment with a file path or URL.",
-      (input, identity) => board.edit(identity, (data) => moveForAgent(data, input.cardID, input.column, input.index, identity))),
+    tool("move", { ...cardID, column: str, index: opt(S.Int) }, "Move a project card to a column by name or ID. Review and Done require your delivery comment with a file path or URL. When the project is a Git repository, moving a card or subtask to Done returns `commit`: commit that card's finished work then, with named paths and the card ID in the message.",
+      (input, identity) => {
+        const repository = findRepository(identity.directory)
+        return board.edit(identity, (data) => moveForAgent(data, input.cardID, input.column, input.index, identity, repository))
+      }),
   ] as const
 }

@@ -1,17 +1,21 @@
 import { expect, test } from "bun:test"
+import { createHash } from "node:crypto"
 import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from "node:fs/promises"
 import { dirname, join } from "node:path"
 import { fileURLToPath } from "node:url"
 import { Effect } from "effect"
-import { createCard, defaultEnv, deleteCard, updateCard } from "../src/board"
+import { addComment, createCard, defaultEnv, deleteCard, updateCard } from "../src/board"
 import { defineServerPlugin } from "../src/index"
 import { emptyBoard } from "../src/model"
 import { preparePublish, read, setConfig, write, type StoredBoard } from "../src/server-store"
 import { bindingKey, type SyncConfig } from "../src/sync/config"
-import { encodeRemote, GitHubError, MAX_REMOTE_CONFLICTS, publish, validateRemote, type GitHubTransport } from "../src/sync/github"
+import { appendEpochs } from "../src/sync/epochs"
+import { encodeRemote, GitHubError, MAX_REMOTE_BYTES, MAX_REMOTE_CONFLICTS, publish, replayPending, validateRemote, type CommitRequest, type GitHubTransport } from "../src/sync/github"
 import { identityStore } from "../src/sync/identity"
 import { addProject, emptyIndex, encodeIndex, INDEX_PATH } from "../src/sync/layout"
+import { validateBoardFile, wireDocument } from "../src/sync/library"
 import { projectBoard, stableStringify } from "../src/sync/projection"
+import { MAX_ACCEPTED_IDS } from "../src/sync/receipts"
 import { diffBoards } from "../src/sync/changes"
 import { setupProjectSync } from "../src/sync/server"
 import { listProjects, readConfigFile, removeProject, writeProject } from "../src/sync/settings-store"
@@ -584,11 +588,14 @@ async function fixtureServer(file: string) {
 
 test("owner-private settings are atomic, strict and never replace a malformed file", async () => withFile(async (file) => {
   expect(await readConfigFile(file)).toEqual({})
-  await Promise.all([writeProject(file, "one", config), writeProject(file, "two", config)])
+  // Distinct targets: the same-target case is refused by the duplicate guard
+  // and is covered in src/sync/settings-store.test.ts.
+  const second = { ...config, boardId: "board-id2" }
+  await Promise.all([writeProject(file, "one", config), writeProject(file, "two", second)])
   expect(await listProjects(file)).toEqual(["one", "two"])
   if (process.platform !== "win32") expect((await stat(file)).mode & 0o777).toBe(0o600)
   await removeProject(file, "one")
-  expect(await readConfigFile(file)).toEqual({ two: { ...config, replica: { name: config.replica.name } } })
+  expect(await readConfigFile(file)).toEqual({ two: { ...second, replica: { name: second.replica.name } } })
   await expect(writeProject(file, "three", { ...config, intervalMs: 100 })).rejects.toThrow("Invalid")
   await writeFile(file, '{"version":2,"projects":{}}')
   await expect(writeProject(file, "two", config)).rejects.toThrow("unreadable or invalid")
@@ -660,6 +667,9 @@ test("the layout verify surface reports the registered project and its file", as
 
 test("a fresh settings entry never auto-joins; only the selected project's bind RPC joins it", async () => withServer(async (s) => {
   const other = "project-for-explicit-bind"
+  // This remote fixture has one registered board. Remove the default project's
+  // saved entry so that the newly selected project is its only configured owner.
+  await removeProject(s.file, key)
   await writeProject(s.file, other, config)
   const a = await s.open("explicit", other)
   await s.time.at(0)
@@ -673,6 +683,19 @@ test("a fresh settings entry never auto-joins; only the selected project's bind 
   expect(await a.rpc("read")).toMatchObject({ projectID: other, version: 1 })
   await s.time.at(1)
   expect((await a.rpc("syncStatus")).status.state).toBe("connected")
+  expect(s.github.calls.commit).toEqual([])
+}))
+
+test("a pre-existing duplicate saved target refuses an explicit Join without touching the board", async () => withServer(async (s) => {
+  const other = "project-for-ambiguous-join"
+  const saved = JSON.parse(await readFile(s.file, "utf8")) as { version: number; projects: Record<string, Record<string, unknown>> }
+  saved.projects[other] = { ...saved.projects[key]!, paused: false }
+  await writeFile(s.file, `${JSON.stringify(saved, null, 2)}\n`)
+  const a = await s.open("ambiguous", other)
+  await s.time.at(0)
+  expect((await a.rpc("syncPreview")).preview).toMatchObject({ remotePresent: true })
+  await expect(a.rpc("syncBind")).rejects.toThrow("already saved for another project")
+  expect(await a.rpc("read")).toEqual({ projectID: other, doc: null })
   expect(s.github.calls.commit).toEqual([])
 }))
 
@@ -881,50 +904,88 @@ async function conditionalFixture(file: string, options: { intervalMs?: number; 
   const time = clock()
   const store = memoryStore()
   const identity = identityStore(key, join(dirname(file), "conditional"))
-  const projectId = config.boardId, projectName = "Fixture board", boardPath = "boards/fixture-board.json"
+  const projectId = config.boardId, projectName = "Fixture board"
+  let boardPath = "boards/fixture-board.json"
   const stamp = "1970-01-01T00:00:00.000Z"
   let headNumber = 1
   const headValue = () => headNumber.toString(16).padStart(40, "0")
   const created = addProject(emptyIndex(stamp), { id: projectId, name: projectName }, stamp)
   if ("error" in created) throw new Error(created.error)
-  const indexText = encodeIndex(created.index)
+  let indexText = encodeIndex(created.index)
+  const sealedFiles = new Map<string, string>()
   const initial = JSON.parse(encodeRemote(config.boardId, projectBoard(emptyBoard()).board, {}, [])) as
     { updatedAt: string; board: ReturnType<typeof projectBoard>["board"] }
   let boardText = JSON.stringify({ schema: 2, projectId, projectName, version: 1, updatedAt: initial.updatedAt,
     boardId: projectId, board: initial.board, accepted: {}, conflicts: [] })
   const state = {
-    headEtag: '"head-1"', docEtag: '"doc-1"', pollAfterMs: options.pollAfterMs,
+    headEtag: '"head-1"', docEtag: '"doc-1"' as string | undefined, pollAfterMs: options.pollAfterMs,
     heads: 0, reads: 0, commits: 0,
   }
+  const fileReads: [string, string | undefined][] = []
+  const documentProbes: [string, string, string | undefined][] = []
+  const ancestry: [string, string][] = []
+  const submissions: CommitRequest[] = []
+  let allowCommit = false
   let fault: GitHubError | undefined
   let blocked: (() => Promise<void>) | undefined
+  const revision = (parent?: string) => ({ parent, indexText, boardPath, boardText, sealed: new Map(sealedFiles) })
+  const revisions = new Map([[headValue(), revision()]])
+  const advanceHead = () => {
+    const parent = headValue()
+    headNumber++
+    state.headEtag = `"head-${headNumber}"`
+    revisions.set(headValue(), revision(parent))
+  }
   const transport: GitHubTransport = {
     async repo() { return { id: "123", private: true, defaultBranch: "main" } },
     async head() { throw new Error("the conditional watcher must use probeHead") },
     async read(_ref, _branch, path, commit) {
+      fileReads.push([path, commit])
       state.reads++
-      const text = path === INDEX_PATH ? indexText : path === boardPath ? boardText : undefined
+      const saved = commit && revisions.get(commit)
+      if (!saved) throw new GitHubError("unsafe")
+      const text = path === INDEX_PATH ? saved.indexText : path === saved.boardPath ? saved.boardText : saved.sealed.get(path)
       if (text === undefined) throw new GitHubError("missing")
-      return { text, commit: commit ?? headValue(), blob: "fixture" }
+      return { text, commit, blob: "fixture" }
     },
-    async commit() { state.commits++; throw new Error("no commit expected") },
-    async assertDescendant() {},
+    async commit(_ref, request) {
+      submissions.push(request)
+      state.commits++
+      if (!allowCommit) throw new Error("no commit expected")
+      if (request.expectedHead !== headValue()) throw new GitHubError("conflict")
+      expect(request.files?.map(file => file.path)).toEqual([boardPath])
+      boardText = request.files![0]!.text
+      advanceHead()
+      state.docEtag = `"doc-${headNumber}"`
+      return { head: headValue() }
+    },
+    async assertDescendant(_ref, previous, current) {
+      ancestry.push([previous, current])
+      let parent = revisions.get(current)?.parent
+      while (parent && parent !== previous) parent = revisions.get(parent)?.parent
+      if (!parent) throw new GitHubError("unsafe")
+    },
     async check() { return { connected: true, private: true, account: "fixture", writeAccess: "verified" } },
-    async probeHead(_ref, _branch, etag) {
+    async probeHead(_ref, _branch, etag, live) {
       state.heads++
       await blocked?.()
       if (fault) throw fault
-      if (etag === state.headEtag) return { notModified: true, ...(state.pollAfterMs && { pollAfterMs: state.pollAfterMs }) }
+      if (live ? live.previous === headValue() : etag === state.headEtag) {
+        return { notModified: true, ...(state.pollAfterMs && { pollAfterMs: state.pollAfterMs }) }
+      }
       return { notModified: false, value: { head: headValue() }, etag: state.headEtag,
         ...(state.pollAfterMs && { pollAfterMs: state.pollAfterMs }) }
     },
     async probeDocument(_ref, _branch, path, commit, etag) {
+      documentProbes.push([path, commit, etag])
+      const saved = revisions.get(commit)
+      if (!saved || path !== saved.boardPath) throw new GitHubError("missing")
       await blocked?.()
       if (fault) throw fault
-      if (etag === state.docEtag) return { notModified: true }
+      const blob = createHash("sha1").update(`blob ${Buffer.byteLength(saved.boardText)}\0`).update(saved.boardText).digest("hex")
+      if (etag && etag === state.docEtag) return { notModified: true, verifiedBlob: blob }
       state.reads++
-      const text = path === INDEX_PATH ? indexText : boardText
-      return { notModified: false, value: { text, commit: commit!, blob: "fixture" }, etag: state.docEtag }
+      return { notModified: false, value: { text: saved.boardText, commit, blob }, etag: state.docEtag }
     },
   }
   await setConfig(store, key, config, { expectedVersion: 0, join: {
@@ -936,26 +997,492 @@ async function conditionalFixture(file: string, options: { intervalMs?: number; 
     async set(id: string, value: StoredBoard) { count.set++; return store.set(id, value) },
   }
   const events: SyncStatus[] = [], changed: number[] = []
-  const worker = time.start({
+  const start = () => time.start({
     ...time, transport, store: workerStore(counted, key, identity), emitDelay: 60_000,
     readConfig: async () => (await readConfigFile(file))[key],
     emit: (status) => events.push(status), changed: (version) => changed.push(version), log: () => {},
   })
-  return { time, state, count, events, changed, worker, store, transport, boardPath: () => boardPath,
-    advance(document: string) {
+  return { time, state, count, events, changed, worker: start(), start, store, transport, boardPath: () => boardPath,
+    fileReads, documentProbes, ancestry, submissions, advanceHead, sealedFiles,
+    tip: headValue, snapshot: (head = headValue()) => revisions.get(head)!,
+    permitCommit() { allowCommit = true },
+    remap(name: string, file: string) {
+      boardPath = file
+      indexText = encodeIndex({ ...created.index, projects: [{ id: projectId, name, file }] })
+      boardText = JSON.stringify({ ...JSON.parse(boardText), projectName: name })
+    },
+    unregister() {
+      indexText = encodeIndex(emptyIndex(stamp))
+      advanceHead()
+    },
+    seal() {
+      const replica = "fixture-peer"
+      const ids = Array.from({ length: 2 * MAX_ACCEPTED_IDS }, (_, i) => `${replica}:${i + 1}:token-fixture-${i + 1}`)
+      const sealed = appendEpochs([], projectId, [
+        { replica, ids: ids.slice(0, MAX_ACCEPTED_IDS) }, { replica, ids: ids.slice(MAX_ACCEPTED_IDS) },
+      ])
+      indexText = encodeIndex({ ...created.index, schema: 3, receiptEpochs: sealed.refs })
+      boardText = JSON.stringify({ ...JSON.parse(boardText), epochCount: sealed.epochCount })
+      for (const item of sealed.files) sealedFiles.set(item.path, item.text)
+      advanceHead()
+      return { replica, ids, paths: sealed.files.map(item => item.path) }
+    },
+    advance(document: string, alter?: (stored: string) => string) {
       const checked = validateRemote(document, { boardId: config.boardId })
       if ("error" in checked) throw new Error("Invalid fixture")
       const current = JSON.parse(boardText) as Record<string, unknown>
       boardText = JSON.stringify({ ...current, version: Number(current.version) + 1, updatedAt: checked.value.updatedAt,
         board: checked.value.board, accepted: checked.value.accepted, conflicts: checked.value.conflicts })
-      headNumber++
-      state.headEtag = `"head-${headNumber}"`
+      if (alter) boardText = alter(boardText)
+      advanceHead()
       state.docEtag = `"doc-${headNumber}"`
     },
     fail(error?: GitHubError) { fault = error },
     block(fn?: () => Promise<void>) { blocked = fn },
   }
 }
+
+const conditionalHead = (number: number) => number.toString(16).padStart(40, "0")
+const peerDocument = (title: string) => encodeRemote(config.boardId,
+  projectBoard(createCard(emptyBoard(), { title }, defaultEnv("Peer")).board).board, {}, [])
+
+for (const timing of ["pending before the 304", "pending after an idle 304 was refused"]) {
+  test(`unproven document 304 cannot promote a snapshot or publish over peer content: ${timing}`, async () => withFile(async (file) => {
+    const f = await conditionalFixture(file)
+    let worker = f.worker
+    try {
+      const env = defaultEnv("Peer")
+      const seed = createCard(emptyBoard(), { title: "Original card", description: "Original description" }, env)
+      const accepted = { "peer-replica": { ids: ["peer-replica:1:seed-token"] } }
+      const initial = encodeRemote(config.boardId, projectBoard(seed.board).board, accepted, [])
+      f.advance(initial)
+      await f.time.at(0)
+      const initialSnapshot = (await read(f.store, key))!
+      const previousTag = f.state.docEtag
+      const delayed = timing === "pending after an idle 304 was refused"
+      const edited = delayed ? seed.board
+        : updateCard(seed.board, seed.card.id, { title: "Peer title", description: "Peer description" }, env)
+      const withComment = addComment(edited, seed.card.id, "Peer discussion", env)
+      const peer = projectBoard(withComment.board).board
+      f.advance(encodeRemote(config.boardId, peer, accepted, []))
+      const exactHead = f.tip()
+      const exactText = f.snapshot().boardText
+      const exact = validateBoardFile(exactText, { projectId: config.boardId })
+      if ("error" in exact) throw new Error(exact.error)
+      const initialAccepted = initialSnapshot.sync?.accepted
+      if (!initialAccepted) throw new Error("Missing accepted receipts in the initial snapshot")
+      expect(exact.value.accepted).toEqual(initialAccepted)
+      expect(exact.value.board).not.toEqual(initialSnapshot.sync?.remote)
+      const probe = f.transport.probeDocument!
+      f.state.docEtag = previousTag
+      f.transport.probeDocument = async (...args) => {
+        const result = await probe(...args)
+        return result.notModified ? { notModified: true } : result
+      }
+      if (delayed) {
+        await f.time.at(30_000)
+        const idle = (await read(f.store, key))!
+        expect(idle.sync?.receipt.head).toBe(initialSnapshot.sync?.receipt.head)
+        expect(idle.doc).toBe(initialSnapshot.doc)
+        expect(idle.sync?.remote).toEqual(initialSnapshot.sync?.remote)
+        expect(idle.sync?.pending).toEqual([])
+        expect(f.submissions).toEqual([])
+      }
+      const before = (await read(f.store, key))!
+      const local = createCard(before.board, { title: "Local queued card" }, defaultEnv("Local"))
+      await write(f.store, key, local.board, before.version)
+      const queued = (await read(f.store, key))!.sync!
+      const ids = queued.pending.map(op => op.id)
+      expect(ids.length).toBeGreaterThan(0)
+      const replica = queued.config!.replica.id!
+      const { schema, ...wire } = wireDocument(exact.value)
+      if (schema !== 2) throw new Error("Expected schema 2 in the wire document")
+      const expected = replayPending({ schema, ...wire }, replica, queued.pending)
+      expect(expected.applied).toEqual(ids)
+      f.permitCommit()
+      if (!delayed) await f.time.at(30_000)
+      expect(f.documentProbes).toEqual([
+        [f.boardPath(), conditionalHead(2), undefined], [f.boardPath(), exactHead, previousTag],
+      ])
+      expect(f.submissions.map(request => {
+        const { board } = JSON.parse(request.files![0]!.text)
+        return { parent: request.expectedHead, titles: board.cards.map((card: { title: string }) => card.title),
+          comments: board.comments.length }
+      })).toEqual([])
+      expect(f.tip()).toBe(exactHead)
+      expect(f.snapshot().boardText).toBe(exactText)
+      expect((await read(f.store, key))?.sync?.pending.map(op => op.id)).toEqual(ids)
+      expect((await read(f.store, key))?.sync?.receipt.head).toBe(initialSnapshot.sync?.receipt.head)
+      expect(worker.status().state).toBe("connected") // The existing quiet read retry is pending.
+
+      const commit = f.transport.commit
+      f.transport.commit = async (...args) => {
+        const saving = (await read(f.store, key))!.sync!
+        expect(saving.receipt.head).toBe(exactHead)
+        expect(saving.remote).toEqual(peer)
+        expect(saving.pending.map(op => op.id)).toEqual(ids)
+        return commit(...args)
+      }
+      if (delayed) {
+        await worker.stop()
+        worker = f.start()
+        await f.time.at(30_000)
+      } else {
+        await f.time.at(30_249)
+        expect(f.submissions).toEqual([])
+        await f.time.at(30_250)
+      }
+      expect(f.documentProbes.at(-1)).toEqual([f.boardPath(), exactHead, undefined])
+      expect(f.submissions.map(request => request.expectedHead)).toEqual([exactHead])
+      const published = validateBoardFile(f.snapshot().boardText, { projectId: config.boardId })
+      if ("error" in published) throw new Error(published.error)
+      expect(published.value.board).toEqual(expected.board)
+      expect(published.value.accepted).toEqual({ ...accepted, [replica]: { ids } })
+      const settled = (await read(f.store, key))!
+      expect(settled.sync?.remote).toEqual(expected.board)
+      expect(projectBoard(settled.board).board).toEqual(expected.board)
+      expect(settled.sync?.pending).toEqual([])
+      expect(settled.sync?.receipt.head).toBe(f.tip())
+
+      await worker.stop()
+      worker = f.start()
+      await f.time.at(f.time.now())
+      expect((await read(f.store, key))?.sync?.remote).toEqual(expected.board)
+      expect(f.submissions).toHaveLength(1)
+    } finally { await worker.stop() }
+  }))
+}
+
+test("document watcher seeds a tag and reuses it only after resolving and verifying a changed head", async () => withFile(async (file) => {
+  const f = await conditionalFixture(file)
+  const [first, second, third] = [1, 2, 3].map(conditionalHead)
+  const path = f.boardPath()
+  try {
+    await f.time.at(0)
+    expect(f.fileReads).toEqual([[INDEX_PATH, first]])
+    expect(f.documentProbes).toEqual([[path, first, undefined]])
+    const writes = f.count.set
+    const reads = f.state.reads
+    for (let i = 1; i <= 5; i++) {
+      await f.time.at(i * 30_000 - 1)
+      expect(f.state.heads).toBe(i)
+      await f.time.at(i * 30_000)
+      expect(f.state.heads).toBe(i + 1)
+    }
+    expect(f.count.set).toBe(writes)
+    expect(f.state.reads).toBe(reads)
+    expect(f.documentProbes).toHaveLength(1)
+    expect(f.events.map(event => event.state)).toEqual(["connected"])
+
+    f.advanceHead()
+    await f.time.at(180_000)
+    expect(f.ancestry).toEqual([[first, second]])
+    expect(f.fileReads).toEqual([[INDEX_PATH, first], [INDEX_PATH, second]])
+    expect(f.documentProbes).toEqual([[path, first, undefined], [path, second, '"doc-1"']])
+    expect(f.state.reads).toBe(reads + 1) // Index only; the 304 carries no board bytes.
+    expect((await read(f.store, key))?.sync?.receipt.head).toBe(second)
+    expect(f.changed).toEqual([])
+    expect(f.state.commits).toBe(0)
+
+    f.advance(encodeRemote(config.boardId,
+      projectBoard(createCard(emptyBoard(), { title: "Changed document" }, defaultEnv("Peer")).board).board, {}, []))
+    await f.time.at(210_000)
+    expect(f.ancestry).toEqual([[first, second], [second, third]])
+    expect(f.fileReads.at(-1)).toEqual([INDEX_PATH, third])
+    expect(f.documentProbes.at(-1)).toEqual([path, third, '"doc-1"'])
+    expect(f.state.reads).toBe(reads + 3)
+    const saved = (await read(f.store, key))!
+    expect(saved.sync?.receipt.head).toBe(third)
+    expect(saved.board.cards.map(card => card.title)).toEqual(["Changed document"])
+    expect(f.changed).toHaveLength(1)
+    expect(f.state.commits).toBe(0)
+    expect(f.events.map(event => event.state)).toEqual(["connected"])
+  } finally { await f.worker.stop() }
+}))
+
+test("conditional watcher discards a tag when a verified fallback provides no replacement", async () => withFile(async (file) => {
+  const f = await conditionalFixture(file)
+  const path = f.boardPath()
+  try {
+    await f.time.at(0)
+    f.advance(peerDocument("Verified without a tag"))
+    f.state.docEtag = undefined
+    await f.time.at(30_000)
+    f.advanceHead()
+    f.state.docEtag = '"fresh"'
+    await f.time.at(60_000)
+    f.advanceHead()
+    await f.time.at(90_000)
+    expect(f.documentProbes).toEqual([
+      [path, conditionalHead(1), undefined], [path, conditionalHead(2), '"doc-1"'],
+      [path, conditionalHead(3), undefined], [path, conditionalHead(4), '"fresh"'],
+    ])
+    expect(f.fileReads).toEqual([1, 2, 3, 4].map(n => [INDEX_PATH, conditionalHead(n)]))
+    expect(f.state.reads).toBe(7) // Four index reads, three board bodies.
+    const probe = f.transport.probeDocument!
+    delete f.transport.probeDocument
+    f.advanceHead()
+    await f.time.at(120_000)
+    expect(f.fileReads.slice(-2)).toEqual([[INDEX_PATH, conditionalHead(5)], [path, conditionalHead(5)]])
+    expect(f.documentProbes).toHaveLength(4)
+    f.transport.probeDocument = probe
+    f.advanceHead()
+    await f.time.at(150_000)
+    expect(f.documentProbes.at(-1)).toEqual([path, conditionalHead(6), undefined])
+    expect((await read(f.store, key))?.board.cards.map(card => card.title)).toEqual(["Verified without a tag"])
+    expect(f.state.commits).toBe(0)
+  } finally { await f.worker.stop() }
+}))
+
+test("conditional watcher cannot send a prior tag across either an index name or path change", async () => withFile(async (file) => {
+  const f = await conditionalFixture(file)
+  const original = f.boardPath(), moved = "boards/moved-fixture.json"
+  try {
+    await f.time.at(0)
+    for (const [i, name, path] of [[2, "Renamed board", original], [3, "Renamed board", moved]] as const) {
+      const oldTag = f.state.docEtag
+      f.remap(name, path)
+      f.advance(peerDocument(`Document at head ${i}`))
+      // A reused tag would get a 304 even though this is another mapping.
+      f.state.docEtag = oldTag
+      await f.time.at((i - 1) * 30_000)
+      expect(f.fileReads.at(-1)).toEqual([INDEX_PATH, conditionalHead(i)])
+      expect(f.documentProbes.at(-1)).toEqual([path, conditionalHead(i), undefined])
+      const saved = (await read(f.store, key))!
+      expect(saved.sync?.receipt.head).toBe(conditionalHead(i))
+      expect(saved.board.cards.map(card => card.title)).toEqual([`Document at head ${i}`])
+    }
+    expect(f.ancestry).toEqual([[conditionalHead(1), conditionalHead(2)], [conditionalHead(2), conditionalHead(3)]])
+    expect(f.state.commits).toBe(0)
+  } finally { await f.worker.stop() }
+}))
+
+test("conditional watcher clears failed validators and refuses a mismatched reply and an unsolicited 304", async () => withFile(async (file) => {
+  const f = await conditionalFixture(file)
+  const path = f.boardPath(), second = conditionalHead(2)
+  try {
+    await f.time.at(0)
+    const before = await f.store.get(`board.${key}`)
+    f.advance(peerDocument("Valid after retries"))
+    const original = f.transport.probeDocument!
+    let attempt = 0
+    f.transport.probeDocument = async (...args) => {
+      const reply = await original(...args)
+      attempt++
+      if (attempt === 1 && !reply.notModified) return { ...reply, value: { ...reply.value, commit: conditionalHead(9) } }
+      return attempt === 2 ? { notModified: true } : reply
+    }
+    for (const at of [30_000, 30_250]) {
+      await f.time.at(at)
+      expect(await f.store.get(`board.${key}`)).toEqual(before)
+      expect(f.submissions).toEqual([])
+    }
+    await f.time.at(30_750)
+    expect(f.documentProbes.slice(1)).toEqual([[path, second, '"doc-1"'], [path, second, undefined], [path, second, undefined]])
+    expect(f.events.map(event => event.state)).toEqual(["connected"])
+    expect(f.submissions).toEqual([])
+    expect((await read(f.store, key))?.board.cards.map(card => card.title)).toEqual(["Valid after retries"])
+  } finally { await f.worker.stop() }
+}))
+
+test("conditional watcher never probes a document before verifying changed-head ancestry", async () => withFile(async (file) => {
+  const f = await conditionalFixture(file)
+  try {
+    await f.time.at(0)
+    const prior = await read(f.store, key)
+    f.advanceHead()
+    const compare = f.transport.assertDescendant
+    f.transport.assertDescendant = async (...args) => {
+      await compare(...args)
+      throw new GitHubError("unsafe")
+    }
+    for (const at of [30_000, 30_250, 30_750]) await f.time.at(at)
+    expect(f.ancestry).toEqual(Array.from({ length: 3 }, () => [conditionalHead(1), conditionalHead(2)]))
+    expect(f.documentProbes).toHaveLength(1)
+    expect(f.fileReads).toEqual([[INDEX_PATH, conditionalHead(1)]])
+    expect(await read(f.store, key)).toEqual(prior)
+    expect(f.submissions).toEqual([])
+    expect(f.worker.status().state).toBe("needs-attention")
+  } finally { await f.worker.stop() }
+}))
+
+for (const problem of ["missing", "corrupt"]) {
+  test(`conditional watcher verifies every schema-3 receipt and refuses a ${problem} segment`, async () => withFile(async (file) => {
+    const f = await conditionalFixture(file)
+    try {
+      await f.time.at(0)
+      const sealed = f.seal()
+      const exactReads = (n: number) =>
+        [INDEX_PATH, f.boardPath(), ...sealed.paths].map<[string, string]>(path => [path, conditionalHead(n)])
+      await f.time.at(30_000)
+      expect(f.fileReads.slice(1)).toEqual(exactReads(2))
+      const saved = (await read(f.store, key))!
+      expect(saved.sync?.accepted?.[sealed.replica]?.ids).toEqual(sealed.ids)
+      const segment = sealed.paths[1]!
+      const original = f.sealedFiles.get(segment)!
+      if (problem === "missing") f.sealedFiles.delete(segment)
+      else f.sealedFiles.set(segment, `${original} `) // Valid JSON, wrong fingerprint.
+      f.advanceHead()
+      expect(f.snapshot(conditionalHead(2)).sealed.get(segment)).toBe(original)
+      expect(f.snapshot().sealed.get(segment)).toBe(problem === "missing" ? undefined : `${original} `)
+      expect(f.snapshot().sealed.get(sealed.paths[0]!)).toBe(f.snapshot(conditionalHead(2)).sealed.get(sealed.paths[0]!))
+      await write(f.store, key, createCard(saved.board, { title: "Must stay queued" }, defaultEnv("Local")).board, saved.version)
+      const queued = await read(f.store, key)
+      await f.time.at(60_000)
+      expect(f.fileReads.slice(-4)).toEqual(exactReads(3))
+      expect(f.documentProbes).toEqual([[f.boardPath(), conditionalHead(1), undefined]])
+      expect(f.worker.status()).toMatchObject({ state: "needs-attention", message: new GitHubError("receipt_epoch_invalid").message })
+      expect(queued?.sync?.pending.length).toBeGreaterThan(0)
+      expect(await read(f.store, key)).toEqual(queued)
+      expect(f.submissions).toEqual([])
+    } finally { await f.worker.stop() }
+  }))
+}
+
+test("conditional watcher refuses cap+1 without a stale write and recovers without the old tag", async () => withFile(async (file) => {
+  const f = await conditionalFixture(file)
+  try {
+    await f.time.at(0)
+    const prior = (await read(f.store, key))!
+    await write(f.store, key, createCard(prior.board, { title: "Local pending" }, defaultEnv("Local")).board, prior.version)
+    const queued = (await read(f.store, key))!
+    const ids = queued.sync!.pending.map(op => op.id)
+    expect(ids.length).toBeGreaterThan(0)
+    const peer = peerDocument("Peer card")
+    f.advance(peer, stored => {
+      const boardFile = JSON.parse(stored)
+      boardFile.board.cards[0].description = "x".repeat(MAX_REMOTE_BYTES + 1 - Buffer.byteLength(stored))
+      const oversized = JSON.stringify(boardFile)
+      expect(Buffer.byteLength(oversized)).toBe(MAX_REMOTE_BYTES + 1)
+      return oversized
+    })
+    const oversized = f.snapshot().boardText
+    await f.time.at(30_000)
+    expect(f.documentProbes.at(-1)).toEqual([f.boardPath(), conditionalHead(2), '"doc-1"'])
+    expect(f.worker.status()).toMatchObject({ state: "needs-attention", nextRetryAt: 35_000,
+      message: new GitHubError("oversize").message })
+    expect(await read(f.store, key)).toEqual(queued)
+    expect(f.submissions).toEqual([])
+    f.advance(peer)
+    expect(f.snapshot(conditionalHead(2)).boardText).toBe(oversized)
+    expect(f.snapshot().parent).toBe(conditionalHead(2))
+    f.permitCommit()
+    await f.time.at(35_000)
+    expect(f.documentProbes.at(-1)).toEqual([f.boardPath(), conditionalHead(3), undefined])
+    expect(f.ancestry).toEqual([[conditionalHead(1), conditionalHead(2)], [conditionalHead(1), conditionalHead(3)]])
+    expect(f.submissions.map(request => request.expectedHead)).toEqual([conditionalHead(3)])
+    const published = await read(f.store, key)
+    expect(published?.sync?.receipt.head).toBe(conditionalHead(4))
+    expect(published?.sync?.accepted?.[queued.sync!.config!.replica.id!]?.ids).toEqual(ids)
+    expect(published?.sync?.pending).toEqual([])
+    expect(published?.board.cards.map(card => card.title).sort()).toEqual(["Local pending", "Peer card"])
+    f.advanceHead()
+    await f.time.at(65_000)
+    expect(f.documentProbes.at(-1)).toEqual([f.boardPath(), conditionalHead(5), undefined])
+    expect(f.submissions).toHaveLength(1)
+  } finally { await f.worker.stop() }
+}))
+
+test("a disappeared registration leaves the old file and pending edits untouched across restart", async () => withFile(async (file) => {
+  const f = await conditionalFixture(file)
+  let worker = f.worker
+  try {
+    await f.time.at(0)
+    f.advanceHead()
+    await f.time.at(30_000)
+    const saved = (await read(f.store, key))!
+    expect(saved.sync?.receipt.head).toBe(conditionalHead(2))
+    expect(f.documentProbes.at(-1)).toEqual([f.boardPath(), conditionalHead(2), '"doc-1"'])
+    await write(f.store, key, createCard(saved.board, { title: "Keep local" }, defaultEnv("Local")).board, saved.version)
+    const queued = await read(f.store, key)
+    const oldFile = f.snapshot().boardText
+    f.unregister()
+    f.permitCommit()
+    const absent = f.snapshot()
+    expect(JSON.parse(absent.indexText).projects).toEqual([])
+    await f.time.at(60_000)
+    expect(worker.status()).toMatchObject({ state: "needs-attention", message: new GitHubError("missing").message })
+    expect(f.documentProbes).toHaveLength(2)
+    expect(f.fileReads.at(-1)).toEqual([INDEX_PATH, conditionalHead(3)])
+    expect(await read(f.store, key)).toEqual(queued)
+    await worker.stop()
+    worker = f.start()
+    await f.time.at(60_000)
+    expect(worker.status()).toMatchObject({ state: "needs-attention", message: new GitHubError("missing").message })
+    expect(f.documentProbes).toHaveLength(2)
+    expect(f.fileReads.slice(-2)).toEqual([[INDEX_PATH, conditionalHead(3)], [INDEX_PATH, conditionalHead(3)]])
+    expect(f.submissions).toEqual([])
+    expect(f.tip()).toBe(conditionalHead(3))
+    expect(f.snapshot()).toEqual(absent)
+    expect(f.snapshot().boardText).toBe(oldFile)
+    expect(queued?.sync?.pending.length).toBeGreaterThan(0)
+    expect(await read(f.store, key)).toEqual(queued)
+  } finally { await worker.stop() }
+}))
+
+for (const applied of [false, true]) {
+  test(`conditional publication timeout reads back without a tag: ${applied ? "commit did land" : "head did not move"}`, async () => withFile(async (file) => {
+    const f = await conditionalFixture(file)
+    try {
+      await f.time.at(0)
+      expect(f.documentProbes).toEqual([[f.boardPath(), conditionalHead(1), undefined]])
+      const saved = (await read(f.store, key))!
+      await write(f.store, key, createCard(saved.board, { title: "Once only" }, defaultEnv("Local")).board, saved.version)
+      const queued = (await read(f.store, key))!.sync!
+      const ids = queued.pending.map(op => op.id)
+      expect(ids.length).toBeGreaterThan(0)
+      const original = f.transport.commit
+      f.permitCommit()
+      let tries = 0
+      f.transport.commit = async (...args) => {
+        tries++
+        if (applied) await original(...args)
+        throw new GitHubError("timeout")
+      }
+      await f.time.at(30_000)
+      expect(tries).toBe(1)
+      expect(f.documentProbes).toEqual([[f.boardPath(), conditionalHead(1), undefined],
+        [f.boardPath(), conditionalHead(applied ? 2 : 1), undefined]])
+      if (!applied) {
+        expect(f.submissions).toEqual([])
+        expect(f.worker.status().nextRetryAt).toBe(35_000)
+        expect((await read(f.store, key))?.sync?.pending.map(op => op.id)).toEqual(ids)
+        f.transport.commit = original
+        await f.time.at(35_000)
+      }
+      expect(f.submissions.map(request => request.expectedHead)).toEqual([conditionalHead(1)])
+      expect(f.tip()).toBe(conditionalHead(2))
+      const result = (await read(f.store, key))!
+      expect(result.sync?.receipt.head).toBe(f.tip())
+      expect(result.sync?.pending).toEqual([])
+      expect(result.sync?.accepted?.[queued.config!.replica.id!]?.ids).toEqual(ids)
+      expect(result.board.cards.map(card => card.title)).toEqual(["Once only"])
+    } finally { await f.worker.stop() }
+  }))
+}
+
+test("conditional watcher starts without a tag after changing the repository name or restarting", async () => withFile(async (file) => {
+  const f = await conditionalFixture(file)
+  let worker = f.worker
+  try {
+    await f.time.at(0)
+    await removeProject(file, key)
+    await writeProject(file, key, { ...config, repo: { ...config.repo, nameWithOwner: "test/moved" } })
+    f.advanceHead()
+    await f.time.at(30_000)
+    expect(f.documentProbes.at(-1)).toEqual([f.boardPath(), conditionalHead(2), undefined])
+    expect(worker.status().state).toBe("connected")
+    await worker.stop()
+    f.advanceHead()
+    worker = f.start()
+    await f.time.at(30_000)
+    expect(f.documentProbes.at(-1)).toEqual([f.boardPath(), conditionalHead(3), undefined])
+    expect(f.submissions).toEqual([])
+    const saved = await read(f.store, key)
+    expect(saved?.sync?.receipt.head).toBe(conditionalHead(3))
+    expect(saved?.sync?.config?.repo.nameWithOwner).toBe("test/moved")
+  } finally { await worker.stop() }
+}))
 
 test("a 304 conditional check writes and emits nothing across five idle checks; a changed head/ETag pulls once", async () => withFile(async (file) => {
   const fixture = await conditionalFixture(file)
@@ -977,6 +1504,148 @@ test("a 304 conditional check writes and emits nothing across five idle checks; 
     expect(fixture.changed.length).toBeGreaterThan(0)
     expect(fixture.events).toHaveLength(1)
     expect((await read(fixture.store, key))!.board.cards.map((card) => card.title)).toContain("Conditional peer")
+  } finally { await fixture.worker.stop() }
+}))
+
+test("fast probes count download time, yield after overruns and respect the server floor", async () => withFile(async (file) => {
+  const f = await conditionalFixture(file, { intervalMs: 15_000 })
+  try {
+    f.block(async () => f.time.advance(10_000))
+    await f.time.at(0)
+    await f.time.at(14_999)
+    expect(f.state.heads).toBe(1)
+    f.block(async () => f.time.advance(35_000))
+    await f.time.at(15_000)
+    expect(f.state.heads).toBe(2)
+    f.block()
+    f.worker.reload()
+    await f.time.at(35_999)
+    expect(f.state.heads).toBe(2)
+    f.state.pollAfterMs = 60_000
+    await f.time.at(36_000)
+    await f.time.at(95_999)
+    expect(f.state.heads).toBe(3)
+    await f.time.at(96_000)
+    expect(f.state.heads).toBe(4)
+  } finally { await f.worker.stop() }
+}))
+
+test("fast polling retries an unapplied Git head after a failed save without spinning", async () => withFile(async (file) => {
+  const fixture = await conditionalFixture(file, { intervalMs: 15_000 })
+  const previous: (string | undefined)[] = []
+  const head = "2".padStart(40, "0")
+  try {
+    await fixture.time.at(0)
+    fixture.advance(encodeRemote(config.boardId,
+      projectBoard(createCard(emptyBoard(), { title: "Recovered peer" }, defaultEnv("Peer")).board).board, {}, []))
+    fixture.transport.probeHead = async (_ref, _branch, _etag, live) => {
+      previous.push(live?.previous)
+      if (previous.length > 3) throw new Error("unexpected immediate retry")
+      return live?.previous === head ? { notModified: true } : { notModified: false, value: { head } }
+    }
+    const save = fixture.store.set.bind(fixture.store)
+    fixture.store.set = async () => {
+      fixture.store.set = save
+      throw new Error("temporary store failure")
+    }
+    await fixture.time.at(15_000)
+    expect(fixture.worker.status().nextRetryAt).toBe(20_000)
+    await fixture.time.at(19_999)
+    expect(previous).toEqual(["1".padStart(40, "0")])
+    await fixture.time.at(20_000)
+    expect(previous[1]).toBeUndefined()
+    const recovered = (await read(fixture.store, key))!
+    expect(recovered.sync!.receipt.head).toBe(head)
+    expect(recovered.board.cards.map(card => card.title)).toContain("Recovered peer")
+    await fixture.time.at(35_000)
+    expect(previous).toEqual(["1".padStart(40, "0"), undefined, head])
+  } finally { await fixture.worker.stop() }
+}))
+
+test("a changed local receipt requires history verification before using a cached head", async () => withFile(async (file) => {
+  const fixture = await conditionalFixture(file)
+  try {
+    await fixture.time.at(0)
+    const saved = (await read(fixture.store, key))!
+    await write(fixture.store, key, createCard(saved.board, { title: "Keep queued" }, defaultEnv("Fixture")).board, saved.version)
+    const newer = "3".padStart(40, "0")
+    fixture.block(async () => {
+      fixture.block()
+      const record = (await fixture.store.get(key))!
+      record.sync!.receipt.head = newer
+      await fixture.store.set(key, record)
+    })
+    let checked = ""
+    fixture.transport.assertDescendant = async (_ref, previous) => {
+      checked = previous
+      throw new GitHubError("unsafe")
+    }
+    await fixture.time.at(30_000)
+    expect(checked).toBe(newer)
+    expect(fixture.state.commits).toBe(0)
+    const sync = (await read(fixture.store, key))!.sync!
+    expect(sync.receipt.head).toBe(newer)
+    expect(sync.pending.length).toBeGreaterThan(0)
+  } finally { await fixture.worker.stop() }
+}))
+
+test("pausing after download cannot hide an unapplied head on resume", async () => withFile(async (file) => {
+  const fixture = await conditionalFixture(file)
+  try {
+    await fixture.time.at(0)
+    fixture.advance(encodeRemote(config.boardId,
+      projectBoard(createCard(emptyBoard(), { title: "Interrupted" }, defaultEnv("Peer")).board).board, {}, []))
+    const original = fixture.transport.probeDocument!
+    fixture.transport.probeDocument = async (...args) => {
+      const result = await original(...args)
+      if (args[2] === fixture.boardPath() && !result.notModified) await writeProject(file, key, { ...config, paused: true })
+      return result
+    }
+    await fixture.time.at(30_000)
+    expect(fixture.worker.status().state).toBe("paused")
+    fixture.transport.probeDocument = original
+    await writeProject(file, key, config)
+    fixture.worker.reload()
+    await fixture.time.at(30_001)
+    expect((await read(fixture.store, key))!.board.cards.map(card => card.title)).toContain("Interrupted")
+  } finally { await fixture.worker.stop() }
+}))
+
+test("a failed board download cannot validate the old snapshot on retry", async () => withFile(async (file) => {
+  const fixture = await conditionalFixture(file)
+  try {
+    await fixture.time.at(0)
+    fixture.advance(encodeRemote(config.boardId,
+      projectBoard(createCard(emptyBoard(), { title: "After retry" }, defaultEnv("Peer")).board).board, {}, []))
+    const readFile = fixture.transport.read
+    fixture.transport.read = async () => { throw new GitHubError("auth") }
+    await fixture.time.at(30_000)
+    expect(fixture.events.at(-1)?.state).toBe("needs-attention")
+    fixture.transport.read = readFile
+    await fixture.time.at(60_000)
+    expect((await read(fixture.store, key))!.board.cards.map(card => card.title)).toContain("After retry")
+  } finally { await fixture.worker.stop() }
+}))
+
+test("a queued edit after an idle 304 publishes once using the verified copy", async () => withFile(async (file) => {
+  const fixture = await conditionalFixture(file)
+  try {
+    await fixture.time.at(0)
+    await fixture.time.at(30_000)
+    const saved = (await read(fixture.store, key))!
+    await write(fixture.store, key, createCard(saved.board, { title: "Queued edit" }, defaultEnv("Fixture")).board, saved.version)
+    let published = ""
+    fixture.transport.commit = async (_ref, request) => {
+      fixture.state.commits++
+      published = request.files?.find(f => f.path === fixture.boardPath())?.text ?? ""
+      return { head: "2".padStart(40, "0") }
+    }
+    fixture.worker.localWrite()
+    await fixture.time.at(32_000)
+    expect(fixture.events.at(-1)?.message).toBeUndefined()
+    expect(fixture.state.commits).toBe(1)
+    expect(published).toContain("Queued edit")
+    expect((await read(fixture.store, key))!.sync!.pending).toHaveLength(0)
   } finally { await fixture.worker.stop() }
 }))
 
@@ -1055,6 +1724,57 @@ async function raceWorker(file: string, label: string) {
   })
   return { time, github, store, worker, events, changed }
 }
+
+test("a missing remote reports needs-attention and reconnects on its automatic retry", async () => withFile(async (file) => {
+  const f = await raceWorker(file, "missing-remote")
+  f.github.fail(new GitHubError("missing"))
+  try {
+    await f.time.at(0)
+    expect(f.worker.status()).toMatchObject({
+      state: "needs-attention", message: "The GitHub repository, branch, or board file is missing or inaccessible.",
+      nextRetryAt: 5_000,
+    })
+    f.github.fail()
+    await f.time.at(4_999)
+    expect(f.github.calls.head).toEqual([])
+    await f.time.at(5_000)
+    expect(f.events.map((event) => event.state)).toEqual(["needs-attention", "connected"])
+    expect(f.github.calls.head).toEqual([5_000])
+    expect(f.github.calls.commit).toEqual([])
+  } finally { await f.worker.stop() }
+}))
+
+test("a transient publish timeout reports error and retries safely after reading back", async () => withFile(async (file) => {
+  const f = await raceWorker(file, "publish-timeout")
+  try {
+    await f.time.at(0)
+    const base = (await read(f.store, key))!
+    await write(f.store, key, createCard(base.board, { title: "Wait for the retry" }, defaultEnv("Local")).board, base.version)
+    const queued = (await read(f.store, key))!.sync!.pending
+    const commit = f.github.transport.commit
+    let attempts = 0
+    f.github.transport.commit = async (...args) => {
+      if (++attempts === 1) throw new GitHubError("timeout")
+      return commit(...args)
+    }
+    f.worker.localWrite()
+    await f.time.at(2_000)
+    expect(f.worker.status()).toMatchObject({
+      state: "error", pending: queued.length, message: "The GitHub request timed out. Read back before retrying a write.",
+      nextRetryAt: 7_000,
+    })
+    expect(f.github.calls.head).toEqual([0, 2_000, 2_000])
+    expect(f.github.calls.commit).toEqual([])
+    expect((await read(f.store, key))!.sync).toMatchObject({ pending: queued, receipt: base.sync!.receipt })
+    await f.time.at(6_999)
+    expect(attempts).toBe(1)
+    await f.time.at(7_000)
+    expect(attempts).toBe(2)
+    expect(f.github.calls.commit).toEqual([7_000])
+    expect(f.worker.status()).toMatchObject({ state: "connected", pending: 0, nextRetryAt: null })
+    expect((await read(f.store, key))!.sync!.receipt.opIds).toEqual(queued.map((op) => op.id))
+  } finally { await f.worker.stop() }
+}))
 
 test("one head/digest race during a publish read is retried quietly and reports nothing", async () => withFile(async (file) => {
   const f = await raceWorker(file, "race-one")

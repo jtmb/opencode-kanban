@@ -11,8 +11,6 @@ const walk = (dir) =>
     if (["node_modules", "dist", ".git"].includes(name)) return []
     return statSync(path).isDirectory() ? walk(path) : [path]
   })
-const source = walk(join(root, "src")).filter((p) => /\.(ts|tsx)$/.test(p) && !/\.test\.ts$|testkit\.ts$/.test(p))
-const ui = source.filter((p) => p.endsWith(".tsx"))
 const iconNames = new Set(
   [...readFileSync(join(root, "node_modules/@opencode/plugin/dist/gui/icon-name.d.ts"), "utf8").matchAll(/"([a-z0-9-]+)"/g)].map((m) => m[1]),
 )
@@ -20,10 +18,16 @@ const iconNames = new Set(
 const problems = []
 const report = (file, line, rule, text) => problems.push(`${relative(root, file)}:${line} [${rule}] ${text.trim()}`)
 
-for (const file of ui) {
+// The OpenCode 2.6 Psychoscript GUI (gui/): its source is the shipped interface. The compiled core (gui/lib/core.js)
+// holds host-free board logic and draws nothing, so it is not scanned here.
+const guiDir = join(root, "gui")
+const guiFiles = existsSync(guiDir) ? walk(guiDir).filter((p) => p.endsWith(".js") && basename(p) !== "core.js") : []
+const ui = guiFiles
+for (const file of guiFiles) {
   const lines = readFileSync(file, "utf8").split("\n")
   lines.forEach((line, index) => {
     const n = index + 1
+    if (/^\s*(\/\/|\*)/.test(line)) return
     // Hex colours are allowed only as a var() fallback.
     const stripped = line.replace(/var\(--[\w-]+,\s*[^)]*\)/g, "")
     for (const m of stripped.matchAll(/#[0-9a-fA-F]{3,8}\b/g)) {
@@ -40,6 +44,12 @@ for (const file of ui) {
     for (const m of line.matchAll(/"font-size":\s*"(\d+)px"/g)) if (![11, 13, 15].includes(Number(m[1]))) report(file, n, "font-size", line)
     for (const m of line.matchAll(/\bicon(?:=|:\s*)"([a-z0-9-]+)"/g)) if (!iconNames.has(m[1])) report(file, n, "icon-name", line)
     for (const m of line.matchAll(/<[\w.]*Icon\s+name="([a-z0-9-]+)"/g)) if (!iconNames.has(m[1])) report(file, n, "icon-name", line)
+    const names = [
+      ...[...line.matchAll(/\bmetaItem\("[^"]*",\s*"([a-z0-9-]+)"/g)].map((m) => m[1]),
+      // ui.icon(name, ...), including a ternary of two names.
+      ...[...line.matchAll(/\bui\.icon\(([^,]+),/g)].flatMap((m) => [...m[1].matchAll(/"([a-z0-9-]+)"/g)].map((x) => x[1])),
+    ]
+    for (const name of names) if (!iconNames.has(name)) report(file, n, "icon-name", line)
   })
 }
 
@@ -51,7 +61,7 @@ for (const file of shipped) {
   if (!/\.(ts|tsx|mjs|js|json|md|cjs)$/.test(file)) continue
   const lines = readFileSync(file, "utf8").split("\n")
   lines.forEach((line, index) => {
-    if (/brajam|james|C:\\\\Users\\\\|C:\\Users\\|\/home\/[a-z]/i.test(line)) report(file, index + 1, "portability-path", line.slice(0, 160))
+    if (/user|owner-name|C:\\\\Users\\\\|C:\\Users\\|\/home\/[a-z]/i.test(line)) report(file, index + 1, "portability-path", line.slice(0, 160))
     if (/\bpython3\b/.test(line)) report(file, index + 1, "assumed-interpreter", line.slice(0, 160))
     if (/\bbun\b/.test(line) && !allowedBun.test(line) && !file.endsWith(".cjs")) report(file, index + 1, "assumed-bun", line.slice(0, 160))
   })

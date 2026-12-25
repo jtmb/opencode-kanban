@@ -1,0 +1,34 @@
+import type { BoardEvent } from "./hooks-events"
+
+export type StarterAgent = "Reviewer" | "Docs" | "Memories"
+export interface DeliveryContext {
+  event: BoardEvent
+  reviewColumn: string
+  /** Stable delivery identity shared by all children reporting the same change. */
+  delivery?: string
+  changes: readonly ("behaviour" | "docs" | "decision")[]
+  now: number
+  indexBytes: number
+  trimThreshold: number
+  hourlyLimit: number
+  reservations: readonly { agent: string; delivery: string; time: number }[]
+}
+
+/** Pure preview. The dispatcher must check again and reserve under the board
+ * queue before sending a prompt. Never derive limits from card content. */
+export function starterDecision(agent: StarterAgent, input: DeliveryContext) {
+  const { event, delivery, reservations, now, hourlyLimit } = input
+  if (agent === "Reviewer") {
+    if (event.type !== "card.moved" || event.to !== input.reviewColumn || event.from === event.to) return "irrelevant"
+  } else {
+    if (event.type !== "card.done" && event.type !== "epic.childrenDone") return "irrelevant"
+    if (!input.changes.length) return "state only"
+  }
+  if (!delivery?.trim()) return "missing delivery"
+  if (reservations.some(row => row.agent === agent && row.delivery === delivery)) return "duplicate"
+  if (!Number.isSafeInteger(hourlyLimit) || hourlyLimit < 1 || !Number.isFinite(now) ||
+    reservations.filter(row => row.time > now - 3_600_000).length >= hourlyLimit) return "hourly limit"
+  if (agent !== "Reviewer" && (event.type === "epic.childrenDone" ||
+    (input.trimThreshold > 0 && input.indexBytes > input.trimThreshold))) return "consolidate"
+  return "dispatch"
+}

@@ -4,12 +4,10 @@
     "module": "ESNext",
     "moduleResolution": "Bundler",
     "allowImportingTsExtensions": true,
-    "jsx": "preserve",
-    "jsxImportSource": "solid-js",
     "strict": true,
     "skipLibCheck": true,
-    "types": ["vite/client", "bun"],
+    "types": ["bun"],
     "noEmit": true
   },
-  "include": ["src", "migration", "vite.config.ts"]
+  "include": ["src", "migration"]
 }

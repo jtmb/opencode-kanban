@@ -1,0 +1,137 @@
+{
+  "notes": {
+    "board-migration-rehearsal": {
+      "archive": "docs/memory/archive/board-migration-rehearsal.md",
+      "at": "2026-12-17T21:02:24+00:00",
+      "note_sha256": "ad102455738b69d06e303706d9aa6ae2359f0ae3c1190db1785fc059ea4e8e1d",
+      "origin": "unknown",
+      "reason": "Completed board layout migration: historical rehearsal procedure, superseded by the current nested/multi-project layout",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-17T21:02:24+00:00",
+        "reference": "Owner instruction 2026-12-17: archive stale notes; memory lean with what is current"
+      },
+      "scope": "repo",
+      "state": "archived"
+    },
+    "kanban-goal-board-hygiene": {
+      "archive": "docs/memory/archive/kanban-goal-board-hygiene.md",
+      "at": "2026-12-17T21:03:23+00:00",
+      "note_sha256": "20da35335f1ae618dc78ec10ddd24ce510bdcc9f6e8dc84a61d8b7063416a7d1",
+      "origin": "unknown",
+      "reason": "Overlapping goal-text policy: both notes describe the shared BOARD/CONTINUE blocks and their limit; one lean note",
+      "redirect": "goal-continuation-blocker-policy",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-17T21:03:23+00:00",
+        "reference": "Owner instruction 2026-12-17: lean memory, merge overlapping notes"
+      },
+      "scope": "repo",
+      "state": "merged"
+    },
+    "mounted-discussion-proof": {
+      "archive": "docs/memory/archive/mounted-discussion-proof.md",
+      "at": "2026-12-17T21:09:17+00:00",
+      "note_sha256": "f938c32708b8253bb68dc59f9ba766ad320d1f2a8ff2f055929a104ff13b5287",
+      "origin": "unknown",
+      "reason": "Both are mounted-panel peer proofs: rendered board updates and discussion publishing share one scenario setup",
+      "redirect": "mounted-board-peer-proof",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-17T21:09:17+00:00",
+        "reference": "Owner instruction 2026-12-17: lean memory, merge overlapping notes"
+      },
+      "scope": "repo",
+      "state": "merged"
+    },
+    "plan-owner-scope": {
+      "archive": "docs/memory/archive/plan-owner-scope.md",
+      "at": "2026-12-17T21:08:34+00:00",
+      "note_sha256": "ffa6579dc59165d05f27e99cc8d5358c69f5f1f13e31baab696a04515cf06801",
+      "origin": "unknown",
+      "reason": "Same planning layer: owner-by-containment scope rules belong with the planning ownership decision",
+      "redirect": "planning-merged-into-kanban",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-17T21:08:34+00:00",
+        "reference": "Owner instruction 2026-12-17: lean memory, merge overlapping notes"
+      },
+      "scope": "repo",
+      "state": "merged"
+    },
+    "planning-storage-follows-plugin-id": {
+      "archive": "docs/memory/archive/planning-storage-follows-plugin-id.md",
+      "at": "2026-12-17T21:07:05+00:00",
+      "note_sha256": "7648462f2c43325fcc97fa1a1eaabb78c3fe6a0bdf385905ad05615b2b9da7b3",
+      "origin": "unknown",
+      "reason": "Same planning layer: ownership and the ID-change state transfer are one story",
+      "redirect": "planning-merged-into-kanban",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-17T21:07:05+00:00",
+        "reference": "Owner instruction 2026-12-17: lean memory, merge overlapping notes"
+      },
+      "scope": "repo",
+      "state": "merged"
+    },
+    "sidebar-board-optional": {
+      "archive": "docs/memory/archive/sidebar-board-optional.md",
+      "at": "2026-12-19T19:57:02+00:00",
+      "note_sha256": "8a00765fffcc3239438c7a657c80ee22d12a1e584100edc0f63ba08687201dea",
+      "origin": "unknown",
+      "reason": "Describes the legacy 2.5 sidebar row placed below Automations through the app markup; that bundle is no longer exported. Superseded by kanban-sidebar-board-up-top (owner: the Board row sits up top in sidebar.header) (card mxut2lmm-0-t9cfre, 2026-12-19)",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-19T19:57:02+00:00",
+        "reference": null
+      },
+      "scope": "repo",
+      "state": "archived"
+    },
+    "start-session-effort-and-defaults": {
+      "archive": "docs/memory/archive/start-session-effort-and-defaults.md",
+      "at": "2026-12-17T21:04:42+00:00",
+      "note_sha256": "9aed28acc22e6256eca73efe582a25fdcd82bfe6ad44a7e3f2dfc72ad9dc325d",
+      "origin": "unknown",
+      "reason": "Same Start session dialog: choices, defaults and effort are one decision set",
+      "redirect": "start-session-choices",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-17T21:04:42+00:00",
+        "reference": "Owner instruction 2026-12-17: lean memory, merge overlapping notes"
+      },
+      "scope": "repo",
+      "state": "merged"
+    },
+    "swarm-features-wait-for-2-6-contract": {
+      "archive": "docs/memory/archive/swarm-features-wait-for-2-6-contract.md",
+      "at": "2026-12-19T19:57:01+00:00",
+      "note_sha256": "824cc73d16bd10ef5d36d8118bccab293e20b45b833974e4489008ba20498bb2",
+      "origin": "unknown",
+      "reason": "Superseded by kanban-2-6-window-memory-and-swarm: Swarm publishes opencode-swarm.nodes v2 and the 2.6 GUI consumes it (card mxut2lmm-0-t9cfre, 2026-12-19)",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-19T19:57:01+00:00",
+        "reference": null
+      },
+      "scope": "repo",
+      "state": "archived"
+    },
+    "verified-gh-container-parent-ownership": {
+      "archive": "docs/memory/archive/verified-gh-container-parent-ownership.md",
+      "at": "2026-12-17T21:05:45+00:00",
+      "note_sha256": "6f28901ff3b92c2b6caacda0f0ebc5c4a52d50f64032db3fcf2a2bebc325fa8c",
+      "origin": "unknown",
+      "reason": "Same verified gh transport: the container ownership lesson belongs with the fallback decision it diagnoses",
+      "redirect": "verified-gh-fallback",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-17T21:05:45+00:00",
+        "reference": "Owner instruction 2026-12-17: lean memory, merge overlapping notes"
+      },
+      "scope": "repo",
+      "state": "merged"
+    }
+  },
+  "version": 1
+}

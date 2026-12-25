@@ -1,21 +1,1454 @@
 {
   "notes": {
-    "kanban-goal-board-hygiene": {
-      "applied": "2026-12-04T21:46:20+00:00",
-      "note_sha256": "aa7d26b7e90e15fdcf62be1e9061ab4a002c8551daf7ab5358643295c161af6a",
+    "agent-tools-parent-cards": {
+      "applied": "2026-12-22T00:59:38+00:00",
+      "note_sha256": "817feb46e0ba1299dbb71d641689f9f4e6231d890a23af8b2938683e02f47539",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-04T21:46:20+00:00",
-        "reference": "Owner request 2026-12-04 and independent review (current-delivery verdict)"
+        "recorded": "2026-12-22T00:59:38+00:00",
+        "reference": "2026-12-02 owner message: add any missing tools we find; a ticket should be able to have tasks (card mx5oeldp)"
       },
       "sources": {
-        "src/goal-command.test.ts": "8c6edfe3597f57bd7b9e0f52a56c1e750f13e9b15b162521b65b242173e8bacd",
-        "src/goal-text.ts": "45c56d48d1ab6eb0793070bd12bf292c906de51671bd3e4c1603020971a3af7a",
-        "tests/gui_smoke.test.mjs": "0c8d4f72e11088abcd2da14bcf3eddc4a9255e24194a87a91a1e0c5c4f747efb"
+        "src/board.ts": "31081216bf845542c9a9a42455e742cd5ce02448a3d6b45d61ee5c830b4e7b0d",
+        "src/tools.test.ts": "78ae9f60625ea8be705b7a8609087fa0443e769bfc9897e32cb2ba5dc6296164",
+        "src/tools.ts": "16ac349527e09bd4842df6dbfea484b539f6cc38e0730177158a046fa2a8972e"
       },
-      "updated": "2026-12-04",
-      "verified": "2026-12-04"
+      "updated": "2026-12-02",
+      "verified": "2026-12-19"
+    },
+    "board-controls-two-rows": {
+      "applied": "2026-12-23T01:41:38+00:00",
+      "note_sha256": "22caecfd6fa2751b98b8ca12825679b226639799a09cfc8858c87ccc8a621dad",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-23T01:41:38+00:00",
+        "reference": "owner message 2026-12-22 on card mxzeyt1s-11-5j19jd"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "087acb9a83fbbdb0092034c3daa80b233d491006bc72a09dc30e7a32f5d2577f",
+        "gui/lib/board-view.js": "cf8c28d0714f63b95c4c3cc1bc1b68d9673fbbe62e94838e6c6d31dfab2e5fef",
+        "gui/lib/panel.js": "1cf1ecbc08b4a85f2532c3eebf0f16e7e2d4076213f40fe2da7b6ccfbe67a1ed",
+        "gui/lib/toolbar.js": "51614b609c2cf31a5358b9c5ef04bb834a1e63b7a1ec180a051ce3cf7a7f6724",
+        "tests/gui_views.test.mjs": "b48a23dd905a30736e0a6b3979df277b5c6ab4f47b3edc2a5de6e66656ab77e8"
+      },
+      "updated": "2026-12-22",
+      "verified": "2026-12-22"
+    },
+    "board-export-import-format": {
+      "applied": "2026-12-22T05:08:25+00:00",
+      "note_sha256": "20ea21cb56cdd1018bed88be556fb2f9e2f9151c3f586eb021e4ad37bce80920",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-22T05:08:25+00:00",
+        "reference": null
+      },
+      "sources": {
+        "gui/lib/panel.js": "d38a4aac94c75f56e6f2f101ac12b4f467ba3d477ebfeca45ce4de9e4a37fb05",
+        "gui/lib/settings-view.js": "89b161421a663c729a8805e89506319e73816647a65d67ce0ab6cfca9621a5c9",
+        "src/board-ops.ts": "503798a89ac6178f7c1e4eec6bbda81e72ac46e639bec38e7a65ee12c6962492",
+        "src/board-transfer.test.ts": "e1d4522cb9642e40aa1b23b8713ee7fa582d47f3991cfa03c6bc587d4c138127",
+        "src/board-transfer.ts": "9cc8cc1b6f56f2471558120bfa0dce017fe1f3ad8784958b10fef54b625f0022",
+        "src/server-board.ts": "bd0c2b8b0ac5d6cb1e5ba0f458d9f3a52366987e1fa344083d233ccf6bd5d646",
+        "tests/gui_dialogs.test.mjs": "614c5354fbc1fe0c93d593b266dccc130ce2214638ca67567ef14b6b5e75ae13",
+        "tests/gui_settings.test.mjs": "431edcc9520a83de0d481ce0fbde124ff4c0a9faa70260d36efc39ed64c9c5af"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "board-hook-defaults": {
+      "applied": "2026-12-22T00:45:29+00:00",
+      "note_sha256": "a06f0f59c387eb5809aff08d4a54d82b6c9e73de8e158bde2782f04adf14f237",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:45:29+00:00",
+        "reference": "card mxt1j7i4-as-5dratf comments mxtpf1jm-1k-06eeg8 and mxt1lti7-aw-8xws0h"
+      },
+      "sources": {
+        "docs/HOOKS.md": "f6059f35bbf0001522eeab2066520a4f6e3b91d818f4db7747b786f8b3d49a87"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "board-migration-rehearsal": {
+      "applied": "2026-12-17T20:49:02+00:00",
+      "archive": "docs/memory/archive/board-migration-rehearsal.md",
+      "lifecycle": "archived",
+      "note_sha256": "ad102455738b69d06e303706d9aa6ae2359f0ae3c1190db1785fc059ea4e8e1d",
+      "origin": "observed-result",
+      "retiredAt": "2026-12-17T21:02:24+00:00",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-17T20:49:02+00:00",
+        "reference": "2026-12-17 reconciliation: each note re-read against its current sources - tools parentID/children and board.ts parent checks; board-transfer v1 format, 20 MB cap and stale guard with canCommit; Git migration/rollback harness; server-side board storage, RPC methods and delivery-comment rule; shared copy menus - claims still hold, re-pinned"
+      },
+      "sources": {
+        "docs/TESTING.md": "097c4c4ec064aa657751bb264d0092fe98d7333c6f96bcc011abf1f110d98f6d",
+        "tests/board-git.mjs": "8fb5b38b8e0bc54e436dbdda8ad4b3f4141ef78ddd5baeb26545efbc1cf31802",
+        "tests/board-peers.mjs": "25d33b90d2a847182f8713dc64c5c009799d828bafa07aaff1c9a7c712c06fa4"
+      },
+      "updated": "2026-12-12",
+      "verified": "2026-12-17"
+    },
+    "board-move-rpc": {
+      "applied": "2026-12-22T05:54:07+00:00",
+      "note_sha256": "781c1d8e246b4fd19d9de10a839f73f3905b4e4b30595139702c6e37c9e80c52",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:54:07+00:00",
+        "reference": "VF06.8 (card mxs0dd6i-1k-rzeiiw): tightened board import tests in src/board-transfer.test.ts and src/tools.test.ts; kanban-rpc 33 pass, typecheck 0, docs/planning/evidence/vf-06-8-move-ui-20261220/"
+      },
+      "sources": {
+        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "src/board-transfer.test.ts": "e1d4522cb9642e40aa1b23b8713ee7fa582d47f3991cfa03c6bc587d4c138127",
+        "src/board-transfer.ts": "9cc8cc1b6f56f2471558120bfa0dce017fe1f3ad8784958b10fef54b625f0022",
+        "src/index.ts": "30556340a63d4902483d5d61f8b8d60938b21f08f02d05406781202f2ee28aaa",
+        "src/rpc.ts": "e49fefa72336d0e11d25dd2c3f33fb10c464b9c32b9539db459519a7fdaa1728",
+        "src/server-board.ts": "bd0c2b8b0ac5d6cb1e5ba0f458d9f3a52366987e1fa344083d233ccf6bd5d646",
+        "src/tools.test.ts": "78ae9f60625ea8be705b7a8609087fa0443e769bfc9897e32cb2ba5dc6296164"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "board-on-server": {
+      "applied": "2026-12-22T05:54:18+00:00",
+      "note_sha256": "1254f894da9e2e26d39f5c709419cb449aaa2786529972de99725fee244d209a",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:54:18+00:00",
+        "reference": "2026-11-25 operator question-tool answer: move board to server; sources re-verified 2026-11-28"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "src/rpc.ts": "e49fefa72336d0e11d25dd2c3f33fb10c464b9c32b9539db459519a7fdaa1728",
+        "src/server-store.test.ts": "a43b29ba11847fd1dde656a9edca8e8bae8fe3ff4b8fa9b34711a32f76335b06",
+        "src/server-store.ts": "55c235b1515ed1f910878a041f5a5f3c216409bff936ef8e28dd44c13640e545",
+        "src/tools.ts": "16ac349527e09bd4842df6dbfea484b539f6cc38e0730177158a046fa2a8972e"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "board-ships-its-agents": {
+      "applied": "2026-12-23T17:43:43+00:00",
+      "note_sha256": "3e8ba6f1a2809b1c7ebd3e9dc55601b0e6d041536c4e014bc637487d59df13af",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-23T17:43:43+00:00",
+        "reference": "owner message 2026-12-22 on card mxzheps6-8-gxoul5"
+      },
+      "sources": {
+        "docs/HOOKS.md": "c0532dea96af005a08b2e8383a501fd8e6089bf63fa044955693419989d6ad56",
+        "src/agents.test.ts": "bfa26f98e1b92d7f87bc4fedccc0415e9ee5ecd4085538ec7da2b468315f10f3",
+        "src/agents.ts": "debf2a899f22118d383cb6988d99048c758a134f33e091fdbe52558daa094e31",
+        "tests/agents-live.mjs": "71032d1fded3ba229372e00f1ca8c55686e7134e03fd551e202088de901a456b"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
+    "card-copy-menu": {
+      "applied": "2026-12-20T19:06:21+00:00",
+      "note_sha256": "ff0303caabafd77fa84cf2825bda2c21ab9af52ec980ae7fd31af5ff061741e5",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-20T19:06:21+00:00",
+        "reference": null
+      },
+      "sources": {
+        "gui/lib/controller.js": "3edfc09cdaa2374e70e4366293acc65685dc7f62fa75addb80f6980ce47ce4da",
+        "src/goal-text.ts": "49dcd2447d00bad203de876733517d5846cdc6530ba721957bb2b3b83e654195",
+        "tests/gui_detail.test.mjs": "0563e1203bf0cd7968160bf6e9f52d94754f99c027986f085da645d8a614949e",
+        "tests/gui_dialogs.test.mjs": "614c5354fbc1fe0c93d593b266dccc130ce2214638ca67567ef14b6b5e75ae13"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "card-detail-width": {
+      "applied": "2026-12-22T05:53:40+00:00",
+      "note_sha256": "f6fb34bd073292fc7e53c7731ecb27d92bb015fafdd27688ac7f0ad3907112b4",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:53:40+00:00",
+        "reference": null
+      },
+      "sources": {
+        "gui/lib/detail-view.js": "c45e6e0e69d6f87fb4ac1df6fc92de51bcb2eb4504f224f0ca76dbc981b7d13b",
+        "gui/lib/settings-view.js": "89b161421a663c729a8805e89506319e73816647a65d67ce0ab6cfca9621a5c9",
+        "gui/lib/theme.js": "f456dd5b6be0ddbd3cd414249a4a0e263f25b98c8c8d76368cdac4bb39851e39",
+        "tests/board-appearance.mjs": "95b5132c6f95500ddc49eda3813796f0cc8ab7081455af06c1aa1eae5b348265",
+        "tests/gui_roundtrip.test.ts": "114f5ca0093620bb98ec48c76a6cfeb1d934d06b488d57f82b5dbeb66ce80611",
+        "tests/gui_settings.test.mjs": "431edcc9520a83de0d481ce0fbde124ff4c0a9faa70260d36efc39ed64c9c5af"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "checkout-preparation-consent": {
+      "applied": "2026-12-22T00:44:40+00:00",
+      "note_sha256": "99d12a7cc8e2dda0ce7bba26e1797a69dfdcf37fa14447dc79b6aea295e5a03c",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:44:40+00:00",
+        "reference": "Card 12.2 K2: src/gui/checkout-approval.ts moved to src/settings/checkout-approval.ts (host-free, now also run by the server RPC); source path updated, claim unchanged"
+      },
+      "sources": {
+        "setup.md": "381db4fc446fd5c1eed3603faaaee478d0e13ebbd3c1c96a14bccfa074f200f7",
+        "src/settings/checkout-approval.ts": "b2935237f3026a1bc5599a3067062b9dbf27d3f6329de26a9ee051a893f71a7f",
+        "src/sync/github.ts": "61a1aac5252f3e772a3d19254fc0a5031ba9d7b6d2e2ecceedb76c9fc1e78652",
+        "src/sync/repo-local.ts": "2ec3d57e2d4902a2f2513cca28074b7218e7ada365e2dcc24a3216e5cfa85f38",
+        "tests/repo_local_wiring.test.ts": "2b3b2a924c4157d015a57825c3be7f821507a34338c4b11da89d9a46de7c7b70"
+      },
+      "updated": "2026-12-12",
+      "verified": "2026-12-19"
+    },
+    "commit-on-done-reminder": {
+      "applied": "2026-12-22T05:24:15+00:00",
+      "note_sha256": "549cd9ff085aa32fc6bfbc79065f2d1a6a99dd3633e223a9ef2f2f1e27b79394",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-22T05:24:15+00:00",
+        "reference": "2026-12-17 lean-memory pass: notes re-read against current sources, narrative trimmed, claims kept"
+      },
+      "sources": {
+        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
+        "src/goal-text.ts": "49dcd2447d00bad203de876733517d5846cdc6530ba721957bb2b3b83e654195",
+        "src/tools.test.ts": "78ae9f60625ea8be705b7a8609087fa0443e769bfc9897e32cb2ba5dc6296164",
+        "src/tools.ts": "16ac349527e09bd4842df6dbfea484b539f6cc38e0730177158a046fa2a8972e"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-19"
+    },
+    "commit-shows-edits-before-the-server": {
+      "applied": "2026-12-22T05:53:40+00:00",
+      "note_sha256": "33cf92e406e980f38d97bf81be9a636bd53efaf8ea22859110af5482d3da1ae7",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:53:40+00:00",
+        "reference": "card 11 (mxs0py7r-1u-2yqtq1); evidence docs/planning/evidence/vf-11-sidepanel-20261218/before-after.log in the monorepo"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "gui/lib/controller.js": "3edfc09cdaa2374e70e4366293acc65685dc7f62fa75addb80f6980ce47ce4da",
+        "gui/lib/rpc.js": "3270fd35cf48afbb3258b7e30a721ff7c39a4e53448ee39041cfbd8e87205abc",
+        "gui/lib/session.js": "c6f0c7caf2df60ba62adf342eb61b7d61591325da7f941e46488d1171c6c5f53",
+        "src/board-ops.ts": "503798a89ac6178f7c1e4eec6bbda81e72ac46e639bec38e7a65ee12c6962492",
+        "tests/gui_detail.test.mjs": "0563e1203bf0cd7968160bf6e9f52d94754f99c027986f085da645d8a614949e",
+        "tests/gui_roundtrip.test.ts": "114f5ca0093620bb98ec48c76a6cfeb1d934d06b488d57f82b5dbeb66ce80611",
+        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "delivery-check-changed-paths": {
+      "applied": "2026-12-22T05:24:55+00:00",
+      "note_sha256": "350ccbce6a89d1ceac6ae6762214ae250a0fc73e2cc39e7072ce69b01cf6811f",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-22T05:24:55+00:00",
+        "reference": null
+      },
+      "sources": {
+        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
+        "docs/DELIVERY-CHECK.md": "3e9c5cf418a97a2b3368809d1d1755b2b24575c1ed4a0cf43bc5265b9cb79428",
+        "docs/planning/operations/plan-accountability-history/operations/ws-changed-path-review-20261129.md": "49a29fc1dc3705102d9dc1c411d137bfb334d6b0e7c595928fde0fa02ec7aafc",
+        "package.json": "4f3aa91c682617b2acc7d65d02aef3e50095b9fcfb8484c3bd6cecba63890857",
+        "src/planning/check.ts": "891b78bb269af674fec678d9341a672844d3ebab145f4be4d09ff81320d00eb0",
+        "src/planning/git.ts": "c0ad29364292280fb910221f2c5c79ecf8ffec418fca98f84fa1b57ad16ca0f6",
+        "test-planning/delivery-check.test.mjs": "63ed8e448f8500df449d6b0d1d45bb54f2dbdf58a25a52521986800c529750ef",
+        "tsconfig.json": "bc16534aceb6fdb4915980d32518610afe92b30a1c82c4931a3e68da718cd027"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-19"
+    },
+    "delivery-check-contract": {
+      "applied": "2026-12-22T05:25:24+00:00",
+      "note_sha256": "92b31f34c3efcbc481297dbb8c30c95a2b71e3363d2ad8ca6d3f2f40912cec96",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:25:24+00:00",
+        "reference": "Owner decision 2026-11-25: delivery_check contract (docs/planning/operations/plan-accountability-history/operations/ws-w2-delivery-check-20261125.md)"
+      },
+      "sources": {
+        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
+        "docs/DELIVERY-CHECK.md": "3e9c5cf418a97a2b3368809d1d1755b2b24575c1ed4a0cf43bc5265b9cb79428",
+        "docs/planning/operations/plan-accountability-history/operations/ws-changed-path-review-20261129.md": "49a29fc1dc3705102d9dc1c411d137bfb334d6b0e7c595928fde0fa02ec7aafc",
+        "docs/planning/operations/plan-accountability-history/operations/ws-w2-delivery-check-20261125.md": "c021cc456115e960e15c0d8cd9b5f8d686c6101df3b1887e44c6ccdceaa0e702",
+        "src/planning/check.ts": "891b78bb269af674fec678d9341a672844d3ebab145f4be4d09ff81320d00eb0",
+        "src/planning/git.ts": "c0ad29364292280fb910221f2c5c79ecf8ffec418fca98f84fa1b57ad16ca0f6",
+        "src/planning/register.ts": "d60438d12c04e9ed685ffe01d7ca2b8d523bd13a86e8bf613ed1543081694e64",
+        "test-planning/delivery-check.test.mjs": "63ed8e448f8500df449d6b0d1d45bb54f2dbdf58a25a52521986800c529750ef"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-19"
+    },
+    "delivery-check-lifecycle-states-follow-repo-memory": {
+      "applied": "2026-12-22T00:37:53+00:00",
+      "note_sha256": "b800d6372f9daf8cefb98afba22df2507d28052fb101933ff3262102213a44c4",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:37:53+00:00",
+        "reference": "Veyra 08.5, commit 8a09240: with merged absent from INACTIVE_STATES the new test failed (ok:true for a merged note); with it, decision-merged; test:planning 106/106"
+      },
+      "sources": {
+        "src/planning/check.ts": "891b78bb269af674fec678d9341a672844d3ebab145f4be4d09ff81320d00eb0",
+        "test-planning/delivery-check.test.mjs": "63ed8e448f8500df449d6b0d1d45bb54f2dbdf58a25a52521986800c529750ef"
+      },
+      "updated": "2026-12-15",
+      "verified": "2026-12-17"
+    },
+    "desktop-board-pin-scope": {
+      "applied": "2026-12-22T05:10:16+00:00",
+      "note_sha256": "55cfba9424737b5b0b235f6cd7f8bc633ecffd579b2d262f45064a67d27ffbc0",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-22T05:10:16+00:00",
+        "reference": null
+      },
+      "sources": {
+        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
+        "gui/lib/panel.js": "d38a4aac94c75f56e6f2f101ac12b4f467ba3d477ebfeca45ce4de9e4a37fb05",
+        "gui/lib/projects.js": "2b8964049e7bf6892af7a4d66445d1adc2a9fd17b42d9c7eefe225b31a783104",
+        "src/location.ts": "470cf608042d4d89e03d1ba4ba627a14b65dde798f07cd9cc3ca1cd30174f5df",
+        "src/prefs.ts": "087564115a70a0456d439a31e216d2d21b7e394a47750532f1961771038679eb",
+        "src/store.ts": "2574372a93c1af8e7a8c244bd692303c85f7ceb8cb53a1d2fa06de849756e264",
+        "tests/gui_swarm.test.mjs": "1a72d57f5d93c0e539b9b645301b1719fdce089ca81a6951222f897a0bc7453b",
+        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "desktop-board-pinned-reconciliation": {
+      "applied": "2026-12-22T05:54:57+00:00",
+      "note_sha256": "b34c853e5fd9132897016cde937b88edacff5d2fa836c913be976636bb2fa993",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-22T05:54:57+00:00",
+        "reference": null
+      },
+      "sources": {
+        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "gui/init.js": "07ff5e3c2caafd237919aa158ac8aa5ec24e5895a40add5af7cead503c94cd1a",
+        "gui/lib/session.js": "c6f0c7caf2df60ba62adf342eb61b7d61591325da7f941e46488d1171c6c5f53",
+        "tests/gui_placement.test.mjs": "ddc002c95822eec66238688982436513ae6718053c182512988033aa466deae6",
+        "tests/gui_swarm.test.mjs": "1a72d57f5d93c0e539b9b645301b1719fdce089ca81a6951222f897a0bc7453b",
+        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "desktop-bundle-freshness": {
+      "applied": "2026-12-22T05:53:40+00:00",
+      "note_sha256": "5e9867c4a4d3c10b931c22cd782d1255d510eaacc8ca2c2678d4f6dc415f88a1",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:53:40+00:00",
+        "reference": null
+      },
+      "sources": {
+        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
+        "docs/TESTING.md": "0f84df5019f21280b97765c3dd64271dc1f21e2a9813684b2886741f08153f2a",
+        "gui/lib/core.js": "531f7338643531d40073a25cbf0259ad5f04d0cb687a9577833fc41858f1f983",
+        "package.json": "4f3aa91c682617b2acc7d65d02aef3e50095b9fcfb8484c3bd6cecba63890857",
+        "scripts/build-gui-core.mjs": "3510a9da8ed4a39338fb483679b9460f7d844b99b95934f701681d3a2b804d66",
+        "scripts/stamp-build-id.mjs": "7fff7ad461e742827a73c4e975bed3a30ab191177f90d4b62667b6ffef86f7c3"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "due-date-calendar-day": {
+      "applied": "2026-12-22T05:11:00+00:00",
+      "note_sha256": "8739acab6fac364134dc559391badff2a5bbe11386340811810e547a0ae204cf",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:11:00+00:00",
+        "reference": "docs/planning/evidence/vf-13-kanban-hooks-20261220/test-ui/calendar.log (921 pass, 106 planning checks, live restart) and gui-guarded.log (182 pass; UTC and Asia/Tokyo probes agree) in the monorepo root checkout"
+      },
+      "sources": {
+        "src/board.ts": "31081216bf845542c9a9a42455e742cd5ce02448a3d6b45d61ee5c830b4e7b0d",
+        "src/hooks-events.ts": "931d0b12572479ba18eb126d4fe82ecbbc4f426b8c578f2f7d483e26a57255c5",
+        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "filesystem-time-tests-check-order": {
+      "applied": "2026-12-22T00:42:55+00:00",
+      "note_sha256": "956e1ee38b8b3dff2cb84f3bb8926db655f6b9a7d3f7310f131ed4afa761d6a5",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:42:55+00:00",
+        "reference": "Restored pre-cleanup origin (b9a11134): 2026-11-30 Ubuntu WSL baseline 103/104; repeat 104/104 and typecheck exit 0 after file-time assertion correction; ws Linux evidence"
+      },
+      "sources": {
+        "test-planning/delivery-check.test.mjs": "63ed8e448f8500df449d6b0d1d45bb54f2dbdf58a25a52521986800c529750ef"
+      },
+      "updated": "2026-11-30",
+      "verified": "2026-12-17"
+    },
+    "fresh-moved-join": {
+      "applied": "2026-12-22T05:54:33+00:00",
+      "note_sha256": "4e09d55a6f324e66576855cbac1125b79e002f275c87101ada5c2766462744ac",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-22T05:54:33+00:00",
+        "reference": "Independent review ACCEPT of the fresh moved Join, 2026-12-14; source review only, no test run claimed"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "src/sync/bind.ts": "7c4a0e840d654be288bfbbc8ce4c110018f987d7905750285b8813662f8aee46",
+        "src/sync/identity.ts": "330341aacd008ea873af2453700b753bbb2d2dc7a60e79d7de55091ff03206b2",
+        "src/sync/moved-join.ts": "008d96b4217b6fe4578819ca363e8de4f432ca414073d1b0e0f3d0d81e58cf29",
+        "src/sync/moved-layout.ts": "724f319099dc66127539da9b9ccfe9cadf339c4773a9e096305a9f73200c8757",
+        "src/sync/repo-local-remote.ts": "9491caa55faff84d1e5617d0eca2e46d649a54d9087f71d2ff59f8a2e1209a32",
+        "src/sync/server.ts": "e9a2fcc7c4b10ac29b45ef0d5de3945be11902f80cdae43934822ce7d68ef58e"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-19"
+    },
+    "github-list-object-media-shape": {
+      "applied": "2026-12-22T00:42:55+00:00",
+      "note_sha256": "503bf0fd84c99a2bf159199b10a71c68ef7a4563f4f13962cf187765e0c5071e",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:42:55+00:00",
+        "reference": "2026-12-14 live read-only probe against the private board repo; docs/planning/evidence/ws-kanban-list-fix-tests.log"
+      },
+      "sources": {
+        "src/sync/github.ts": "61a1aac5252f3e772a3d19254fc0a5031ba9d7b6d2e2ecceedb76c9fc1e78652",
+        "src/sync/nested-layout.ts": "6aa2009db5d3747e435a1f951ec23937d598f5a10a08636cfe3d441e19a6aeeb",
+        "tests/github_list_shape.test.ts": "96779239604cda0f4b8b4034cdaa316ac7b9c6205765ae94b557c61f29800bca"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
+    },
+    "github-settings-render-boundary": {
+      "applied": "2026-12-22T05:53:40+00:00",
+      "note_sha256": "8b76a47c66f277857f1af7dd29775ee586c177da785353f748f803bb61d18187",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:53:40+00:00",
+        "reference": "mx3wcnot: Desktop Select source excerpts and isolated old-code Resume feedback regression at 3dc33ea"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "docs/TESTING.md": "0f84df5019f21280b97765c3dd64271dc1f21e2a9813684b2886741f08153f2a",
+        "gui/lib/sync-page-view.js": "859bba3b8e55284a75b79619ff836c813cfa18746c5bf8f4391666882c6a1c99",
+        "gui/lib/sync-page.js": "c514cae4f0937f83a0bd85ea888b3f65b84ec206d5e11869a66e3cc2acb9d634",
+        "src/ui/github-settings-state.test.ts": "9c7bdd625a527fecc7981ba87c543dedc31284aa8a5271427741eca392ef07fe",
+        "src/ui/github-settings-state.ts": "de8f0877309fded64d4f8fe7d947045604d05ddd8ed5b3d84b60dafbb4076f26",
+        "tests/gui_sync_page.test.mjs": "e167e7ab8d59c57e185de33744e5f6e892d8a348b1a915f1a7f697d0290f4db4",
+        "tests/settings_rpc.test.ts": "9c84a5b58958909cedae783ecb08d18bbeecc958022596076b670d006b790b95"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "github-sync": {
+      "applied": "2026-12-22T05:54:18+00:00",
+      "note_sha256": "a796a1a2c9dfb546b8ef77bbfa7d7535b6f6dde1d07368de65c48aa7d0117afc",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:54:18+00:00",
+        "reference": "2026-11-27 operator instruction: icon-only sync status, background watcher, no timer-driven UI churn"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "gui/lib/sync-page-view.js": "859bba3b8e55284a75b79619ff836c813cfa18746c5bf8f4391666882c6a1c99",
+        "gui/lib/sync-page.js": "c514cae4f0937f83a0bd85ea888b3f65b84ec206d5e11869a66e3cc2acb9d634",
+        "src/sync/config.ts": "150a76e11cbb71661338d390783868b9ddf8abde264e8634bf480c43201f8301",
+        "src/sync/github.ts": "61a1aac5252f3e772a3d19254fc0a5031ba9d7b6d2e2ecceedb76c9fc1e78652",
+        "src/sync/receipts.ts": "395e9929cc67904d1c77107846415e61fedbe90899c6527f2fbdf915d7aef823",
+        "src/sync/settings-store.ts": "d47eea619188e92a9a65625449d0640f11b187aecd032295077825304569354b",
+        "src/sync/worker.ts": "900ae1486d72c9b92d3b30994ae9e0994eef9188e581e2653666835a5e17077c"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "goal-continuation-blocker-policy": {
+      "applied": "2026-12-22T05:54:18+00:00",
+      "note_sha256": "e863846a9c80aa581ae444b89c8c5324087ad27ccf24009360191206b8953011",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:54:18+00:00",
+        "reference": "Owner decision 2026-12-05, card mxatl744-0-jlatlf: apply fixes A+B+C so models stop self-blocking goals; owner board-hygiene request 2026-12-04; card mxgsxxy7-65-z17r88 owner directions a-e (2026-12-09); owner message 2026-12-20, card mxvppo8h-8-pf6juz: do not wait on a subagent when multiple workstreams are open"
+      },
+      "sources": {
+        "gui/lib/create-dialog.js": "bbbac650b62e7e773095b051c52014c7a8318e0193c14a21585df51238a4b62e",
+        "gui/lib/start-dialog.js": "8d904346a3771a83d54d10f9073a7c0d4b867fd2371367aad3e49f7c2b7f876e",
+        "src/goal-command.test.ts": "a3b39cc0135c06c61fd08ff7e82f004f41d1fa830773898d6ea70b8c573c3df1",
+        "src/goal-text.test.ts": "8c4b84ea1221be8ef749acaa283a205607bc9055fbec5c67c8852a3bc7317115",
+        "src/goal-text.ts": "49dcd2447d00bad203de876733517d5846cdc6530ba721957bb2b3b83e654195",
+        "tests/gui_dialogs.test.mjs": "614c5354fbc1fe0c93d593b266dccc130ce2214638ca67567ef14b6b5e75ae13",
+        "tests/gui_start.test.mjs": "82c5241c5ad7d171d18a186454951bf164734fb3b9ae3e5e1e6781430f8a9f6e"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "gui-2-6-4-draw-time-rules": {
+      "applied": "2026-12-22T05:53:40+00:00",
+      "note_sha256": "45266e9cf23b107af6dafa5305fcb69f9effe4d4cea641d96099734f363b5387",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:53:40+00:00",
+        "reference": null
+      },
+      "sources": {
+        "bunfig.toml": "b52c682845218e3fa79df7748e7e53552ca079d3728ad035694473557a1d575a",
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "gui/lib/board-view.js": "c20b7447e0fc8552c2ea65bd3f83d44b490ccf1ce3911816b4fb93bcf2e0972a",
+        "src/dates.ts": "7c23f4f87cd48d2b0621550ad5adca8e8b82eb3101920274c445f59fcf7ef128",
+        "tests/gui_live_parity.test.mjs": "c1d28c9276ebbdc2d45c8381e4e2dde61fa6a347c273e1d17ae9ff815741343d",
+        "tests/gui_prop_types.test.mjs": "6e01e163507fa2ddea13d00a606ec7589ee434a7117990d195fa0217e6d584e1",
+        "tests/gui_props_guard.test.mjs": "c7792b9ff0e2baa9400c2ab2e34f0190258d78d2d80a43b7b396eeee028cd1a2",
+        "tests/ui-props-guard.mjs": "c2e811aeb5d406442b53a277a9a2416d29b2064387bd5b6de456fce43cc4282b"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "gui-shares-compiled-board-core": {
+      "applied": "2026-12-22T05:53:40+00:00",
+      "note_sha256": "bea883f15ee40c6cdb753d7fd9a2a3cff7ee3418409b075cd780721266da4d7f",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:53:40+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "package.json": "4f3aa91c682617b2acc7d65d02aef3e50095b9fcfb8484c3bd6cecba63890857",
+        "scripts/build-gui-core.mjs": "3510a9da8ed4a39338fb483679b9460f7d844b99b95934f701681d3a2b804d66",
+        "src/gui-core.ts": "e5af328898cfb051eeb11a394f4d3f87cd104da56331e1d033ee79d1bc350c65",
+        "src/store.ts": "2574372a93c1af8e7a8c244bd692303c85f7ceb8cb53a1d2fa06de849756e264",
+        "tests/gui_core.test.ts": "c6b98aeb836f8350f9fdab086c4a765c2aa6f0354f6acaa6d35b3179f43d1c61",
+        "tests/gui_shell.test.mjs": "3d2065ae9006aa4d0bd86b49bac300f5332b34d39527a4670967747ca180dd81",
+        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-19"
+    },
+    "hook-agent-dispatch-safety": {
+      "applied": "2026-12-22T00:37:53+00:00",
+      "note_sha256": "675e9793721af618a89b4df25c39b853ddaa812b833df594dfb82e1c03da4a29",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T00:37:53+00:00",
+        "reference": "Card mxt1j7i4-as-5dratf memory build 442703b1: npx --no-install bun test src/hooks-starters.test.ts src/sync/storage.test.ts src/tools.test.ts exit 0 (89 pass, 518 assertions); claims re-read against src/hooks-agent.ts and docs/HOOKS.md on 2026-12-20; evidence docs/planning/evidence/vf-13-kanban-hooks-20261220/test-ui/memory-final.log; earlier agent-r2.log in the enclosing checkout root"
+      },
+      "sources": {
+        "docs/HOOKS.md": "f6059f35bbf0001522eeab2066520a4f6e3b91d818f4db7747b786f8b3d49a87",
+        "src/hooks-agent.ts": "59ee820faf760a21f2c01498adbc8a6c34c4dd05c598babc2cd7ee2fd6f686f4",
+        "src/hooks-starters.test.ts": "9e45b336a73339f5797343a97162522f2bef034f8412198150cccf26e00d0093",
+        "src/tools.test.ts": "78ae9f60625ea8be705b7a8609087fa0443e769bfc9897e32cb2ba5dc6296164"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "hook-due-inbox-recovery": {
+      "applied": "2026-12-22T05:53:40+00:00",
+      "note_sha256": "576dc3d976b7130ee49ee5722871bc182148a5ddc47b6096f90719435802a4f4",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:53:40+00:00",
+        "reference": "Card mxt1j7i4-as-5dratf memory build 2d8a9eb2: claims re-read against current src/index.ts, src/server-store.ts, src/hooks-server.ts and src/hooks-engine.ts on 2026-12-20; due cases still present in src/hooks-server.test.ts; evidence docs/planning/evidence/vf-13-kanban-hooks-20261220/test-ui/calendar.log; earlier due-r1.log in the monorepo root checkout"
+      },
+      "sources": {
+        "docs/TESTING.md": "0f84df5019f21280b97765c3dd64271dc1f21e2a9813684b2886741f08153f2a",
+        "src/hooks-clock.test.ts": "f4333c316da429f846c75107c5d67d12e4926641e14e25fc2b6fa4e5dbff7eef",
+        "src/hooks-engine.ts": "e0f17708c47c10a69e8d54d50a43126ad06ba88a2e82a6d31bfa384c163216ce",
+        "src/hooks-events.ts": "931d0b12572479ba18eb126d4fe82ecbbc4f426b8c578f2f7d483e26a57255c5",
+        "src/hooks-server.test.ts": "16e925feef3f49f2fe52645976fbcd9c162329c9060d7ee64729988b327013ac",
+        "src/hooks-server.ts": "14f839cf27dbc8244b196a8a4ba0d001b5da86fe0fb42369ed508bb8248c4428",
+        "src/index.ts": "30556340a63d4902483d5d61f8b8d60938b21f08f02d05406781202f2ee28aaa",
+        "src/server-store.ts": "55c235b1515ed1f910878a041f5a5f3c216409bff936ef8e28dd44c13640e545"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "hook-preview-saved-revision-no-side-effects": {
+      "applied": "2026-12-22T05:16:13+00:00",
+      "note_sha256": "f24e5044900a12be9fb2f2b9eb278ab0565dabe910c0a0c0732c8b6dd8b751e4",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:16:13+00:00",
+        "reference": "Card mxt1j7i4-as-5dratf memory build 442703b1: docs/planning/evidence/vf-13-kanban-hooks-20261220/test-ui/check.log and sheet.png in the monorepo root checkout (GUI 4 pass; live-hooks exit 0: saved Review preview flagged unchecked with no board, run or model activity); src/hooks-server.ts preview entry re-checked 2026-12-20"
+      },
+      "sources": {
+        "gui/lib/hooks-view.js": "d816bc14ea79d583ea1c988c14d0405302e9c3bd0280b7d3fd791f73e88c3fe9",
+        "src/hooks-server.ts": "14f839cf27dbc8244b196a8a4ba0d001b5da86fe0fb42369ed508bb8248c4428",
+        "src/hooks-tools.ts": "57bc7f86480fe4a16a07e0d5d44129338577235fcc90481d9fa5ae463be5413a",
+        "tests/gui_hooks.test.mjs": "76799790e735911f8386edd4e8279ef18f22dbfa7c1abbc182cc3b69b9773ac0",
+        "tests/live-hooks.mjs": "b3861432ed8f88c2c131bd82e45031a6306b63576e00cabad066007889139502"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "hook-queue-recovery-limits": {
+      "applied": "2026-12-22T05:53:40+00:00",
+      "note_sha256": "cdd7b4d293494e327ea56aa22d102c250ea633584da90d72419efd7932a8e266",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:53:40+00:00",
+        "reference": "Card mxt1j7i4-as-5dratf memory build 442703b1: npx --no-install bun test src/hooks-starters.test.ts src/sync/storage.test.ts src/tools.test.ts exit 0 (89 pass, 518 assertions); queue claims re-checked against src/hooks-server.ts, src/server-store.ts and the named cases in src/hooks-server.test.ts; evidence docs/planning/evidence/vf-13-kanban-hooks-20261220/test-ui/memory-final.log; earlier queue-r3.log and queue-suite-r3.log"
+      },
+      "sources": {
+        "docs/TESTING.md": "0f84df5019f21280b97765c3dd64271dc1f21e2a9813684b2886741f08153f2a",
+        "src/hooks-server.test.ts": "16e925feef3f49f2fe52645976fbcd9c162329c9060d7ee64729988b327013ac",
+        "src/hooks-server.ts": "14f839cf27dbc8244b196a8a4ba0d001b5da86fe0fb42369ed508bb8248c4428",
+        "src/server-store.ts": "55c235b1515ed1f910878a041f5a5f3c216409bff936ef8e28dd44c13640e545",
+        "src/sync/storage.test.ts": "52e8187f03dbb9792b4113e0a7d8cafe3941fa68cccfd7e2253207eb363cbd8c",
+        "src/sync/worker.ts": "900ae1486d72c9b92d3b30994ae9e0994eef9188e581e2653666835a5e17077c"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "hook-reviewer-delivery-binding": {
+      "applied": "2026-12-22T05:15:30+00:00",
+      "note_sha256": "fc2de53ef6bdbe0d20468bcc693e4d08a049dfcd4e1cd018ad1a0a3c13ed7e5e",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:15:30+00:00",
+        "reference": "Card mxt1j7i4-as-5dratf memory build 442703b1: npx --no-install bun test src/hooks-starters.test.ts src/sync/storage.test.ts src/tools.test.ts exit 0 (89 pass, 518 assertions); claims re-read against current source 2026-12-20; evidence docs/planning/evidence/vf-13-kanban-hooks-20261220/test-ui/memory-final.log; earlier receipt.log, verdict-suite.log"
+      },
+      "sources": {
+        "src/hooks-server.ts": "14f839cf27dbc8244b196a8a4ba0d001b5da86fe0fb42369ed508bb8248c4428",
+        "src/hooks-starters.test.ts": "9e45b336a73339f5797343a97162522f2bef034f8412198150cccf26e00d0093",
+        "src/hooks-starters.ts": "f344dcc93716cc8828bc3d4a99ac1fc13299305e9d0dafff603d2a50bab9cbee",
+        "src/hooks-verdict.ts": "b34bdd4e8c4d9907c9e1faa194efbefdf6fe9b74fa9636d045dda5153c04f631",
+        "src/index.ts": "30556340a63d4902483d5d61f8b8d60938b21f08f02d05406781202f2ee28aaa",
+        "src/tools.test.ts": "78ae9f60625ea8be705b7a8609087fa0443e769bfc9897e32cb2ba5dc6296164"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "kanban-2-6-gui-sole-architecture": {
+      "applied": "2026-12-22T05:54:57+00:00",
+      "note_sha256": "09cd5a0bb4172c3d961767c29e0416eb10c9aea404baca666e6b0f5c8d29bf73",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:54:57+00:00",
+        "reference": "Owner goal card mxrzqcbj-0-kayn73 and approved 2.6 migration plan (12.2 K7-K10), delivered 2026-12-19"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "gui/lib/detail.js": "93c0d83b349c4929a37f87e94c909016ba35d4161ad4ede9194d251f5b5defb6",
+        "gui/lib/session.js": "c6f0c7caf2df60ba62adf342eb61b7d61591325da7f941e46488d1171c6c5f53",
+        "gui/plugin.toml": "1c32f517c4253155b78fcc67091f6107217578faff1580edc5e24d27093657d7",
+        "package.json": "4f3aa91c682617b2acc7d65d02aef3e50095b9fcfb8484c3bd6cecba63890857",
+        "scripts/build-gui-core.mjs": "3510a9da8ed4a39338fb483679b9460f7d844b99b95934f701681d3a2b804d66",
+        "tests/gui_detail.test.mjs": "0563e1203bf0cd7968160bf6e9f52d94754f99c027986f085da645d8a614949e",
+        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "kanban-2-6-window-memory-and-swarm": {
+      "applied": "2026-12-23T17:44:50+00:00",
+      "note_sha256": "76ef491597fcdfca6d88791db71e979e02fda017b335fa5fb97145560b5f5c20",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-23T17:44:50+00:00",
+        "reference": null
+      },
+      "sources": {
+        "gui/init.js": "4fe6052726924f15e5c355a2fe0efaa690ab4dfec1311fd5c40e57a99550cb0e",
+        "gui/lib/projects.js": "2c18a993b0ec373f4770a80ca6883a6a475742d70fc6c3b69ccd6b5c97bf19b8",
+        "gui/lib/session.js": "c6f0c7caf2df60ba62adf342eb61b7d61591325da7f941e46488d1171c6c5f53",
+        "gui/lib/swarm.js": "85670d70f64425f5474b29f53638ce2c228b8e9dfeccd45e51dea3b9c9d59389",
+        "gui/lib/toolbar.js": "51614b609c2cf31a5358b9c5ef04bb834a1e63b7a1ec180a051ce3cf7a7f6724",
+        "tests/board-memory.mjs": "01b78ba9bdb32f8f8b8d817d22d150180da94260566017ddac9243417a2f9da5",
+        "tests/gui_dialogs.test.mjs": "8a140d39c8fa93fea48340bb2cf27abb2b4abb3c66373a8ccb7db3b5d9c51293",
+        "tests/gui_swarm.test.mjs": "1a72d57f5d93c0e539b9b645301b1719fdce089ca81a6951222f897a0bc7453b"
+      },
+      "updated": "2026-12-23",
+      "verified": "2026-12-23"
+    },
+    "kanban-draw-run-budget": {
+      "applied": "2026-12-22T05:54:07+00:00",
+      "note_sha256": "089293ca3c72a06d1b28c2bce6b7d0de8870b7d48996dce28f644bad43f3821d",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:54:07+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "gui/lib/board-view.js": "c20b7447e0fc8552c2ea65bd3f83d44b490ccf1ce3911816b4fb93bcf2e0972a",
+        "src/board.ts": "31081216bf845542c9a9a42455e742cd5ce02448a3d6b45d61ee5c830b4e7b0d",
+        "tests/gui_draw_cost.test.mjs": "991a907cb0a23863bb0587218b593f2d957a4806552ffba0dca0af7af4a93679"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "kanban-goal-board-hygiene": {
+      "applied": "2026-12-15T02:23:40+00:00",
+      "archive": "docs/memory/archive/kanban-goal-board-hygiene.md",
+      "lifecycle": "merged",
+      "note_sha256": "20da35335f1ae618dc78ec10ddd24ce510bdcc9f6e8dc84a61d8b7063416a7d1",
+      "origin": "user-instruction",
+      "redirect": "goal-continuation-blocker-policy",
+      "retiredAt": "2026-12-17T21:03:23+00:00",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-15T02:23:40+00:00",
+        "reference": "Memory audit 2026-12-14: stale source re-verified against current content; minimal correction after Memories review"
+      },
+      "sources": {
+        "src/goal-command.test.ts": "c261a71e29dba31b3de341f3922c55d9893299cf9ed693a45028873e6af598cf",
+        "src/goal-text.ts": "c1ca953b57429722176a3bbad90d5f6d271645304cce3356fe3ecb269075deff",
+        "tests/gui_smoke.test.mjs": "9557e9acd4061e11181fd3ff43f83b6ec2a0aff92d88c0b97dcd042082477aa6"
+      },
+      "updated": "2026-12-14",
+      "verified": "2026-12-14"
+    },
+    "kanban-sidebar-board-up-top": {
+      "applied": "2026-12-22T05:14:24+00:00",
+      "note_sha256": "aa5e6e0f09253a5227f9105cbbffc9f81156e1c5ff5117440c3b0509a6c873b5",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:14:24+00:00",
+        "reference": "Owner sidebar screenshot, Three separate rows, drag request and no detached row; mxwraqv0-6-18azr5 and mxwregyj-b-36rgps"
+      },
+      "sources": {
+        "gui/init.js": "07ff5e3c2caafd237919aa158ac8aa5ec24e5895a40add5af7cead503c94cd1a",
+        "gui/lib/sidebar-rows.js": "035b410ed04b2621d86e5a0290428e6856e5528c522a55ab68e0a9910a2c8722",
+        "gui/plugin.toml": "1c32f517c4253155b78fcc67091f6107217578faff1580edc5e24d27093657d7"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "launch-then-link": {
+      "applied": "2026-12-22T05:54:57+00:00",
+      "note_sha256": "93a4b389fe0f3aa827ffe3ce9d8ef0fa2d2130606c8c899deb321089fb089a5c",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:54:57+00:00",
+        "reference": null
+      },
+      "sources": {
+        "gui/init.js": "07ff5e3c2caafd237919aa158ac8aa5ec24e5895a40add5af7cead503c94cd1a",
+        "gui/lib/start-dialog.js": "8d904346a3771a83d54d10f9073a7c0d4b867fd2371367aad3e49f7c2b7f876e",
+        "tests/gui_start.test.mjs": "82c5241c5ad7d171d18a186454951bf164734fb3b9ae3e5e1e6781430f8a9f6e"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "mounted-board-peer-proof": {
+      "applied": "2026-12-22T05:54:07+00:00",
+      "note_sha256": "3b1cbcadf0cd381db3412d724caa39389a26b5e726c79f1195efc370b0dc955c",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:54:07+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "docs/TESTING.md": "0f84df5019f21280b97765c3dd64271dc1f21e2a9813684b2886741f08153f2a",
+        "tests/gui_roundtrip.test.ts": "114f5ca0093620bb98ec48c76a6cfeb1d934d06b488d57f82b5dbeb66ce80611",
+        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30",
+        "tests/repo_local_two_replicas.test.ts": "7d65289410c1e385dfad6b793d567a722cf3683b26063d316e7b7b3b653b24d4",
+        "tests/sync_worker.test.ts": "21c5d548895369949eb14b776edec315d6014fc2f21133c305bfdd339c310e25"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "mounted-discussion-proof": {
+      "applied": "2026-12-13T03:42:10+00:00",
+      "archive": "docs/memory/archive/mounted-discussion-proof.md",
+      "lifecycle": "merged",
+      "note_sha256": "f938c32708b8253bb68dc59f9ba766ad320d1f2a8ff2f055929a104ff13b5287",
+      "origin": "tested-lesson",
+      "redirect": "mounted-board-peer-proof",
+      "retiredAt": "2026-12-17T21:09:17+00:00",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-13T03:42:10+00:00",
+        "reference": "Frozen mounted-discussion scenario in tests/board-peers.mjs and tests/gui_smoke.test.mjs, 2026-12-12; no final pass claimed"
+      },
+      "sources": {
+        "docs/TESTING.md": "a7184c0c5803ef24a953a808553a143e23179bbd69bbd402f33a6dc22a213054",
+        "tests/board-peers.mjs": "d1cc321f552d0854fe2cde30abf12883f242f210f49ddb11a7740b50d79a4505",
+        "tests/gui_smoke.test.mjs": "b857a7e878462a9840ff1930f9d3f7079cdab2b72dc264264ed76691cb20c64e"
+      },
+      "updated": "2026-12-12",
+      "verified": "2026-12-12"
+    },
+    "move-activity-sync-compatibility": {
+      "applied": "2026-12-22T00:45:29+00:00",
+      "note_sha256": "63b29922ec247aafeea1074fb8b107a882c282392d491f247d24f69402303e75",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:45:29+00:00",
+        "reference": "Card mx36lbuu round-4 request: normalize legacy move names before queue/library safety screening and upload exactly the normalized, validated single-file document"
+      },
+      "sources": {
+        "src/sync/changes.ts": "e01a6e8f1d1f80ccc629daee9d854be0650009a91efcb40d777d72e78a066b47",
+        "src/sync/github.test.ts": "f853932b8914127b442add0893689e8e776fd3c873de6aee862fbf002a3c3c87",
+        "src/sync/github.ts": "61a1aac5252f3e772a3d19254fc0a5031ba9d7b6d2e2ecceedb76c9fc1e78652",
+        "src/sync/library.ts": "a9a8facc22f49091b6724ee6a643c2ad750363a42b05893c4975bec77a3b5c33",
+        "src/sync/projection.test.ts": "9bc6231d68c62b01201d99b32baafb700a8835ab8354b64db9ef23bc59aeaad1",
+        "src/sync/projection.ts": "5592875f9ec8de586e620e9f104b819fc0ef0af453adcf21b7b463600ff99928",
+        "src/tools.ts": "16ac349527e09bd4842df6dbfea484b539f6cc38e0730177158a046fa2a8972e",
+        "tests/multi_project_layout.test.ts": "fbfe963e43f5e1fafaaf8408089acf2fa6ac2289d1a1d2dfbf689ad7516a71de"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
+    },
+    "moved-worker-arbitration": {
+      "applied": "2026-12-22T00:45:07+00:00",
+      "note_sha256": "3d9aa23fa9607db72dacb0f07946f63229b6a8f2b68c52b49e25c2a503e74475",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-22T00:45:07+00:00",
+        "reference": "2026-12-13 source review of src/sync/registry.ts and src/sync/server.ts; design recorded, no regression run claimed"
+      },
+      "sources": {
+        "src/sync/registry.ts": "353b4811e24611587fae2d9674a2e07377b4140232967f6cb4ded961acd464ab",
+        "src/sync/server.ts": "e9a2fcc7c4b10ac29b45ef0d5de3945be11902f80cdae43934822ce7d68ef58e"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
+    },
+    "nested-layout-root-seed-guard": {
+      "applied": "2026-12-22T05:55:19+00:00",
+      "note_sha256": "c5f326f8058b46027aa855724f21792911ebb08a466a3855f6751e74696e68d4",
+      "origin": "inferred-lesson",
+      "review": {
+        "basis": "inferred-lesson",
+        "recorded": "2026-12-22T05:55:19+00:00",
+        "reference": "2026-12-14 documentation pass over the independently accepted nested-layout guard; source review only, no test run claimed"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "src/sync/layout-remote.ts": "7312dbdeeb47001b34817b058059adad671d429fe876691360d3eb137ba2869f",
+        "src/sync/library.ts": "a9a8facc22f49091b6724ee6a643c2ad750363a42b05893c4975bec77a3b5c33",
+        "src/sync/migration.ts": "a18b83c793f6f687d974d94bca52748a111e7b2e1c89465011de217fc0fdcfe3",
+        "src/sync/nested-layout.ts": "6aa2009db5d3747e435a1f951ec23937d598f5a10a08636cfe3d441e19a6aeeb",
+        "tests/nested-layout-seed-guard.test.ts": "a72137cf07015db3a083393b600edb4d9bd487707ea08ff982eb39faa1a76810"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "one-board-card-per-ticket": {
+      "applied": "2026-12-22T05:09:40+00:00",
+      "note_sha256": "eed503396ceb297113fd9806092681756a13d9c6c3c1703245bd77cdd8ec453f",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:09:40+00:00",
+        "reference": "2026-12-02 owner feedback with screenshot: make subtasks visible like subtasks in Jira in the card (card mx5vknpa)"
+      },
+      "sources": {
+        "gui/lib/board-view.js": "c20b7447e0fc8552c2ea65bd3f83d44b490ccf1ce3911816b4fb93bcf2e0972a",
+        "gui/lib/subtasks.js": "a496e9d556da3143491979cd57b127d213199a0263185f8249b21806acb6eddd",
+        "src/board.test.ts": "e43d3248e27d5d6ced87fb437b2adba1748200f271795e315ef229b2a925d72b",
+        "src/board.ts": "31081216bf845542c9a9a42455e742cd5ce02448a3d6b45d61ee5c830b4e7b0d",
+        "src/dnd.ts": "a3db4b475e80449f4575e436af5e6becd0f46b6a6e8ef7587d6e6c16a7056d9b",
+        "src/prefs.ts": "087564115a70a0456d439a31e216d2d21b7e394a47750532f1961771038679eb",
+        "tests/gui_detail.test.mjs": "0563e1203bf0cd7968160bf6e9f52d94754f99c027986f085da645d8a614949e",
+        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "one-registered-board-owner": {
+      "applied": "2026-12-22T05:54:33+00:00",
+      "note_sha256": "2c204266c256d1122b65550488729b26df289a69b41cc3fb29a91e6fb318920f",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-22T05:54:33+00:00",
+        "reference": "2026-12-11 Board investigation: distinct Work/veyra project IDs are bound in Join mode to the same target, and on-disk config and syncInfo agree; the ownership rule was re-verified against tracked source and tests"
+      },
+      "sources": {
+        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "src/sync/bind.ts": "7c4a0e840d654be288bfbbc8ce4c110018f987d7905750285b8813662f8aee46",
+        "src/sync/config.ts": "150a76e11cbb71661338d390783868b9ddf8abde264e8634bf480c43201f8301",
+        "src/sync/settings-store.test.ts": "60161e870e1c18fc6396e7ce8ec88d338e99ef5a88eaed59d335c5e6015b46a3",
+        "src/sync/settings-store.ts": "d47eea619188e92a9a65625449d0640f11b187aecd032295077825304569354b",
+        "tests/sync_settings.test.ts": "b2163a76304fdae8a5681c3dce722f79c766dd2f4f5970fa2ad5e06bba476e2e"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-19"
+    },
+    "owner-decisions": {
+      "applied": "2026-12-22T05:54:18+00:00",
+      "note_sha256": "dbd9b1f36f93f2dc08b4ad7845b2fd6fda82a5cd0a230daf9af42e1d9b8eed7a",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:54:18+00:00",
+        "reference": "planning conversation 2026-11-22; storage claim marked superseded 2026-11-25 by board-on-server; consolidated 2026-11-28"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "docs/PORTING.md": "c8bfd2bc3ca4741ee68f1cc78450bfb7e6488917eac2dd9e13167abd1b83c849"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "panel-history-budget": {
+      "applied": "2026-12-22T05:11:54+00:00",
+      "note_sha256": "93e5e9cf4b2f8781e54496ba82f2805258934c71c780c117aa3cb4dd21f1226a",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:11:54+00:00",
+        "reference": null
+      },
+      "sources": {
+        "gui/lib/session.js": "c6f0c7caf2df60ba62adf342eb61b7d61591325da7f941e46488d1171c6c5f53",
+        "src/panel-summary.ts": "9b97e49eef80d4c3425b6f9b67153d40b295f69d8a942238f5f2bd175998c667",
+        "src/server-board.ts": "bd0c2b8b0ac5d6cb1e5ba0f458d9f3a52366987e1fa344083d233ccf6bd5d646",
+        "src/server-store.test.ts": "a43b29ba11847fd1dde656a9edca8e8bae8fe3ff4b8fa9b34711a32f76335b06",
+        "src/server-store.ts": "55c235b1515ed1f910878a041f5a5f3c216409bff936ef8e28dd44c13640e545",
+        "tests/board-memory.mjs": "01b78ba9bdb32f8f8b8d817d22d150180da94260566017ddac9243417a2f9da5",
+        "tests/gui_detail.test.mjs": "0563e1203bf0cd7968160bf6e9f52d94754f99c027986f085da645d8a614949e",
+        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "parent-directory-links-are-not-followed": {
+      "applied": "2026-12-22T05:25:55+00:00",
+      "note_sha256": "a545fd5597d293cdebcfb679e67f20693556e6d2279315cf8ed5d3d13d5c78dd",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:25:55+00:00",
+        "reference": "Owner decision card mx2na0d0 round 6: no-follow safety after the measured Windows junction difference"
+      },
+      "sources": {
+        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
+        "docs/DELIVERY-CHECK.md": "3e9c5cf418a97a2b3368809d1d1755b2b24575c1ed4a0cf43bc5265b9cb79428",
+        "src/planning/check.ts": "891b78bb269af674fec678d9341a672844d3ebab145f4be4d09ff81320d00eb0",
+        "src/planning/git.ts": "c0ad29364292280fb910221f2c5c79ecf8ffec418fca98f84fa1b57ad16ca0f6",
+        "test-planning/delivery-check.test.mjs": "63ed8e448f8500df449d6b0d1d45bb54f2dbdf58a25a52521986800c529750ef"
+      },
+      "updated": "2026-11-30",
+      "verified": "2026-12-19"
+    },
+    "ping-build-id": {
+      "applied": "2026-12-22T05:18:45+00:00",
+      "note_sha256": "14e27ec4f03593b9beefc907f789664a37b7539d0d707bf6cd7d3fc6e764dc62",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:18:45+00:00",
+        "reference": null
+      },
+      "sources": {
+        "package.json": "4f3aa91c682617b2acc7d65d02aef3e50095b9fcfb8484c3bd6cecba63890857",
+        "scripts/stamp-build-id.mjs": "7fff7ad461e742827a73c4e975bed3a30ab191177f90d4b62667b6ffef86f7c3",
+        "src/index.ts": "30556340a63d4902483d5d61f8b8d60938b21f08f02d05406781202f2ee28aaa",
+        "src/rpc.ts": "e49fefa72336d0e11d25dd2c3f33fb10c464b9c32b9539db459519a7fdaa1728"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "plan-owner-scope": {
+      "applied": "2026-12-08T03:37:47+00:00",
+      "archive": "docs/memory/archive/plan-owner-scope.md",
+      "lifecycle": "merged",
+      "note_sha256": "ffa6579dc59165d05f27e99cc8d5358c69f5f1f13e31baab696a04515cf06801",
+      "origin": "user-instruction",
+      "redirect": "planning-merged-into-kanban",
+      "retiredAt": "2026-12-17T21:08:34+00:00",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-08T03:37:47+00:00",
+        "reference": "Owner directive 2026-11-28: consolidate memory and document the component"
+      },
+      "sources": {
+        "docs/planning/operations/plan-accountability-history/operations/ws-plan-owner-scope-20261126.md": "ef1b28e39286d5dd16a2aaae491fb513041ef1e6e028e1d9ebc1691e5512838c"
+      },
+      "updated": "2026-11-28",
+      "verified": "2026-11-28"
+    },
+    "planning-merged-into-kanban": {
+      "applied": "2026-12-17T23:14:25+00:00",
+      "note_sha256": "77f36406eb3eb7297cdb5596ef5bc40610e1a1fb3f921e944d25d2543a629e21",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-17T23:14:25+00:00",
+        "reference": "Restored pre-cleanup origin (b9a11134): Owner answers 2026-12-07 (question tool): All of it; Yes, publish with Kanban"
+      },
+      "sources": {
+        "docs/PLANNING.md": "91f5ab3744196e10457f714af62459fa14642ad3394c477055ce1b070d963031",
+        "docs/planning/operations/plan-accountability-history/operations/ws-plan-owner-scope-20261126.md": "ef1b28e39286d5dd16a2aaae491fb513041ef1e6e028e1d9ebc1691e5512838c",
+        "skills/plan-accountability/SKILL.md": "f0646c37f05eeeef94dcb55bd6c30dc262f1181548dc9493a7243c674c087edf",
+        "src/planning/legacy-state.ts": "5e15f1a14b3d5be6b9074d322835746717245dd16c457ff2d2d254960a374388",
+        "src/planning/register.test.ts": "04e12e4427b9d27285d40c1cb1d17c5c1ece3378dafaf34bca95dedfc14a6565",
+        "src/planning/register.ts": "d60438d12c04e9ed685ffe01d7ca2b8d523bd13a86e8bf613ed1543081694e64"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-17"
+    },
+    "planning-storage-follows-plugin-id": {
+      "applied": "2026-12-08T05:46:22+00:00",
+      "archive": "docs/memory/archive/planning-storage-follows-plugin-id.md",
+      "lifecycle": "merged",
+      "note_sha256": "7648462f2c43325fcc97fa1a1eaabb78c3fe6a0bdf385905ad05615b2b9da7b3",
+      "origin": "tested-lesson",
+      "redirect": "planning-merged-into-kanban",
+      "retiredAt": "2026-12-17T21:07:05+00:00",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-08T05:46:22+00:00",
+        "reference": "Migration card mxdsj5fp-u-970lo4: second independent review and eight focused registration tests"
+      },
+      "sources": {
+        "docs/PLANNING.md": "dd4fbbb0528a943ecc7d96cb9ec9f23deb09a5509878899f6927103faee2689f",
+        "src/planning/legacy-state.ts": "5e15f1a14b3d5be6b9074d322835746717245dd16c457ff2d2d254960a374388",
+        "src/planning/register.test.ts": "04e12e4427b9d27285d40c1cb1d17c5c1ece3378dafaf34bca95dedfc14a6565",
+        "src/planning/register.ts": "349ac958cda237887d26cdf7b8c3ac182e1f6355c548fad6bd2be57f753b6da3"
+      },
+      "updated": "2026-12-08",
+      "verified": "2026-12-08"
+    },
+    "project-sync-just-works": {
+      "applied": "2026-12-22T05:26:23+00:00",
+      "note_sha256": "cc01a3f072615cd593fc37ce397c0ee660a78729c6827412e56dc3581a518401",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:26:23+00:00",
+        "reference": "Restored pre-cleanup origin (b9a11134): Owner: please ensure a requirement is that this \"just works\" when turning on sync for a project. (not just this one)"
+      },
+      "sources": {
+        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e"
+      },
+      "updated": "2026-12-12",
+      "verified": "2026-12-19"
+    },
+    "psychoscript-gui-pitfalls": {
+      "applied": "2026-12-22T05:12:12+00:00",
+      "note_sha256": "dfa0311d51652800b4a1e56d65795c6dcb4a5abff199d07cb4bab23e404633f2",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:12:12+00:00",
+        "reference": null
+      },
+      "sources": {
+        "gui/init.js": "07ff5e3c2caafd237919aa158ac8aa5ec24e5895a40add5af7cead503c94cd1a",
+        "gui/lib/panel.js": "d38a4aac94c75f56e6f2f101ac12b4f467ba3d477ebfeca45ce4de9e4a37fb05",
+        "gui/lib/theme.js": "f456dd5b6be0ddbd3cd414249a4a0e263f25b98c8c8d76368cdac4bb39851e39",
+        "tests/gui_settings.test.mjs": "431edcc9520a83de0d481ce0fbde124ff4c0a9faa70260d36efc39ed64c9c5af",
+        "tests/gui_shell.test.mjs": "3d2065ae9006aa4d0bd86b49bac300f5332b34d39527a4670967747ca180dd81",
+        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30"
+      },
+      "updated": "2026-12-18",
+      "verified": "2026-12-19"
+    },
+    "remote-teammate-sync": {
+      "applied": "2026-12-22T05:54:18+00:00",
+      "note_sha256": "fd200aa1241aad4123e5e8ad8dcd172c3e4e12f055402614bb0818ac9282ef09",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:54:18+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "src/sync/bind.ts": "7c4a0e840d654be288bfbbc8ce4c110018f987d7905750285b8813662f8aee46"
+      },
+      "updated": "2026-12-11",
+      "verified": "2026-12-19"
+    },
+    "repo-local-board-checkpoint": {
+      "applied": "2026-12-22T05:54:33+00:00",
+      "note_sha256": "2d018b0aa739047584bdae94017a03727f775000cc6abb62d0f76634ef486d0b",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-22T05:54:33+00:00",
+        "reference": "2026-12-11 source-level review of the in-progress repository-local checkpoint feature; the cited files were untracked at review time"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "setup.md": "381db4fc446fd5c1eed3603faaaee478d0e13ebbd3c1c96a14bccfa074f200f7",
+        "src/settings/checkout-approval.ts": "b2935237f3026a1bc5599a3067062b9dbf27d3f6329de26a9ee051a893f71a7f",
+        "src/settings/handlers.ts": "dd59fe513309c05917e422925836e1dde637e473028be053b4845c128096bb5f",
+        "src/sync/repo-local-checkpoint.ts": "7ef5b1c0aa282f5aaacb702e909849b68ca0f7af3c53e74c811a93052f6b6cad",
+        "src/sync/repo-local-runtime.ts": "0f22c5df5d1efd12d565e7193ff2e343474c8b269364744b68801d87ae3a396f",
+        "src/sync/repo-local.ts": "2ec3d57e2d4902a2f2513cca28074b7218e7ada365e2dcc24a3216e5cfa85f38",
+        "tests/repo_local_wiring.test.ts": "2b3b2a924c4157d015a57825c3be7f821507a34338c4b11da89d9a46de7c7b70"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "rpc-optional-key-never-undefined": {
+      "applied": "2026-12-25T00:26:41+00:00",
+      "note_sha256": "b1181ade171101296c9206eef0b50966ff180735cdea2dccda5ccca4db09e3ff",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-25T00:26:41+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/TESTING.md": "888ee453da9d56554b4a4123c9554ddf920145bd906b297a855feb39285ac125",
+        "src/rpc.ts": "e49fefa72336d0e11d25dd2c3f33fb10c464b9c32b9539db459519a7fdaa1728",
+        "src/server-board.ts": "20da0dab2bdcb6a66ebbf3c20940ff2987a1b89c3e1df5f6e101021da5c1029f",
+        "src/tools.test.ts": "119f5b586242b28877c6f93efb8bf1623c8a635e120a8acb13dba2e9f2a62999",
+        "tests/live-panel-save.mjs": "af9a622977afee1b2c1677e37ce18d4d05135127c669a73fc17ce5670077cbd6"
+      },
+      "updated": "2026-12-24",
+      "verified": "2026-12-24"
+    },
+    "scratch-gate-contract": {
+      "applied": "2026-12-22T05:27:14+00:00",
+      "note_sha256": "39451872050975ae7a582e46142b101247c3c564bc3159e6e7910cabe54e194e",
+      "origin": "observed-result",
+      "review": {
+        "basis": "observed-result",
+        "recorded": "2026-12-22T05:27:14+00:00",
+        "reference": "2026-12-17 lean-memory pass: notes re-read against current sources, narrative trimmed, claims kept"
+      },
+      "sources": {
+        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
+        "docs/DELIVERY-CHECK.md": "3e9c5cf418a97a2b3368809d1d1755b2b24575c1ed4a0cf43bc5265b9cb79428",
+        "docs/PLANNED.md": "40300b1db725da7e792187d078e9a7b864c25cf00ced9559271c690fb7c835c7",
+        "docs/planning/operations/plan-accountability-history/operations/ws-check-corroboration-20261128.md": "12927bf7cad0cd8f8660c28674721e88fd81a644764217da20592c7cf2bcd6cb",
+        "src/planning/check.ts": "891b78bb269af674fec678d9341a672844d3ebab145f4be4d09ff81320d00eb0",
+        "test-planning/delivery-check.test.mjs": "63ed8e448f8500df449d6b0d1d45bb54f2dbdf58a25a52521986800c529750ef"
+      },
+      "updated": "2026-11-30",
+      "verified": "2026-12-19"
+    },
+    "scroll-only-down-needs-a-column": {
+      "applied": "2026-12-22T05:53:40+00:00",
+      "note_sha256": "3005945a4aedabb8b8b02fcb4f9cabaf5795e6e1f5e67a1786ed3d576112ea43",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:53:40+00:00",
+        "reference": null
+      },
+      "sources": {
+        "gui/lib/board-view.js": "c20b7447e0fc8552c2ea65bd3f83d44b490ccf1ce3911816b4fb93bcf2e0972a",
+        "gui/lib/detail-view.js": "c45e6e0e69d6f87fb4ac1df6fc92de51bcb2eb4504f224f0ca76dbc981b7d13b",
+        "gui/lib/hooks-view.js": "d816bc14ea79d583ea1c988c14d0405302e9c3bd0280b7d3fd791f73e88c3fe9",
+        "gui/lib/settings-view.js": "89b161421a663c729a8805e89506319e73816647a65d67ce0ab6cfca9621a5c9",
+        "gui/lib/start-dialog.js": "8d904346a3771a83d54d10f9073a7c0d4b867fd2371367aad3e49f7c2b7f876e",
+        "tests/board-appearance.mjs": "95b5132c6f95500ddc49eda3813796f0cc8ab7081455af06c1aa1eae5b348265",
+        "tests/gui_start.test.mjs": "82c5241c5ad7d171d18a186454951bf164734fb3b9ae3e5e1e6781430f8a9f6e",
+        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30"
+      },
+      "updated": "2026-12-22",
+      "verified": "2026-12-22"
+    },
+    "sealed-receipt-migration": {
+      "applied": "2026-12-22T00:45:29+00:00",
+      "note_sha256": "c1046a0c8c8225815b2752e11c9b67aa53ffd1e712a9be0032d0a64cbe27f3d2",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T00:45:29+00:00",
+        "reference": "2026-11-30 card mx39tqr9-x-8kgujm follow-up: retire the default-branch legacy board in the migration commit"
+      },
+      "sources": {
+        "docs/SYNC-MIGRATION.md": "3ed19ca140f8575c3da4b433a5eaff0cf58160f50aeb407c9434f3faf485cd44",
+        "src/sync/epochs.ts": "4cac81c110d712121604c72f002555232a2cc1d9f0757a86e9f79a41a5ed1e32",
+        "src/sync/migration.ts": "a18b83c793f6f687d974d94bca52748a111e7b2e1c89465011de217fc0fdcfe3",
+        "tests/sync_migration.test.ts": "7ac314b7e16cead303bf1ca65bc91ee7504c146ab0ac3ec914dbf43fdcaba9cd"
+      },
+      "updated": "2026-11-30",
+      "verified": "2026-12-17"
+    },
+    "settings-git-onboarding": {
+      "applied": "2026-12-22T05:54:07+00:00",
+      "note_sha256": "7453f1120f251de396e17594ffa8e9f67f8706a5f33dc1e80333dd8fa0802df9",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:54:07+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "docs/TESTING.md": "0f84df5019f21280b97765c3dd64271dc1f21e2a9813684b2886741f08153f2a",
+        "tests/gui_roundtrip.test.ts": "114f5ca0093620bb98ec48c76a6cfeb1d934d06b488d57f82b5dbeb66ce80611",
+        "tests/gui_sync_page.test.mjs": "e167e7ab8d59c57e185de33744e5f6e892d8a348b1a915f1a7f697d0290f4db4",
+        "tests/moved-fresh-join.test.ts": "4d7ee110d5cf20733a57d2e8bd54e0e20793906117d9ac0fc491a0097bc87a20",
+        "tests/project_selection.test.ts": "e060b1d40e616815811174183ded37f09453e0a6876955aebd02b52022299692",
+        "tests/settings_rpc.test.ts": "9c84a5b58958909cedae783ecb08d18bbeecc958022596076b670d006b790b95",
+        "tests/sync_worker.test.ts": "21c5d548895369949eb14b776edec315d6014fc2f21133c305bfdd339c310e25"
+      },
+      "updated": "2026-12-20",
+      "verified": "2026-12-20"
+    },
+    "sidebar-board-optional": {
+      "applied": "2026-12-18T22:32:02+00:00",
+      "archive": "docs/memory/archive/sidebar-board-optional.md",
+      "lifecycle": "archived",
+      "note_sha256": "8a00765fffcc3239438c7a657c80ee22d12a1e584100edc0f63ba08687201dea",
+      "origin": "tested-lesson",
+      "retiredAt": "2026-12-19T19:57:02+00:00",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-18T22:32:02+00:00",
+        "reference": null
+      },
+      "sources": {
+        "README.md": "bcaebf7577fc55706d2175f4f5050f1859f2aba932c97e118e0c4ba7f5c44777",
+        "src/sidebar-entry.tsx": "6b0587db420ea21c32baf1fad589bd800da59ba87c79bf2d1a7125a1d6b9a790",
+        "src/sidebar-place.test.ts": "e7aa02bd8e8183100c3843078f34ea9351a17e0d607865a537baf3f08d95d183",
+        "src/sidebar-place.ts": "6d6d30f27c3779bc3745bf9e65440de762bf26383471ebc2caa7a442535ce6a4",
+        "tests/gui_smoke.test.mjs": "3059f7294927063ad1efba835709a727d7b65225f2710c71fa3078763a7ffedd"
+      },
+      "updated": "2026-12-03",
+      "verified": "2026-12-17"
+    },
+    "start-session-choices": {
+      "applied": "2026-12-22T05:54:18+00:00",
+      "note_sha256": "3b8dda096550b627545d48d50cd089561d7c29e6bb1d1ea70502cc17f4a47687",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-22T05:54:18+00:00",
+        "reference": "2026-12-02 owner messages: searchable model list ordered like the chat; start with goal pointing to the card with scoped kanban_goal rules, without the whole-board rule (cards mx5qg3lr, mx5qka8j); effort defaults from card mxflfa3p-6-ktb13q"
+      },
+      "sources": {
+        "gui/init.js": "07ff5e3c2caafd237919aa158ac8aa5ec24e5895a40add5af7cead503c94cd1a",
+        "gui/lib/start-dialog.js": "8d904346a3771a83d54d10f9073a7c0d4b867fd2371367aad3e49f7c2b7f876e",
+        "src/goal-text.ts": "49dcd2447d00bad203de876733517d5846cdc6530ba721957bb2b3b83e654195",
+        "src/session-start.ts": "4c04c8fe0a2c9102771dbebcd75e7c1bd41f7044efb933bc42e7331c458116be",
+        "tests/gui_start.test.mjs": "82c5241c5ad7d171d18a186454951bf164734fb3b9ae3e5e1e6781430f8a9f6e",
+        "tests/session_start.test.ts": "4db85bf46c5e765957dd1363fc456d83b7bd312b5fcdad1702a71fd1c7925d51"
+      },
+      "updated": "2026-12-22",
+      "verified": "2026-12-22"
+    },
+    "start-session-effort-and-defaults": {
+      "applied": "2026-12-09T05:28:56+00:00",
+      "archive": "docs/memory/archive/start-session-effort-and-defaults.md",
+      "lifecycle": "merged",
+      "note_sha256": "9aed28acc22e6256eca73efe582a25fdcd82bfe6ad44a7e3f2dfc72ad9dc325d",
+      "origin": "user-instruction",
+      "redirect": "start-session-choices",
+      "retiredAt": "2026-12-17T21:04:42+00:00",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-09T05:28:56+00:00",
+        "reference": "2026-12-08 owner request on card mxflfa3p-6-ktb13q; final default resolution after independent review"
+      },
+      "sources": {
+        "src/ui/session-link.tsx": "f911e226308239ab4cb51733549debd2726870198f63d7373ecdc4b9ce8a2d51",
+        "tests/gui_smoke.test.mjs": "fa1b2738e2bf329042ab388428c8e7480421c8a816b6549983970e9c04c6ac58"
+      },
+      "updated": "2026-12-09",
+      "verified": "2026-12-09"
+    },
+    "start-session-on-swarm-node": {
+      "applied": "2026-12-22T07:13:47+00:00",
+      "note_sha256": "54e15cd99af80639738b4895f63e16bf8ce08728446df83eac2f2cf401ad7660",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T07:13:47+00:00",
+        "reference": "card mxy8580w-1z-smm3fe, reviewer changes 2026-12-22"
+      },
+      "sources": {
+        "gui/init.js": "07ff5e3c2caafd237919aa158ac8aa5ec24e5895a40add5af7cead503c94cd1a",
+        "gui/lib/start-dialog.js": "4a9a1def1bc0952bbbb94bed6ff9b4bcd0be27fdf1d40a469a5e2764b2d8c574",
+        "gui/lib/swarm.js": "85670d70f64425f5474b29f53638ce2c228b8e9dfeccd45e51dea3b9c9d59389",
+        "src/index.ts": "30556340a63d4902483d5d61f8b8d60938b21f08f02d05406781202f2ee28aaa",
+        "src/rpc.ts": "e49fefa72336d0e11d25dd2c3f33fb10c464b9c32b9539db459519a7fdaa1728",
+        "tests/board-appearance.mjs": "71454ee5c485c4627374c7bd53f4ad687898304ee832c7db697f446c104c2dc1",
+        "tests/gui_start.test.mjs": "37d6da4e946336dd52f3e4d4423bb51f015625d67f787854ac7b13f9fd6232c3",
+        "tests/settings_rpc.test.ts": "9c84a5b58958909cedae783ecb08d18bbeecc958022596076b670d006b790b95"
+      },
+      "updated": "2026-12-22",
+      "verified": "2026-12-22"
+    },
+    "start-with-goal-always-shown": {
+      "applied": "2026-12-22T07:13:47+00:00",
+      "note_sha256": "cd38d1fcf7579f94c79938f96676c894d154f078bf98b50a0978cfb26af13a55",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T07:13:47+00:00",
+        "reference": "card mxy8580w-1z-smm3fe, reviewer changes 2026-12-22"
+      },
+      "sources": {
+        "gui/lib/start-dialog.js": "4a9a1def1bc0952bbbb94bed6ff9b4bcd0be27fdf1d40a469a5e2764b2d8c574",
+        "src/index.ts": "30556340a63d4902483d5d61f8b8d60938b21f08f02d05406781202f2ee28aaa",
+        "src/rpc.ts": "e49fefa72336d0e11d25dd2c3f33fb10c464b9c32b9539db459519a7fdaa1728",
+        "tests/gui_start.test.mjs": "37d6da4e946336dd52f3e4d4423bb51f015625d67f787854ac7b13f9fd6232c3"
+      },
+      "updated": "2026-12-22",
+      "verified": "2026-12-22"
+    },
+    "swarm-features-wait-for-2-6-contract": {
+      "applied": "2026-12-19T09:20:14+00:00",
+      "archive": "docs/memory/archive/swarm-features-wait-for-2-6-contract.md",
+      "lifecycle": "archived",
+      "note_sha256": "824cc73d16bd10ef5d36d8118bccab293e20b45b833974e4489008ba20498bb2",
+      "origin": "tested-lesson",
+      "retiredAt": "2026-12-19T19:57:01+00:00",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-19T09:20:14+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "2c932fda27c88eac31b9eaa184db977a8da269ed8d882226575dc60b8521539a",
+        "gui/lib/swarm.js": "10715c315a3da3e1b8fff9546b51dbd2c8e70f795eb4f2878857633571549d69",
+        "tests/gui_swarm.test.mjs": "9443a2cfb9fdb336f829964a195fbf97b3c58bcd8c6353d552c55e543cc76716"
+      },
+      "updated": "2026-12-19",
+      "verified": "2026-12-19"
+    },
+    "sync-identity-windows-lock": {
+      "applied": "2026-12-22T05:54:07+00:00",
+      "note_sha256": "ef0206f27bdabaaf82db8118609378f3f049bbd56b7f93617cdc759cddc4359d",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:54:07+00:00",
+        "reference": "bun run verify exit 0; tests/identity.test.ts"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "src/sync/identity.ts": "330341aacd008ea873af2453700b753bbb2d2dc7a60e79d7de55091ff03206b2",
+        "tests/identity.test.ts": "6aab59286b41b941fdafc7563d57a217143faa1a978578e57b60e87bc52cd7e0"
+      },
+      "updated": "2026-12-12",
+      "verified": "2026-12-19"
+    },
+    "sync-size-limits-and-private-backups": {
+      "applied": "2026-12-22T05:54:07+00:00",
+      "note_sha256": "81fbc55e6876318818793b6d18fe3eeeacd23179a035a0ae579d9a0f037da3b1",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:54:07+00:00",
+        "reference": "Carried from the root note kanban-sync-size-caps-and-backups (reviewer audit 2026-12-17): 2026-12-10 live repair, board 3,645,388 B rejected by 2 MiB caps; after the 8 MiB cap and 3-backup bound the worker went 3,667 pending -> 0, KV row 235.8 MB -> 23.4 MB, remote head = local head 18946df0"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "src/server-store.ts": "55c235b1515ed1f910878a041f5a5f3c216409bff936ef8e28dd44c13640e545",
+        "src/sync/github.ts": "61a1aac5252f3e772a3d19254fc0a5031ba9d7b6d2e2ecceedb76c9fc1e78652",
+        "src/sync/library.ts": "a9a8facc22f49091b6724ee6a643c2ad750363a42b05893c4975bec77a3b5c33",
+        "src/sync/storage.test.ts": "52e8187f03dbb9792b4113e0a7d8cafe3941fa68cccfd7e2253207eb363cbd8c"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-19"
+    },
+    "verified-gh-container-parent-ownership": {
+      "applied": "2026-12-14T15:48:07+00:00",
+      "archive": "docs/memory/archive/verified-gh-container-parent-ownership.md",
+      "lifecycle": "merged",
+      "note_sha256": "6f28901ff3b92c2b6caacda0f0ebc5c4a52d50f64032db3fcf2a2bebc325fa8c",
+      "origin": "tested-lesson",
+      "redirect": "verified-gh-fallback",
+      "retiredAt": "2026-12-17T21:05:45+00:00",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-14T15:48:07+00:00",
+        "reference": "2026-12-14 PI container inspection: docs/planning/evidence/ws-pi-board-join.txt section 6, through /proc/<server-pid>/root"
+      },
+      "sources": {
+        "src/sync/github.ts": "533855deef8537baab53dce6cc146bf6ed1ade4f0e399392dceb1021493d45f5",
+        "src/sync/verified-gh.ts": "70ae5d58b11fdcee9b5b0e3d39535ddd63049c5f0da97eb9ef4e97fba28f5925"
+      },
+      "updated": "2026-12-14",
+      "verified": "2026-12-14"
+    },
+    "verified-gh-fallback": {
+      "applied": "2026-12-22T05:54:57+00:00",
+      "note_sha256": "440dd9edeec7d1f72ed1b0af701e7f93d342d77e6660de57afe6f0e86b7fc2a7",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-22T05:54:57+00:00",
+        "reference": "2026-12-14 reviewed verified-gh work: component source, architecture and owner-root PI staged/exec evidence"
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "src/sync/github.ts": "61a1aac5252f3e772a3d19254fc0a5031ba9d7b6d2e2ecceedb76c9fc1e78652",
+        "src/sync/verified-gh.ts": "70ae5d58b11fdcee9b5b0e3d39535ddd63049c5f0da97eb9ef4e97fba28f5925"
+      },
+      "updated": "2026-12-17",
+      "verified": "2026-12-19"
+    },
+    "verified-git-blob-read": {
+      "applied": "2026-12-22T05:54:07+00:00",
+      "note_sha256": "5d72e209c3c95d166c5ba81966f5aa5c6d9052b1ab882fe5d69bc37508cb1f0b",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:54:07+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "6c78ddc30b721262b1658ce33f99318be720b6a2ab4a72b97b8581a6a7358ef0",
+        "src/sync/github.test.ts": "f853932b8914127b442add0893689e8e776fd3c873de6aee862fbf002a3c3c87",
+        "src/sync/github.ts": "61a1aac5252f3e772a3d19254fc0a5031ba9d7b6d2e2ecceedb76c9fc1e78652"
+      },
+      "updated": "2026-12-14",
+      "verified": "2026-12-19"
+    },
+    "webhook-permission-pair": {
+      "applied": "2026-12-22T05:54:07+00:00",
+      "note_sha256": "2e389cbcfcfea0223ad814ff184dbc736356f9a986567a1f85e1e16ec02b226a",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-22T05:54:07+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/TESTING.md": "0f84df5019f21280b97765c3dd64271dc1f21e2a9813684b2886741f08153f2a",
+        "gui/lib/sync-page-view.js": "859bba3b8e55284a75b79619ff836c813cfa18746c5bf8f4391666882c6a1c99",
+        "gui/lib/sync-page.js": "c514cae4f0937f83a0bd85ea888b3f65b84ec206d5e11869a66e3cc2acb9d634",
+        "src/index.ts": "30556340a63d4902483d5d61f8b8d60938b21f08f02d05406781202f2ee28aaa",
+        "tests/gui_sync_page.test.mjs": "e167e7ab8d59c57e185de33744e5f6e892d8a348b1a915f1a7f697d0290f4db4"
+      },
+      "updated": "2026-12-22",
+      "verified": "2026-12-22"
     }
   },
   "version": 1

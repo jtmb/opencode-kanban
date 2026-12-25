@@ -15,6 +15,8 @@ import { validEpochIndex, type EpochRef } from "./epochs"
 
 export const BOARD_DIR = "boards"
 export const INDEX_PATH = "boards/index.json"
+/** The old single-file board path. It is read and migrated explicitly, never imported implicitly. */
+export const LEGACY_PATH = "board.json"
 export const ARCHIVE_DIR = "boards/archive"
 export const SLUG_MAX = 48
 export const NAME_MAX = 200

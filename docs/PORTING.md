@@ -5,13 +5,15 @@ Source: `https://github.com/jtmb/veyra-monorepo`, commit `77dc53c86d0a657742e132
 touched in `5984fd9f4` (2026-11-19). Paths below are relative to `apps/veyra/`.
 
 The Ingenium board is React 19 + `@dnd-kit` inside a Next.js 16 app, backed by the `ingenium-api` SQLite
-service. OpenCode Desktop GUI plugins run SolidJS with host components and host storage, so **every component
-was rewritten in Solid**. What was carried over is the data model, the column defaults, the logic (ordering,
-grouping, WIP, move, bulk, formulas, links, comments, notifications), the time-pie geometry, the user-facing
-copy and the accessibility semantics. The board had no static assets to reuse: its icons were inline SVG or
-emoji and its only image is the app favicon.
+service. The original OpenCode Desktop 2.5 port rewrote every component in SolidJS; that legacy window half is
+retired. The OpenCode Desktop 2.6 Psychoscript GUI reimplements the same components as plain-JS `ui.*` nodes
+over server RPC (`docs/ARCHITECTURE.md`). What was carried over is the data model, the column defaults, the
+logic (ordering, grouping, WIP, move, bulk, formulas, links, comments, notifications), the time-pie geometry,
+the user-facing copy and the accessibility semantics. The board had no static assets to reuse: its icons were
+inline SVG or emoji and its only image is the app favicon.
 
-Blob SHAs are `git rev-parse 77dc53c:<path>`.
+Blob SHAs are `git rev-parse 77dc53c:<path>`. The "Plugin module" column in the table below records the
+original 2.5 port paths (some since retired; current modules are listed in `docs/ARCHITECTURE.md`).
 
 | Source file | Blob SHA | Plugin module | Kept | Changed | Dropped |
 |---|---|---|---|---|---|

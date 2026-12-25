@@ -17,27 +17,53 @@ async function withHome(fn: (home: string) => Promise<void>) {
   try { await fn(temp) } finally { await rm(temp, { recursive: true, force: true }) }
 }
 
+test("exactly two simulated replacement locks require exactly three calls", async () => withHome(async (home) => {
+  let calls = 0
+  let replacement
+  const store = identityStore("controlled-lock", home, makeFs({
+    rename: async (temp) => {
+      if (++calls <= 2) throw Object.assign(new Error("locked"), { code: "EPERM" })
+      replacement = JSON.parse(await readFile(temp, "utf8"))
+    },
+  }))
+  const first = await store({ name: "Server A", used: new Set() })
+  const rewritten = await store({ name: "Server B", used: new Set([first.replicaId]) })
+  expect(calls).toBe(3)
+  expect(replacement).toEqual(rewritten)
+}))
+
 test("a transient lock on replace is retried and the identity is saved", async () => withHome(async (home) => {
   const key = "project-for-identity-lock"
-  let renameFailures = 2
-  let renameCalls = 0
+  const attempts: string[] = []
   const fs = makeFs({
     rename: async (...args) => {
-      renameCalls++
-      if (renameFailures > 0) { renameFailures--; const error = new Error("locked") as NodeJS.ErrnoException; error.code = "EPERM"; throw error }
-      return realFs.rename(...args)
+      if (attempts.length < 2) {
+        attempts.push("injected EPERM")
+        throw Object.assign(new Error("locked"), { code: "EPERM" })
+      }
+      // The host filesystem can independently lock a real replacement.
+      // Account for each such failure, never discount an unobserved retry.
+      try {
+        await realFs.rename(...args)
+        attempts.push("saved")
+      } catch (error) {
+        attempts.push((error as NodeJS.ErrnoException).code ?? "unknown")
+        throw error
+      }
     },
   })
   const store = identityStore(key, home, fs)
   const first = await store({ name: "Server A", used: new Set() })
   await store({ legacyId: "legacy", boundId: first.replicaId, name: "Server A", used: new Set() })
-  renameFailures = 2
-  renameCalls = 0
+  expect(attempts).toEqual([])
   const rewritten = await store({ legacyId: "legacy2", boundId: "different", name: "Server B", used: new Set([first.replicaId]) })
-  expect(renameCalls).toBe(3)
+  const locks = attempts.filter(code => ["EPERM", "EBUSY", "EACCES"].includes(code))
+  expect(attempts).toEqual(["injected EPERM", "injected EPERM", ...locks, "saved"])
+  expect(attempts.length).toBeLessThanOrEqual(10)
   expect(rewritten.replicaId).not.toBe(first.replicaId)
   const file = join(home, `identity-${createHash("sha256").update(key).digest("hex").slice(0, 16)}.json`)
   const saved = JSON.parse(await readFile(file, "utf8"))
+  expect(saved).toEqual(rewritten)
   expect(saved.name).toBe("Server B")
 }))
 

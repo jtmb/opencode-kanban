@@ -8,9 +8,10 @@ import { read, write, type StoredBoard } from "../src/server-store"
 import type { SyncConfig } from "../src/sync/config"
 import { encodeRemote, GitHubError, validateRemote, type CommitRequest, type GitHubTransport } from "../src/sync/github"
 import { INDEX_PATH, parseIndex } from "../src/sync/layout"
-import { layoutTransport } from "../src/sync/layout-remote"
-import { boardLibrary, BoardLibraryError, validateBoardFile } from "../src/sync/library"
+import { layoutStatus, layoutTransport } from "../src/sync/layout-remote"
+import { boardLibrary, BoardLibraryError, repoLocalBranchPolicy, validateBoardFile } from "../src/sync/library"
 import { projectBoard } from "../src/sync/projection"
+import { KANBAN_DATA_BRANCH, KANBAN_ROOT, repoLocalTransport } from "../src/sync/repo-local-remote"
 import { setupProjectSync } from "../src/sync/server"
 import { writeProject } from "../src/sync/settings-store"
 
@@ -31,7 +32,7 @@ function wiredRepository() {
   const sha = () => (++generation).toString(16).padStart(40, "0")
   const heads = new Map<string, string>()
   const trees = new Map<string, Map<string, string>>()
-  const commits: { message: string; files: string[]; legacy: boolean }[] = []
+  const commits: { message: string; files: string[]; legacy: boolean; branch: string; expectedHead: string }[] = []
   let beforeCommit: (() => void) | undefined
   const current = (branch: string) => {
     if (!heads.has(branch)) { const head = sha(); heads.set(branch, head); trees.set(head, new Map()) }
@@ -75,7 +76,8 @@ function wiredRepository() {
       beforeCommit = undefined
       if (request.expectedHead !== heads.get(request.branch)) throw new GitHubError("conflict")
       if (!request.files) {
-        commits.push({ message: request.message, files: [request.path], legacy: true })
+        commits.push({ message: request.message, files: [request.path], legacy: true,
+          branch: request.branch, expectedHead: request.expectedHead })
         throw new Error("the old single-file publish reached the wired transport")
       }
       const next = new Map(prior)
@@ -83,7 +85,8 @@ function wiredRepository() {
       const head = sha()
       trees.set(head, next)
       heads.set(request.branch, head)
-      commits.push({ message: request.message, files: request.files.map((file) => file.path), legacy: false })
+      commits.push({ message: request.message, files: request.files.map((file) => file.path), legacy: false,
+        branch: request.branch, expectedHead: request.expectedHead })
       return { head }
     },
     async assertDescendant() {},
@@ -93,18 +96,18 @@ function wiredRepository() {
     transport,
     commits,
     head,
-    file: (path: string) => trees.get(head())?.get(path),
-    paths: () => [...trees.get(head())?.keys() ?? []].sort(),
-    write(path: string, text: string) { current("main").set(path, text) },
-    commitTree(path: string, text: string) {
-      const next = new Map(current("main"))
+    file: (path: string, branch = "main") => trees.get(head(branch))?.get(path),
+    paths: (branch = "main") => [...trees.get(head(branch))?.keys() ?? []].sort(),
+    write(path: string, text: string, branch = "main") { current(branch).set(path, text) },
+    commitTree(path: string, text: string, branch = "main") {
+      const next = new Map(current(branch))
       next.set(path, text)
       const id = sha()
       trees.set(id, next)
-      heads.set("main", id)
+      heads.set(branch, id)
     },
-    at(path: string) {
-      const text = trees.get(head())?.get(path)
+    at(path: string, branch = "main") {
+      const text = trees.get(head(branch))?.get(path)
       return text === undefined ? undefined : JSON.parse(text) as Record<string, unknown>
     },
     beforeNextCommit(hook: () => void) { beforeCommit = hook },
@@ -341,3 +344,181 @@ test("a legacy board is reported and migrated explicitly through the wired path"
     expect(index.value.projects).toHaveLength(1)
   } finally { await worker.release() }
 }))
+
+test("an outgoing board over the size cap is refused as oversize by the publish codec", async () => {
+  const repository = wiredRepository()
+  const library = boardLibrary({ transport: repository.transport, repo, branch: "main",
+    legacyPath: "board.json", defaultBranch: "main" })
+  const board = projectBoard(createCard(emptyBoard(), {
+    title: "Too big", description: "x".repeat(8 * 1024 * 1024 + 1),
+  }, defaultEnv("Me")).board).board
+  const error = await library.create({ project: { id: config.boardId, name: "Too Big" }, board, boardId: config.boardId })
+    .then(() => undefined, (caught: unknown) => caught)
+  expect(error).toBeInstanceOf(BoardLibraryError)
+  expect((error as BoardLibraryError).code).toBe("oversize")
+})
+
+test("a commit that reads an existing oversized board file reports oversize", async () => {
+  const repository = wiredRepository()
+  const library = boardLibrary({ transport: repository.transport, repo, branch: "main",
+    legacyPath: "board.json", defaultBranch: "main" })
+  const created = await library.create({ project: { id: config.boardId, name: "Existing" },
+    board: projectBoard(emptyBoard()).board, boardId: config.boardId })
+  const big = projectBoard(createCard(emptyBoard(), {
+    title: "Existing big board", description: "x".repeat(8 * 1024 * 1024 + 1),
+  }, defaultEnv("Me")).board).board
+  // A valid board file that is over the cap, already at the head being read.
+  repository.write(created.entry.file, JSON.stringify({
+    schema: 2, projectId: config.boardId, projectName: "Existing", version: 1,
+    updatedAt: new Date(0).toISOString(), boardId: config.boardId, board: big, accepted: {}, conflicts: [],
+  }))
+  const layout = layoutTransport({ transport: repository.transport, repo, branch: "main",
+    projectId: config.boardId, defaultBranch: "main" })
+  const wire = encodeRemote(config.boardId, projectBoard(emptyBoard()).board, {}, [])
+  const error = await layout.commit(repo, { branch: "main", expectedHead: repository.head(),
+    message: "Update shared Kanban board", path: "board.json", text: wire }, [])
+    .then(() => undefined, (caught: unknown) => caught)
+  expect(error).toBeInstanceOf(GitHubError)
+  expect((error as GitHubError).code).toBe("oversize")
+})
+
+test("a 3.6 MB board file reads and validates through the wired layout", async () => {
+  // Regression for the 2026-12-10 sync stall: the real board is 3.6 MB, above
+  // the old 2 MiB file/document/stdout caps. The wired read must return it and
+  // the wire validator must accept it, not report `unsafe`.
+  const repository = wiredRepository()
+  const library = boardLibrary({ transport: repository.transport, repo, branch: "main",
+    legacyPath: "board.json", defaultBranch: "main" })
+  const board = projectBoard(createCard(emptyBoard(), {
+    title: "Large board", description: "A large but safe description. ".repeat(110_000),
+  }, defaultEnv("Me")).board).board
+  const created = await library.create({ project: { id: config.boardId, name: "Large Board" }, board, boardId: config.boardId })
+  expect(created.created).toBe(true)
+  const createdFile = repository.file(created.entry.file)!
+  expect(Buffer.byteLength(createdFile)).toBeGreaterThan(3_000_000)
+
+  const layout = layoutTransport({ transport: repository.transport, repo, branch: "main",
+    projectId: config.boardId, defaultBranch: "main" })
+  const readBack = await layout.read(repo, "main", "board.json", repository.head())
+  expect(Buffer.byteLength(readBack.text)).toBeGreaterThan(3_000_000)
+  expect(validateRemote(readBack.text, { boardId: config.boardId })).not.toHaveProperty("error")
+})
+
+/** A synchronous refusal, for constructors that throw. */
+function thrown(run: () => unknown): unknown {
+  try { run() } catch (error) { return error }
+  throw new Error("expected the call to be refused")
+}
+
+/** An asynchronous refusal, as the error itself. */
+const asyncRefusal = (run: () => Promise<unknown>) => run().then(() => undefined, (error: unknown) => error)
+
+test("the default branch rule is unchanged and the repo-local branch needs the explicit policy", async () => {
+  const repository = wiredRepository()
+  // No policy: the existing default-branch-only rule, exactly as before.
+  expect(() => boardLibrary({ transport: repository.transport, repo, branch: "main", defaultBranch: "main" })).not.toThrow()
+  expect((thrown(() => boardLibrary({ transport: repository.transport, repo, branch: KANBAN_DATA_BRANCH,
+    defaultBranch: "main" })) as BoardLibraryError).code).toBe("not_default_branch")
+  expect((thrown(() => layoutTransport({ transport: repository.transport, repo, branch: KANBAN_DATA_BRANCH,
+    projectId: config.boardId, defaultBranch: "main" })) as GitHubError).code).toBe("not_default_branch")
+})
+
+test("an explicit repo-local policy syncs kanban/data only through the scoped .kanban transport", async () => {
+  const repository = wiredRepository()
+  const scoped = repoLocalTransport({ transport: repository.transport, repo, branch: KANBAN_DATA_BRANCH, defaultBranch: "main" })
+  const policy = await repoLocalBranchPolicy({ transport: scoped, repo, branch: KANBAN_DATA_BRANCH, defaultBranch: "main" })
+  const library = boardLibrary({ transport: scoped, repo, branch: KANBAN_DATA_BRANCH, defaultBranch: "main",
+    legacyPath: "board.json", branchPolicy: policy })
+
+  const created = await library.create({ project: { id: config.boardId, name: "Local Project" },
+    board: projectBoard(emptyBoard()).board, boardId: config.boardId })
+  expect(created.created).toBe(true)
+  // Every board byte is under the fixed namespace on the dedicated branch; the
+  // repository's default branch is never written.
+  expect(repository.file(`${KANBAN_ROOT}/${INDEX_PATH}`, KANBAN_DATA_BRANCH)).toBeDefined()
+  expect(repository.file(`${KANBAN_ROOT}/${created.entry.file}`, KANBAN_DATA_BRANCH)).toBeDefined()
+  expect(repository.paths("main")).toEqual([])
+
+  // A publish keeps the exact-head compare-and-set: it commits against the head it read.
+  const before = await library.read(config.boardId)
+  const nextBoard = projectBoard(createCard(emptyBoard(), { title: "Local card" }, defaultEnv("Local")).board).board
+  const published = await library.publish(config.boardId, { board: nextBoard }, before.file.version)
+  expect(published.head).toBe(repository.head(KANBAN_DATA_BRANCH))
+  expect(repository.commits.at(-1)).toMatchObject({ branch: KANBAN_DATA_BRANCH, expectedHead: before.head })
+  expect(repository.at(`${KANBAN_ROOT}/${created.entry.file}`, KANBAN_DATA_BRANCH)).toMatchObject({
+    version: 2, boardId: config.boardId,
+  })
+
+  // The layout adapter accepts the same policy, and the status view agrees.
+  const layout = layoutTransport({ transport: scoped, repo, branch: KANBAN_DATA_BRANCH, projectId: config.boardId,
+    defaultBranch: "main", branchPolicy: policy, legacyPath: "board.json" })
+  const readBack = await layout.read(repo, KANBAN_DATA_BRANCH, "board.json", repository.head(KANBAN_DATA_BRANCH))
+  expect(validateRemote(readBack.text, { boardId: config.boardId })).not.toHaveProperty("error")
+  const status = await layoutStatus({ transport: scoped, repo, branch: KANBAN_DATA_BRANCH, projectId: config.boardId,
+    defaultBranch: "main", branchPolicy: policy, legacyPath: "board.json" })
+  expect(status).toMatchObject({ branch: KANBAN_DATA_BRANCH, registered: true, legacy: false, problems: [] })
+  expect(status.index).toMatchObject({ present: true, projects: 1 })
+
+  // A stale head is still refused, never merged: the compare-and-set guard is untouched.
+  const stale = await asyncRefusal(() => layout.commit(repo, { branch: KANBAN_DATA_BRANCH, expectedHead: before.head,
+    message: "Stale", path: "board.json",
+    text: encodeRemote(config.boardId, projectBoard(emptyBoard()).board, {}, []) }))
+  expect(stale).toBeInstanceOf(GitHubError)
+  expect((stale as GitHubError).code).toBe("conflict")
+  expect(repository.at(`${KANBAN_ROOT}/${created.entry.file}`, KANBAN_DATA_BRANCH)).toMatchObject({ version: 2 })
+})
+
+test("the repo-local policy refuses the default branch, a branch mismatch, a foreign transport and a forged approval", async () => {
+  const repository = wiredRepository()
+  const scoped = repoLocalTransport({ transport: repository.transport, repo, branch: KANBAN_DATA_BRANCH, defaultBranch: "main" })
+  const refusal = async (run: () => Promise<unknown>) => (await asyncRefusal(run)) as BoardLibraryError
+
+  // The data branch can never be the repository's default branch.
+  expect((await refusal(() => repoLocalBranchPolicy({ transport: scoped, repo, branch: KANBAN_DATA_BRANCH,
+    defaultBranch: KANBAN_DATA_BRANCH }))).code).toBe("unsafe")
+  // Only the exact dedicated branch is eligible.
+  expect((await refusal(() => repoLocalBranchPolicy({ transport: scoped, repo, branch: "main",
+    defaultBranch: "main" }))).code).toBe("unsafe")
+  // A plain transport is not scoped, even when its read refuses with `unsafe`:
+  // approval is identity, never a behaviour the caller can imitate.
+  const imitating: GitHubTransport = { ...repository.transport,
+    async read() { throw new GitHubError("unsafe") } }
+  expect((await refusal(() => repoLocalBranchPolicy({ transport: imitating, repo, branch: KANBAN_DATA_BRANCH }))).code)
+    .toBe("unsafe")
+  // A declared default branch that disagrees with the repository metadata is refused.
+  expect((await refusal(() => repoLocalBranchPolicy({ transport: scoped, repo, branch: KANBAN_DATA_BRANCH,
+    defaultBranch: "trunk" }))).code).toBe("unsafe")
+
+  const policy = await repoLocalBranchPolicy({ transport: scoped, repo, branch: KANBAN_DATA_BRANCH, defaultBranch: "main" })
+  // The approval is bound to the exact transport it verified.
+  expect((thrown(() => boardLibrary({ transport: repository.transport, repo, branch: KANBAN_DATA_BRANCH,
+    defaultBranch: "main", branchPolicy: policy })) as BoardLibraryError).code).toBe("unsafe")
+  // The policy branch must be the branch actually used.
+  expect((thrown(() => boardLibrary({ transport: scoped, repo, branch: "main", defaultBranch: "main",
+    branchPolicy: policy })) as BoardLibraryError).code).toBe("unsafe")
+  // The caller cannot claim a default branch other than the metadata one.
+  expect((thrown(() => boardLibrary({ transport: scoped, repo, branch: KANBAN_DATA_BRANCH, defaultBranch: "trunk",
+    branchPolicy: policy })) as BoardLibraryError).code).toBe("unsafe")
+  // A policy-shaped object without the internal approval is refused.
+  const forged = { kind: "repo-local", transport: scoped, repo, branch: KANBAN_DATA_BRANCH,
+    defaultBranch: "main" } as unknown as Parameters<typeof boardLibrary>[0]["branchPolicy"]
+  expect((thrown(() => boardLibrary({ transport: scoped, repo, branch: KANBAN_DATA_BRANCH, defaultBranch: "main",
+    branchPolicy: forged })) as BoardLibraryError).code).toBe("unsafe")
+  // The layout adapter applies the same rules.
+  expect((thrown(() => layoutTransport({ transport: scoped, repo, branch: "main", projectId: config.boardId,
+    defaultBranch: "main", branchPolicy: policy })) as GitHubError).code).toBe("unsafe")
+})
+
+test("a repo-local legacy board is still reported and refused, never migrated implicitly", async () => {
+  const repository = wiredRepository()
+  const scoped = repoLocalTransport({ transport: repository.transport, repo, branch: KANBAN_DATA_BRANCH, defaultBranch: "main" })
+  const policy = await repoLocalBranchPolicy({ transport: scoped, repo, branch: KANBAN_DATA_BRANCH, defaultBranch: "main" })
+  repository.write(`${KANBAN_ROOT}/board.json`,
+    encodeRemote(config.boardId, projectBoard(emptyBoard()).board, {}, []), KANBAN_DATA_BRANCH)
+  const library = boardLibrary({ transport: scoped, repo, branch: KANBAN_DATA_BRANCH, defaultBranch: "main",
+    legacyPath: "board.json", branchPolicy: policy })
+  const refused = await asyncRefusal(() => library.index())
+  expect(refused).toBeInstanceOf(BoardLibraryError)
+  expect((refused as BoardLibraryError).code).toBe("legacy_layout")
+  expect(repository.commits).toEqual([])
+})

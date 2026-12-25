@@ -59,6 +59,24 @@ describe("swimlane drops", () => {
     expect(laneIndexToColumnIndex(board, "new", "todo", lane, 2)).toBe(3)
     expect(laneIndexToColumnIndex(board, "new", "review", [], 0)).toBe(0)
   })
+  test("interleaved lane cards map to their full-column positions", () => {
+    const { board, ids } = board3()
+    // The lane order differs from the column order: B is drawn between A and C.
+    const lane = [ids[1]!, ids[0]!, ids[2]!]
+    expect(laneIndexToColumnIndex(board, "new", "todo", lane, 0)).toBe(1)
+    expect(laneIndexToColumnIndex(board, "new", "todo", lane, 1)).toBe(0)
+    expect(laneIndexToColumnIndex(board, "new", "todo", lane, 2)).toBe(2)
+    // Past the end lands after the lane's last card in the column.
+    expect(laneIndexToColumnIndex(board, "new", "todo", lane, 3)).toBe(3)
+  })
+  test("the dragged card and lane cards missing from the column are skipped", () => {
+    const { board, ids } = board3()
+    // The lane lists the dragged card and a card the column does not hold.
+    const lane = [ids[1]!, "hidden", ids[0]!, ids[2]!]
+    expect(laneIndexToColumnIndex(board, ids[1]!, "todo", lane, 0)).toBe(0)
+    expect(laneIndexToColumnIndex(board, ids[1]!, "todo", lane, 1)).toBe(1)
+    expect(laneIndexToColumnIndex(board, ids[1]!, "todo", lane, 2)).toBe(2)
+  })
 })
 
 describe("keyboard moves", () => {

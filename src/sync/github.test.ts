@@ -4,6 +4,8 @@ import { addComment, addLink, createCard, type Env } from "../board"
 import { emptyBoard } from "../model"
 import type { Conflict, PendingOp } from "./changes"
 import type { BoundSyncConfig } from "./config"
+import { MAX_EPOCH_BYTES } from "./epochs"
+import { emptyIndex, encodeIndex, parseIndex } from "./layout"
 import { acknowledgement, createGitHubTransport, encodeRemote, GitHubError, MAX_REMOTE_BYTES, publish, validateRemote,
   type CommandRunner, type GitHubTransport, type RemoteDocument, type RemoteValue } from "./github"
 import { fingerprint, projectBoard, stableStringify } from "./projection"
@@ -21,7 +23,7 @@ const endpoint = `repos/${repo.nameWithOwner}`
 const ref = `${endpoint}/git/ref/heads/${branch}`
 const file = (at: string) => `${endpoint}/contents/folder/board%20%231.json?ref=${at}`
 const json = (body: unknown, status = 200, headers = "", stderr = "") => ({
-  code: status === 200 ? 0 : 1, stdout: `HTTP/2.0 ${status} Status\r\n${headers}\r\n${JSON.stringify(body)}`, stderr,
+  code: status === 200 || status === 201 ? 0 : 1, stdout: `HTTP/2.0 ${status} Status\r\n${headers}\r\n${JSON.stringify(body)}`, stderr,
 })
 const metadata = (override: Record<string, unknown> = {}) => json({
   id: 54321, full_name: repo.nameWithOwner, private: true, visibility: "private", default_branch: "main",
@@ -36,10 +38,10 @@ const success = json({ data: { createCommitOnBranch: { commit: { oid: second } }
 type Reply = Awaited<ReturnType<CommandRunner>>
 type Step = [endpoint: string, reply: Reply | ((argv: string[], input?: string) => Reply)]
 function script(steps: Step[], clock = () => Date.parse(now)) {
-  const calls: { argv: string[]; input?: string }[] = []
+  const calls: { argv: string[]; input?: string; stdoutCap?: number }[] = []
   const failures: unknown[] = []
-  const transport = createGitHubTransport(async (argv, input) => {
-    calls.push({ argv, input })
+  const transport = createGitHubTransport(async (argv, input, stdoutCap) => {
+    calls.push({ argv, input, stdoutCap })
     try {
       const step = steps.shift()
       expect(step).toBeDefined()
@@ -106,6 +108,10 @@ async function errorCode(action: Promise<unknown>, code: GitHubError["code"], de
 }
 
 test("setup resolves only canonical private repos and proves absence at the exact commit", async () => {
+  const mixed = { ...repo, nameWithOwner: repo.nameWithOwner.toUpperCase() }
+  const casing = script([[`repos/${mixed.nameWithOwner}`, metadata()]])
+  expect((await casing.transport.repo(mixed)).id).toBe(repo.id)
+  casing.done()
   const tree = "c".repeat(40), nested = "d".repeat(40)
   const steps: Step[] = [
     [`repos/${repo.nameWithOwner.toUpperCase()}`, metadata()],
@@ -118,6 +124,19 @@ test("setup resolves only canonical private repos and proves absence at the exac
   expect(await ok.transport.locate!(repo.nameWithOwner.toUpperCase())).toEqual({ repo, defaultBranch: "main" })
   await ok.transport.proveAbsent!(repo, path, first)
   ok.done()
+  const roots = ["boards", "receipts", "board.json"]
+  for (const collision of [null, ...roots, "truncated"]) {
+    const batch = script([
+      [endpoint, metadata()],
+      [`${endpoint}/git/commits/${first}`, json({ sha: first, tree: { sha: tree } })],
+      [`${endpoint}/git/trees/${tree}`, json({ sha: tree, truncated: collision === "truncated",
+        tree: [{ path: collision ?? ".kanban", type: "tree", sha: nested }] })],
+    ])
+    const check = batch.transport.proveRootsAbsent!(repo, roots, first)
+    if (collision) await errorCode(check, "unsafe")
+    else await check
+    batch.done()
+  }
   for (const listing of [{ truncated: true, tree: [] }, { truncated: false, tree: [{ path: "board.json", type: "blob", sha: nested }] }]) {
     const deny = script([
       [endpoint, metadata()],
@@ -214,24 +233,30 @@ test("publish strips move names before screening queued ops but rejects unrelate
   expect(commits).toBe(0)
 })
 
-test("conditional probes send If-None-Match, treat 304 as unchanged, and return the new ETag", async () => {
+test("conditional probes send If-None-Match, verify document metadata on 304, and return a new head ETag", async () => {
   const headTag = '"head-tag"', docTag = '"doc-tag"'
+  const trace = "< HTTP/2.0 304 Not Modified\n\ngh: HTTP 304\n"
   const unchanged = script([
     [endpoint, metadata()],
     [ref, (argv) => {
       expect(argv).toContain(`If-None-Match: ${headTag}`)
-      return { code: 0, stdout: `HTTP/2.0 304 Not Modified\r\nETag: ${headTag}\r\nX-Poll-Interval: 60\r\n\r\n`, stderr: "" }
+      return { code: 1, stdout: `HTTP/2.0 304 Not Modified\r\nETag: ${headTag}\r\nX-Poll-Interval: 60\r\n\r\n`, stderr: trace }
     }],
     [endpoint, metadata()],
     [file(first), (argv) => {
       expect(argv).toContain(`If-None-Match: ${docTag}`)
-      return { code: 0, stdout: `HTTP/2.0 304 Not Modified\r\nETag: ${docTag}\r\n\r\n`, stderr: "" }
+      return { code: 1, stdout: "", stderr: trace }
+    }],
+    [file(first), (argv) => {
+      expect(argv).toContain("Accept: application/vnd.github.object+json")
+      expect(argv.some(arg => arg.startsWith("If-None-Match:"))).toBe(false)
+      return json({ type: "file", path, size: 1, sha: second })
     }],
   ])
   expect(await unchanged.transport.probeHead!(repo, branch, headTag))
     .toEqual({ notModified: true, pollAfterMs: 60_000 })
   expect(await unchanged.transport.probeDocument!(repo, branch, path, first, docTag))
-    .toEqual({ notModified: true, pollAfterMs: undefined })
+    .toEqual({ notModified: true, verifiedBlob: second, pollAfterMs: undefined })
   unchanged.done()
   const changed = script([
     [endpoint, metadata()],
@@ -240,6 +265,164 @@ test("conditional probes send If-None-Match, treat 304 as unchanged, and return 
   expect(await changed.transport.probeHead!(repo, branch, headTag))
     .toEqual({ notModified: false, value: { head: first }, etag: '"head-next"', pollAfterMs: undefined })
   changed.done()
+})
+
+test("live Git head reads pin the private repository and branch and honor server delays", async () => {
+  const target = { __typename: "Commit", oid: first }
+  const reference = { name: branch, prefix: "refs/heads/", target }
+  const repository = { databaseId: 54321, nameWithOwner: repo.nameWithOwner.toUpperCase(),
+    visibility: "PRIVATE", isPrivate: true, ref: reference }
+  const probe = async (patch: Record<string, unknown>, previous?: string) => {
+    const mock = script([["graphql", (_, input) => {
+      expect(JSON.parse(input!).variables).toEqual({ owner: "owner", name: "private-board", ref: `refs/heads/${branch}` })
+      return json({ data: { repository: { ...repository, ...patch } } }, 200, "X-Poll-Interval: 40\r\n")
+    }]])
+    try { return await mock.transport.probeHead!(repo, branch, undefined, { previous }) }
+    finally { mock.done() }
+  }
+  expect(await probe({}, second)).toEqual({ notModified: false, value: { head: first }, pollAfterMs: 40000 })
+  expect(await probe({}, first)).toEqual({ notModified: true, pollAfterMs: 40000 })
+  expect(await probe({ ref: null })).toMatchObject({ value: { head: null } })
+  for (const patch of [{ databaseId: 4321 }, { nameWithOwner: "other/repo" },
+    { ref: { ...reference, prefix: "refs/tags/" } }, { ref: { ...reference, name: "other" } },
+    { ref: { ...reference, target: { ...target, __typename: "Tag" } } }]) {
+    await errorCode(probe(patch, first), "unsafe")
+  }
+  await errorCode(probe({ visibility: "INTERNAL" }), "private")
+  await errorCode(probe({ isPrivate: false }), "private")
+})
+
+test("a final 304 cannot hide a prior redirect and needs a conditional request", async () => {
+  const reply = {
+    code: 1, stdout: "HTTP/2.0 304 Not Modified\r\n\r\n", stderr: "< HTTP/2.0 304 Not Modified\n\ngh: HTTP 304\n",
+  }
+  const unsolicited = script([[endpoint, metadata()], [file(first), reply]])
+  await errorCode(unsolicited.transport.probeDocument!(repo, branch, path, first), "unsafe")
+  unsolicited.done()
+  const redirected = script([[endpoint, metadata()], [file(first), {
+    ...reply, stderr: "< HTTP/2.0 302 Found\n" + reply.stderr,
+  }]])
+  await errorCode(redirected.transport.probeDocument!(repo, branch, path, first, '"prior"'), "unsafe")
+  redirected.done()
+})
+
+function blobFixture(bytes: Buffer, raw: string) {
+  const sha = createHash("sha1").update(`blob ${bytes.length}\0`).update(bytes).digest("hex")
+  const entry = { type: "file", path, size: bytes.length, sha }
+  // Include the line endings GitHub adds to base64 in the JSON response.
+  const content = bytes.toString("base64").match(/.{1,60}/g)?.join("\n") ?? ""
+  const stored = { sha, size: bytes.length, encoding: "base64", content }
+  const blobRoute = `${endpoint}/git/blobs/${sha}`
+  const rawReply = { code: 0, stdout: `HTTP/2.0 200 OK\r\nETag: "raw"\r\nX-Poll-Interval: 45\r\n\r\n${raw}`, stderr: "" }
+  const steps: Step[] = [[endpoint, metadata()], [file(second), rawReply], [file(second), json(entry)]]
+  return { sha, entry, stored, blobRoute, steps }
+}
+
+test("sealed receipts use one exact-commit Contents response and reject invalid inline bytes", async () => {
+  const text = JSON.stringify({ ids: ["a".repeat(100)] })
+  const f = blobFixture(Buffer.from(text), text)
+  for (const root of ["", ".kanban/"]) {
+    const receipt = `${root}receipts/${"a".repeat(64)}/epoch-2.json`
+    const url = `${endpoint}/contents/${receipt}?ref=${second}`
+    const entry = { ...f.entry, ...f.stored, path: receipt }
+    const s = script([[endpoint, metadata()], [url, argv => {
+      expect(argv).toContain("Accept: application/vnd.github.object+json")
+      return json(entry)
+    }], [endpoint, metadata()], [`${endpoint}/contents/${receipt}?ref=${first}`,
+      json({ ...entry, size: MAX_EPOCH_BYTES + 1 })]])
+    expect(await s.transport.read(repo, branch, receipt, second)).toEqual({ text, blob: f.sha, commit: second })
+    await errorCode(s.transport.read(repo, branch, receipt, first), "oversize")
+    s.done()
+    for (const patch of [{ type: "dir" }, { path }, { size: 0 }, { sha: first }, { encoding: "none" },
+      { content: "" }, { content: Buffer.alloc(entry.size).toString("base64") }]) {
+      const bad = script([[endpoint, metadata()], [url, json({ ...entry, ...patch })]])
+      await errorCode(bad.transport.read(repo, branch, receipt, second), "unsafe")
+      bad.done()
+    }
+  }
+})
+
+test("regular and conditional reads recover an exact four-byte raw mismatch using only the verified blob", async () => {
+  const text = fixture().text.replace("First", "Good ✓")
+  const f = blobFixture(Buffer.from(text), text.replace("Good", "Oops"))
+  for (const probe of [false, true]) {
+    const s = script([...f.steps, [f.blobRoute, (argv, input) => {
+      expect(argv).toContain("Accept: application/vnd.github+json")
+      expect(argv).not.toContain("--method")
+      expect(argv.some((arg) => arg.startsWith("If-None-Match:"))).toBe(false)
+      expect(input).toBeUndefined()
+      return json(f.stored)
+    }]])
+    const expected = { text, commit: second, blob: f.sha }
+    if (probe) {
+      expect(await s.transport.probeDocument!(repo, branch, path, second, '"prior"'))
+        .toEqual({ notModified: false, value: expected, pollAfterMs: 45_000 })
+      expect(s.calls[1]!.argv).toContain('If-None-Match: "prior"')
+    } else {
+      expect(await s.transport.read(repo, branch, path, second)).toEqual(expected)
+    }
+    s.done()
+  }
+})
+
+test("a verified conditional raw response keeps its ETag and does not fetch a blob", async () => {
+  const text = fixture().text
+  const f = blobFixture(Buffer.from(text), text)
+  const s = script(f.steps)
+  expect(await s.transport.probeDocument!(repo, branch, path, second))
+    .toEqual({ notModified: false, value: { text, commit: second, blob: f.sha }, etag: '"raw"', pollAfterMs: 45_000 })
+  s.done()
+})
+
+test("unsafe Contents metadata does not authorize a fallback read", async () => {
+  const text = fixture().text
+  const f = blobFixture(Buffer.from(text), "not the board")
+  for (const [override, code] of [
+    [{ type: "dir" }, "unsafe"], [{ path: "wrong.json" }, "unsafe"],
+    [{ sha: "../../other" }, "unsafe"], [{ size: -1 }, "unsafe"],
+    [{ size: MAX_REMOTE_BYTES + 1 }, "oversize"],
+  ] as const) {
+    const s = script([...f.steps.slice(0, 2), [file(second), json({ ...f.entry, ...override })]])
+    await errorCode(s.transport.read(repo, branch, path, second), code)
+    s.done()
+  }
+})
+
+test("fallback rejects unverified or invalid bytes and keeps transport errors fail-closed", async () => {
+  const text = fixture().text
+  const f = blobFixture(Buffer.from(text), "not the board")
+  for (const [reply, code] of [
+    [json({ ...f.stored, sha: first }), "unsafe"],
+    [json({ ...f.stored, size: f.stored.size + 1 }), "unsafe"],
+    [json({ ...f.stored, encoding: "utf8" }), "unsafe"],
+    [json({ ...f.stored, content: "#" + f.stored.content.slice(1) }), "unsafe"],
+    [json({ ...f.stored, content: Buffer.from("x".repeat(f.stored.size)).toString("base64") }), "unsafe"],
+    [redacted(302, `Location: https://api.github.com/elsewhere\r\n`), "unsafe"],
+    [redacted(429, `Retry-After: 5\r\n`), "rate_limit"],
+  ] as const) {
+    const s = script([...f.steps, [f.blobRoute, reply]])
+    await errorCode(s.transport.probeDocument!(repo, branch, path, second), code)
+    s.done()
+  }
+  const invalid = blobFixture(Buffer.from([0xff]), "x")
+  const s = script([...invalid.steps, [invalid.blobRoute, json(invalid.stored)]])
+  await errorCode(s.transport.read(repo, branch, path, second), "unsafe")
+  s.done()
+})
+
+test("only the blob envelope gets base64 headroom; the decoded file cap is unchanged", async () => {
+  const text = "x".repeat(MAX_REMOTE_BYTES)
+  const f = blobFixture(Buffer.from(text), "not the board")
+  const reply = json(f.stored)
+  const s = script([...f.steps, [f.blobRoute, reply]])
+  const result = await s.transport.read(repo, branch, path, second)
+  expect(result.blob).toBe(f.sha)
+  expect(result.text.length).toBe(MAX_REMOTE_BYTES)
+  const normalCap = s.calls[1]!.stdoutCap!
+  expect(Buffer.byteLength(reply.stdout)).toBeGreaterThan(normalCap)
+  expect(s.calls[3]!.stdoutCap).toBeGreaterThan(Buffer.byteLength(reply.stdout))
+  expect(s.calls.slice(0, 3).map((call) => call.stdoutCap)).toEqual([normalCap, normalCap, normalCap])
+  s.done()
 })
 
 test("stale head before or during mutation surfaces one conflict and never retries or changes the last good snapshot", async () => {
@@ -286,6 +469,71 @@ test("accepted mutation with lost reply is detected by exact-commit read-back af
   }
   expect(restarted.calls).toHaveLength(3)
   restarted.done()
+})
+
+test("explicit data branch preparation creates only the empty index with no parents and verifies the ref", async () => {
+  const tree = "cb6bf8b4626e97185ec20e5e9e81ddfb6bed5550" // Git tree for the fixed clock below
+  const target = (name: string, oid: string) => ({ name, prefix: "refs/heads/", target: { __typename: "Commit", oid } })
+  const data = target("kanban/data", second)
+  const state = (changes: Record<string, unknown> = {}) => lookup(first, {
+    viewerPermission: "WRITE", defaultBranchRef: target("main", first), ref: null, ...changes,
+  })
+  const missing: Step[] = [[endpoint, metadata()], ["graphql", state()]]
+  const trees = `repositories/${repo.id}/git/trees`, commits = `repositories/${repo.id}/git/commits`
+  const objects: Step[] = [
+    [trees, json({ sha: tree }, 201)],
+    [commits, json({ sha: second, tree: { sha: tree }, parents: [] }, 201)],
+  ]
+  const ready = [...missing, ...objects, ...missing]
+  const created: Step = ["graphql", json({ data: { createRef: { ref: data } } })]
+  const s = script([...ready, created, [endpoint, metadata()], ["graphql", state({ ref: data })]])
+  await s.transport.prepareDataBranch!(repo, "main", new AbortController().signal)
+  s.done()
+  const requests = s.calls.map(({ input }) => input ? JSON.parse(input) : null)
+  expect(requests[2]).toEqual({ tree: [{ path: ".kanban/boards/index.json", type: "blob", mode: "100644",
+    content: encodeIndex(emptyIndex(now)) }] })
+  expect(parseIndex(requests[2].tree[0].content)).toEqual({ value: emptyIndex(now) })
+  expect(requests[3]).toEqual({ message: expect.any(String), tree, parents: [] })
+  for (const i of [1, 5, 8]) {
+    expect(requests[i].query).toStartWith("query")
+    expect(requests[i].variables).toEqual({ repo: "R_fixture", ref: "refs/heads/kanban/data" })
+  }
+  expect(requests[6].query).toContain("createRef(input:")
+  expect(requests[6].variables.input).toEqual({ repositoryId: "R_fixture", name: "refs/heads/kanban/data", oid: second })
+
+  const cases: [Step[], GitHubError["code"]][] = [
+    [[[endpoint, metadata({ id: 54322 })]], "unsafe"],
+    [[[endpoint, metadata({ full_name: "Owner/private-board" })]], "unsafe"],
+    [[[endpoint, metadata({ private: false })]], "private"],
+    [[[endpoint, metadata({ permissions: {} })]], "auth"],
+    [[[endpoint, metadata()], ["graphql", state({ viewerPermission: "READ" })]], "auth"],
+    [[[endpoint, metadata()], ["graphql", state({ defaultBranchRef: null })]], "unsafe"],
+    [[[endpoint, metadata()], ["graphql", state({ ref: data })]], "conflict"],
+    [[[endpoint, metadata()], ["graphql", state({ ref: undefined })]], "conflict"],
+    [[...missing, [trees, json({ sha: first }, 201)]], "unsafe"],
+    [[...missing, objects[0]!, [commits, json({ sha: second, tree: { sha: tree }, parents: [{ sha: first }] }, 201)]], "unsafe"],
+    [[...missing, ...objects, [endpoint, metadata({ default_branch: "kanban/data" })]], "unsafe"],
+    [[...missing, ...objects, [endpoint, metadata()], ["graphql", state({ ref: data })]], "conflict"],
+    [[...ready, ["graphql", json({ errors: [{ type: "STALE_DATA" }] })]], "conflict"],
+    [[...ready, created, [endpoint, metadata()], ["graphql", state()]], "conflict"],
+    [[...ready, created, [endpoint, metadata()], ["graphql", state({ ref: target("kanban/data", first) })]], "conflict"],
+  ]
+  for (const [steps, code] of cases) {
+    const f = script(steps)
+    await errorCode(f.transport.prepareDataBranch!(repo, "main", new AbortController().signal), code)
+    f.done()
+  }
+  const abort = new AbortController()
+  const stopped = script([...ready.slice(0, -1), ["graphql", () => {
+    abort.abort()
+    return state()
+  }]])
+  await errorCode(stopped.transport.prepareDataBranch!(repo, "main", abort.signal), "unsafe")
+  stopped.done()
+  const untouched = script([])
+  await errorCode(untouched.transport.prepareDataBranch!(repo, "main", abort.signal), "unsafe")
+  await errorCode(untouched.transport.prepareDataBranch!(repo, "kanban/data", new AbortController().signal), "unsafe")
+  untouched.done()
 })
 
 test("read-only connection reports repository permissions, never attempts a write", async () => {
@@ -385,12 +633,33 @@ test("rewritten or unprovable history is unsafe; valid extension requires old he
 test("oversize raw output or blob checksum mismatch is rejected before use", async () => {
   const { text } = fixture()
   const tooBig = script([[endpoint, metadata()], [file(first), { code: 0, stdout: "x".repeat(MAX_REMOTE_BYTES + 1), stderr: "" }]])
-  await errorCode(tooBig.transport.read(repo, branch, path, first), "unsafe")
+  await errorCode(tooBig.transport.read(repo, branch, path, first), "oversize")
   tooBig.done()
   const mismatch = script([[endpoint, metadata()], readSteps(first, text)[0]!,
-    [file(first), json({ path, type: "file", size: Buffer.byteLength(text), sha: second })]])
+    [file(first), json({ path, type: "file", size: Buffer.byteLength(text), sha: second })],
+    [`${endpoint}/git/blobs/${second}`, json({
+      sha: second, size: Buffer.byteLength(text), encoding: "base64", content: Buffer.from(text).toString("base64"),
+    })]])
   await errorCode(mismatch.transport.read(repo, branch, path, first), "unsafe")
   mismatch.done()
+})
+
+test("an outgoing document over the cap is named oversize, not unsafe", () => {
+  const { remote } = fixture()
+  const board = structuredClone(remote.value.board)
+  board.cards[0]!.description = "x".repeat(MAX_REMOTE_BYTES + 1)
+  let error: unknown
+  try { encodeRemote(boardId, board, {}, []) } catch (caught) { error = caught }
+  expect(error).toBeInstanceOf(GitHubError)
+  expect((error as GitHubError).code).toBe("oversize")
+})
+
+test("document accepts a board above the old 2 MB ceiling and still refuses past the new limit", () => {
+  const { remote } = fixture()
+  const text = " ".repeat(3 * 1024 * 1024) + JSON.stringify(remote.value)
+  expect(Buffer.byteLength(text)).toBeGreaterThan(2 * 1024 * 1024)
+  expect(validateRemote(text, { boardId })).not.toHaveProperty("error")
+  expect(validateRemote("é".repeat(MAX_REMOTE_BYTES / 2 + 1), { boardId })).toEqual({ error: "oversize" })
 })
 
 test("document rejects corrupt, wrong version/ID, oversized and invalid UTF-8 without echoing payload", () => {
@@ -486,7 +755,13 @@ test("publishes exact IDs for applied and conflicted ops; new conflicts survive 
   const prior = { ...remote, value: { ...remote.value, conflicts: older } }
   const s = script([[endpoint, metadata()], ["graphql", lookup(first)], ["graphql", success]])
   queue[0] = op(4, "First", "Accepted")
-  const result = await publish(s.transport, config, [...queue].reverse().concat(queue[0]!), prior)
+  let outgoing = ""
+  const result = await publish({ commit: async (repo, request) => {
+    if (request.text === undefined) throw new Error("Expected a single board document")
+    outgoing = request.text
+    return s.transport.commit(repo, request)
+  } }, config, [...queue].reverse().concat(queue[0]!), prior)
+  expect(result.nextDocument).toEqual(valid(outgoing))
   expect(result.nextDocument.accepted).toEqual({ "replica-a": { ids: queue.map((p) => p.id) } })
   expect(result.nextDocument.board.cards[0]?.title).toBe("Accepted")
   expect(result.applied).toEqual(["replica-a:4"])

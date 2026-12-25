@@ -118,6 +118,20 @@ describe("Kanban planning registration", () => {
     expect(skills[0].content).toStartWith("# Plan accountability")
   })
 
+  test("an agent that may not run delivery_check is not told to run it; its paths are still recorded", async () => {
+    const rows = new Map<string, any>()
+    const instance = await fixture({}, rows)
+    const rule = (action: string, effect: string) => ({ action, resource: "*", effect })
+    instance.agents.set("assistant", { id: "assistant", permissions: [rule("*", "deny"), rule("edit", "ask")] } as any)
+    instance.agents.set("worker", { id: "worker", permissions: [rule("*", "deny"), rule("delivery_*", "allow")] } as any)
+    for (const agent of ["assistant", "worker", "build"]) {
+      await Effect.runPromise(instance.afterTools[0]({ tool: "write", status: "completed", sessionID: agent, agent,
+        input: { path: "note.txt", content: "x" } }))
+    }
+    expect([...instance.reminders.keys()]).toEqual(["worker", "build"])
+    expect(rows.get(STATE_PREFIX + "assistant").paths).toEqual(["note.txt"])
+  })
+
   test("only registers the optional commit hook when enabled", async () => {
     expect((await fixture({ blockCommit: true })).permissionHooks).toEqual(["evaluate"])
   })

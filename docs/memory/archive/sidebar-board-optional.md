@@ -1,0 +1,9 @@
+---
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"sidebar-board-optional","title":"Keep the Board entry ordered without moving settled sidebar rows","tags":["kanban","desktop","sidebar"],"kind":"tested-lesson","updated":"2026-12-03","verified":"2026-12-17","origin":"tested-lesson","sources":["src/sidebar-entry.tsx","src/sidebar-place.ts","src/sidebar-place.test.ts","tests/gui_smoke.test.mjs","README.md"],"claims":[{"id":"board-panel-visibility","type":"tested-lesson","evidence":["src/sidebar-entry.tsx","tests/gui_smoke.test.mjs","README.md"],"review":{"basis":"tested-lesson","reference":"Kanban compiled mocked checks cover panel visibility, pressed state, header count, label and disposal"}},{"id":"board-sidebar-order","type":"tested-lesson","evidence":["src/sidebar-place.ts","src/sidebar-place.test.ts"],"review":{"basis":"tested-lesson","reference":"Moving Automations in the same container failed before the fix and passes with predecessor-based placement"}}]}
+---
+
+# Keep the Board entry ordered without moving settled sidebar rows
+
+The host does not register plugin sidebar rows. Board is optional and belongs in the ordered group directly below Automations; it is absent if the host row is absent. An app redraw can move Automations within its existing container, so shared parentage alone does not prove placement. Find the current correct predecessor and move the entry only when needed, so observers do not keep moving settled rows.
+
+The sidebar toggle follows the session panel's visible state; other entry points remain available. The icon-only chat header keeps the Board name in the tooltip and accessible name, and shows a count only when cards are open. The same button stays mounted as the count crosses zero, so keyboard focus is preserved. Injected document and host tests check these behaviors without asserting native Desktop placement.

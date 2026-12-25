@@ -1,0 +1,132 @@
+# Board hooks — VF-13 design
+
+This is the implementation contract, not a list of installed features.
+Owner decisions: card `mxt1j7i4-as-5dratf`, comments `mxt1lti7-aw-8xws0h`
+and `mxtpf1jm-1k-06eeg8`. Entering Review starts Reviewer automatically.
+Outbound webhooks start off and require an owner setting.
+
+## From a change to a run
+
+Store hooks per board with its revision. Each has an ID, name, enabled flag,
+optional starter identity, trigger, conditions, ordered actions and limits.
+Only a successful server commit produces events. Compare the previous and
+committed snapshots, never optimistic UI edits. Queue actions after releasing
+the writer lock and recheck permissions and the current card before acting.
+
+| Event | Match |
+| --- | --- |
+| `card.created` | New ID |
+| `card.moved` | Column ID changed; optional from and to filters |
+| `card.done`, `card.reopened` | Crossed the Done boundary in either direction |
+| `card.assigned`, `card.commented` | Assignee changed or new comment ID |
+| `subtask.added` | New parent relationship, including an epic gaining a child |
+| `epic.childrenDone` | Nonempty child set first becomes entirely Done |
+| `card.due` | Due instant reached; persist one occurrence per card and due date |
+
+While the project server is loaded, a one-minute scan checks enabled due
+rules against midnight UTC, including past dates after a restart. The server
+saves the card and date alongside queued actions before dispatch. Changing
+the due date prevents pending actions for the previous date from running.
+The scan stops when the project server unloads.
+
+`notify` writes the supplied text to the local board inbox for the assignee
+(or Board if unassigned). It advances the saved action cursor with the inbox
+entry. It does not send email or show a system notification.
+
+All specified filters must match: type, column, priority, assignee, label,
+parent presence and parent type. A dry run explains matches and skips without
+mutating cards, dispatching agents, consuming budget or contacting a URL.
+
+## Actions and safeguards
+
+Use normal board operations for move, set-field, comment and create-subtask.
+Notify through the local inbox. Dispatch an authorized agent or automation through
+the host in a new or explicitly linked project chat. Treat card content as
+data, not authority. Never turn a card into a shell command. Webhooks require
+HTTPS and explicit opt-in in Kanban Settings, not an agent-controlled flag.
+Reject credentials in URLs and redirects; bound time and payload and log each
+attempt without storing secrets or response bodies.
+
+Carry the originating hook IDs through follow-on mutations. Skip any repeat
+in the same chain and stop after three hook invocations along a branch.
+Keep the newest 200 run records per board: hook, event, card, outcome,
+duration, token usage when available and a safe explanation of errors or skips.
+Failure does not undo the original board edit.
+
+## Starter pipeline
+
+Seed once at first board creation. Disabling or deleting survives reopening.
+An explicit **Add default hooks** restores missing starters without duplicates.
+
+The agents these hooks call ship in `assets/agents/` and are registered by
+`src/agents.ts`. They write no file. The host applies the user's agent files
+after plugins, so the plugin reserves each name first and completes last
+only an agent without a prompt and a description. A user's or project's own
+agent stays as written, a disabled one stays away, and a model set for ours
+is kept. The host tells `reviewer` and `Reviewer` apart: an entry under
+another spelling with neither a prompt nor a description is read as settings
+for the real agent, not as an agent that replaces it. Reviewer denies every tool except reading, searching, web
+lookups, skills and `kanban.list`/`kanban.get`. A global rule cannot widen that; a rule under
+`agents.Reviewer.permissions` can, because it is the user's explicit choice.
+
+* **Review gate** runs Reviewer only on entry into Review, using the current
+  delivery comment and changed paths. Post its verdict on that delivery.
+  Never reuse an old verdict after a new delivery or mark Done on dispatch.
+  Before sending, the server records the verified Reviewer chat and the
+  host-generated message ID it will use for the prompt. If that write
+  fails, no prompt is sent and re-entering Review can try again. A lost
+  response never triggers an automatic resend. On a fresh Review entry,
+  a verified, still-empty Reviewer chat can resume with its original
+  message ID after permission checks. Any message prevents resubmission.
+  The project scanner checks up to four pending Reviewer chats per tick
+  for completed replies, including when the idle event was missed. It
+  applies the same identity, prompt and delivery checks as the idle handler.
+
+Select **Test** on a saved hook or in its editor, choose a sample card
+and press **Test**. The preview uses the saved revision, not draft edits.
+It leaves the draft, board and history untouched. Run history shows the
+event, card, start time, duration, outcome, reason and chat ID when present.
+For verified Reviewer replies with usage on every assistant message, the
+token count sums reported input and output. Missing counts are omitted.
+
+Dry runs distinguish a trigger match (`status`) from whether actions can
+run (`execution`). `blockedActions` includes missing grants, unapproved
+webhook URLs and moves to protected columns. `runtimeChecks` identifies
+permissions such as `kanban.run-agent` that cannot be asserted without
+potentially prompting. An unchecked action is not an approval.
+* **Memory** and **Docs** consider Done transitions for every card type.
+  Skip state-only changes. Use delivery evidence of changed behaviour,
+  decisions or documentation, deduplicate work already covered by children
+  and apply a per-board hourly dispatch limit before starting an agent.
+  Batch consolidation and trimming at `epic.childrenDone` or an index-size
+  threshold, not on each subtask. Log budget skips separately from failures.
+
+## Controls
+
+The Kanban tools `hooks_list`, `hooks_get`, `hooks_create`, `hooks_update`,
+`hooks_enable`, `hooks_delete`, `hooks_test` and `hooks_runs` use the same
+server validation as the editor. Test means dry run. Check board and action
+permissions independently; editing a hook grants no new rights.
+
+`run-agent` requires a board grant and a fresh `kanban.run-agent` permission
+check against the session that saved the rule. A `new` target creates a
+project chat. `linked` requires exactly one local link and verifies its ID,
+project, directory and active agent. There is no fallback to a new chat.
+Use `{{card.id}}`, `{{card.title}}` and `{{event}}` as references. Values
+are sent separately as untrusted JSON, not interpolated into instructions.
+When the queue is empty, the scanner drops expired job reservations and
+superseded deliveries. It keeps the last hour of activity, unresolved
+Reviewer prompts, and current delivery and child-batch identities so
+reopening a card does not repeat work on unchanged evidence.
+
+The 12-per-hour board budget includes starters. A persisted job/action
+reservation prevents a second prompt after a lost response. An unconfirmed
+dispatch fails the run and stops later actions; inspect the chat before
+starting another run. A receipt confirms submission, not task completion.
+
+Desktop 2.6 uses the Psychoscript panel. In **Hooks**, lay out board columns
+as stages with trigger → conditions → actions on the watched transition.
+Selecting a hook opens its editor with enable, test, save and delete controls.
+History shows outcomes and reasons. Stack stages at narrow widths, label
+icon controls on hover, and distinguish loading, empty and failed states.
+Use the OpenCode visual design checklist in light and dark themes.

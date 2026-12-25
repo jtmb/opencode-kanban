@@ -1,6 +1,11 @@
 /**
  * Multi-project sync library: one private repository, one board file per project,
- * all on the repository's default branch.
+ * on the repository's default branch.
+ *
+ * The default-branch rule is the default, not the only rule: an internal
+ * repo-local policy may explicitly place the same layout on the dedicated
+ * `kanban/data` branch behind the fixed `.kanban/` transport. It is never
+ * inferred from a branch name and never weakens the default for other callers.
  *
  * The file layout and its pure rules live in `layout.ts`. This module owns the
  * reading and writing: the schema-2 board document, the atomic index-plus-board
@@ -21,20 +26,23 @@
 import { randomUUID } from "node:crypto"
 import { emptyBoard } from "../model"
 import { validateConfig, type SyncConfig } from "./config"
-import { GitHubError, normalizeRemoteMoveNames, validateRemote, type CommitRequest, type GitHubTransport } from "./github"
+import { GitHubError, MAX_REMOTE_BYTES, normalizeRemoteMoveNames, validateRemote, type CommitRequest, type GitHubTransport } from "./github"
 import {
-  ARCHIVE_DIR, BOARD_DIR, INDEX_PATH, addProject, archiveProject, archivedById, emptyIndex, encodeIndex, entryById, fileFor, isoStamp,
+  ARCHIVE_DIR, BOARD_DIR, INDEX_PATH, LEGACY_PATH, addProject, archiveProject, archivedById, emptyIndex, encodeIndex, entryById, fileFor, isoStamp,
   migrateEntrySlug, parseIndex, renameProject, slugFromFile, takenSlugs, type ArchivedEntry, type BoardIndex,
   type IndexEntry, type ProjectRef,
 } from "./layout"
-import { cleanValue, equal, order, projectBoard, stableStringify, type SharedBoard } from "./projection"
+import { NestedLayoutError, nestedLayoutPaths } from "./nested-layout"
+import { isCleanJson, equal, order, projectBoard, stableStringify, type SharedBoard } from "./projection"
+import { KANBAN_DATA_BRANCH, repoLocalScope } from "./repo-local-remote"
 import type { Accepted } from "./receipts"
 import type { Conflict } from "./changes"
 import { allAccepted, loadBoardEpochs, MAX_BOARD_EPOCHS, preservesReceipts } from "./epochs"
 
-export const BOARD_FILE_MAX = 2 * 1024 * 1024
-export const LEGACY_PATH = "board.json"
-
+// The board file and the wire document share one size rule; a file that the
+// library accepts must also pass `validateRemote` and fit one atomic commit.
+export const BOARD_FILE_MAX = MAX_REMOTE_BYTES
+export { LEGACY_PATH }
 export type BoardFile = {
   schema: 2
   projectId: string
@@ -54,7 +62,7 @@ export type LibraryErrorCode =
   | "index_missing" | "index_invalid" | "legacy_layout" | "legacy_invalid" | "unknown_project"
   | "already_archived" | "archived" | "duplicate_name" | "duplicate_id" | "too_many"
   | "version_conflict" | "repository_changed" | "board_missing" | "board_invalid" | "inconsistent" | "unsafe" | "unsafe_file"
-  | "not_default_branch"
+  | "not_default_branch" | "oversize"
 
 const messages: Record<LibraryErrorCode, string> = {
   index_missing: "This repository has no Kanban board index on the selected branch.",
@@ -74,6 +82,7 @@ const messages: Record<LibraryErrorCode, string> = {
   board_invalid: "The shared board file is unreadable or unsafe. Nothing was changed.",
   inconsistent: "The index and the board file disagree. Nothing was changed.",
   unsafe: "The shared board data is unsafe to publish.",
+  oversize: "This board is larger than the sync size limit. Nothing was published; queued edits are still saved locally.",
   unsafe_file: "The index names a file that is not a safe board path. Nothing was changed.",
 }
 
@@ -117,7 +126,7 @@ export function validateBoardFile(bytes: string | Uint8Array, expected: { projec
   if (doc.schema !== 2) return { error: "schema" }
   if (doc.projectId !== expected.projectId) return { error: "project" }
   if (!safeLabel(doc.projectName, 200) || !version(doc.version) || !isoStamp(doc.updatedAt)) return { error: "version" }
-  try { if (!equal(doc, cleanValue(doc))) return { error: "unsafe" } } catch { return { error: "unsafe" } }
+  try { if (!isCleanJson(doc)) return { error: "unsafe" } } catch { return { error: "unsafe" } }
   const checked = validateRemote(stableStringify(wireDocument(doc as unknown as BoardFile)), { boardId: doc.boardId as string })
   if ("error" in checked) return { error: checked.error === "schema" ? "schema" : "unsafe" }
   if (checked.value.boardId !== doc.boardId) return { error: "unsafe" }
@@ -131,7 +140,7 @@ export function validateBoardFile(bytes: string | Uint8Array, expected: { projec
 
 export function encodeBoardFile(file: BoardFile): string {
   const checked = validateBoardFile(stableStringify(file), { projectId: file.projectId })
-  if ("error" in checked) throw new BoardLibraryError("unsafe")
+  if ("error" in checked) throw new BoardLibraryError(checked.error === "oversize" ? "oversize" : "unsafe")
   return stableStringify(checked.value)
 }
 
@@ -144,6 +153,94 @@ export type NewBoard = {
   updatedAt?: string
 }
 
+const REPO_LOCAL_POLICY = Symbol("kanban.repo-local-branch-policy")
+
+/**
+ * Explicit branch policy for the layout and the library.
+ *
+ * Omitting it (or `{ kind: "default" }`) keeps the long-standing rule: a board
+ * branch must be the repository's default branch. The `repo-local` variant is
+ * an internal, source-only policy for the dedicated `.kanban/` transport: board
+ * data lives on `kanban/data`, which is by definition not the default branch.
+ * It is never inferred from a branch name. Only `repoLocalBranchPolicy` can
+ * create one, and it pins the exact transport object it verified, so an
+ * approved policy cannot be moved to a different transport.
+ */
+export type BranchPolicy =
+  | { kind: "default" }
+  | {
+      kind: "repo-local"
+      readonly [REPO_LOCAL_POLICY]: true
+      /** The exact transport whose `.kanban/` scope was verified. */
+      transport: object
+      /** The approved repository identity. */
+      repo: SyncConfig["repo"]
+      /** The dedicated data branch; always `kanban/data`. */
+      branch: string
+      /** The repository's real default branch; never the data branch. */
+      defaultBranch: string
+    }
+
+/**
+ * Explicitly approve one repository-local `.kanban/` transport for the
+ * dedicated `kanban/data` branch.
+ *
+ * A settings entry alone cannot grant this policy. The transport must be the exact object
+ * produced by `repoLocalTransport` (verified by identity, never by behaviour),
+ * and its repository metadata must report a real default branch that is not
+ * the data branch. The metadata default, not a caller claim, becomes the
+ * policy's default branch.
+ */
+export async function repoLocalBranchPolicy(input: {
+  transport: Pick<GitHubTransport, "repo">
+  repo: SyncConfig["repo"]
+  branch: string
+  /** Optional caller expectation; it must equal the metadata default branch. */
+  defaultBranch?: string
+}): Promise<BranchPolicy> {
+  const { transport, repo, branch } = input
+  if (branch !== KANBAN_DATA_BRANCH) throw new BoardLibraryError("unsafe")
+  const scope = repoLocalScope(transport)
+  if (!scope || scope.branch !== branch ||
+      scope.repo.id !== repo.id || scope.repo.nameWithOwner.toLowerCase() !== repo.nameWithOwner.toLowerCase()) {
+    throw new BoardLibraryError("unsafe")
+  }
+  // The scoped boundary's own metadata check refuses a private-invalid repo or
+  // a data branch that is the repository default. Trust that answer, not the caller.
+  let metadata: Awaited<ReturnType<typeof transport.repo>>
+  try {
+    metadata = await transport.repo(repo)
+  } catch {
+    throw new BoardLibraryError("unsafe")
+  }
+  const defaultBranch = metadata?.defaultBranch
+  if (!defaultBranch || defaultBranch === branch) throw new BoardLibraryError("unsafe")
+  if (input.defaultBranch !== undefined && input.defaultBranch !== defaultBranch) {
+    throw new BoardLibraryError("unsafe")
+  }
+  return { kind: "repo-local", [REPO_LOCAL_POLICY]: true, transport, repo: { ...repo }, branch, defaultBranch }
+}
+
+/** Why an explicit branch policy is refused, or undefined when it is allowed. */
+export function branchPolicyProblem(input: {
+  policy?: BranchPolicy
+  transport: object
+  repo: SyncConfig["repo"]
+  branch: string
+  defaultBranch?: string
+}): LibraryErrorCode | undefined {
+  const { policy, transport, repo, branch, defaultBranch } = input
+  if (!policy || policy.kind === "default") {
+    return defaultBranch !== undefined && defaultBranch !== branch ? "not_default_branch" : undefined
+  }
+  if (policy[REPO_LOCAL_POLICY] !== true || policy.transport !== transport) return "unsafe"
+  if (policy.repo.id !== repo.id || policy.repo.nameWithOwner.toLowerCase() !== repo.nameWithOwner.toLowerCase()) return "unsafe"
+  if (policy.branch !== branch || policy.branch !== KANBAN_DATA_BRANCH) return "unsafe"
+  if (!policy.defaultBranch || policy.defaultBranch === policy.branch) return "unsafe"
+  if (defaultBranch !== undefined && defaultBranch !== policy.defaultBranch) return "unsafe"
+  return undefined
+}
+
 export type LibraryDependencies = {
   transport: Pick<GitHubTransport, "head" | "read" | "commit"> & { list?: GitHubTransport["list"] }
   repo: SyncConfig["repo"]
@@ -153,6 +250,11 @@ export type LibraryDependencies = {
   legacyPath?: string
   /** The repository's default branch, when the caller has already looked it up. */
   defaultBranch?: string
+  /**
+   * Explicit branch policy. Omitted is the existing default-branch-only rule;
+   * `repo-local` is the internal `.kanban/` policy and is never inferred.
+   */
+  branchPolicy?: BranchPolicy
 }
 
 const bump = (stamp: string, next: string) => next > stamp ? next : stamp
@@ -177,11 +279,14 @@ export function boardLibrary(deps: LibraryDependencies) {
   const now = deps.now ?? (() => new Date().toISOString())
   const makeBoardId = deps.makeBoardId ?? randomUUID
   const legacyPath = deps.legacyPath ?? LEGACY_PATH
-  // Every board lives on the default branch. A caller that knows the default branch
-  // cannot quietly point the library at a feature branch instead.
-  if (deps.defaultBranch !== undefined && deps.defaultBranch !== branch) {
-    throw new BoardLibraryError("not_default_branch")
-  }
+  // Default-branch-only stays the default. The one explicit exception is the
+  // internal repo-local policy, which must name this exact transport, this
+  // branch, and the repository's real (different) default branch.
+  const policyProblem = branchPolicyProblem({
+    ...(deps.branchPolicy && { policy: deps.branchPolicy }), transport: deps.transport, repo, branch,
+    ...(deps.defaultBranch !== undefined && { defaultBranch: deps.defaultBranch }),
+  })
+  if (policyProblem) throw new BoardLibraryError(policyProblem)
 
   async function head(): Promise<string> {
     const at = await deps.transport.head(repo, branch).catch(mapError)
@@ -259,6 +364,17 @@ export function boardLibrary(deps: LibraryDependencies) {
       return undefined
     }
   }
+  /**
+   * Refuse a root write beside a layout already published under `.kanban/` at
+   * this exact head. The shared guard keeps the approved-checkout and moved
+   * wrappers on their own identity and branch, reads both markers exactly
+   * (also without a listing), and treats contradictory listing evidence as a
+   * refusal, never as absence.
+   */
+  const refuseNested = async (at: string): Promise<void> => {
+    const paths = await nestedLayoutPaths({ transport: deps.transport, repo, branch }, at)
+    if (paths.length) throw new NestedLayoutError(paths)
+  }
 
   return {
     branch,
@@ -275,6 +391,9 @@ export function boardLibrary(deps: LibraryDependencies) {
      */
     async create(input: NewBoard): Promise<{ entry: IndexEntry; file: BoardFile; head: string; created: boolean }> {
       const current = await snapshot()
+      // A root registration must not grow a second layout beside one already
+      // published under `.kanban/`. This is the same guard the wired Seed uses.
+      await refuseNested(current.head)
       const at = now()
       const index = current.index ?? emptyIndex(at)
       const existing = entryById(index, input.project.id)
@@ -405,6 +524,10 @@ export function boardLibrary(deps: LibraryDependencies) {
       // The target branch may itself be the old layout; migration is the one operation
       // allowed to look past that, and it still writes only the new layout.
       const current = await snapshot(true)
+      // Migration writes the root layout. A layout already under `.kanban/` at
+      // this head means the owner must Join it instead of growing a second one,
+      // whether or not a root index also exists.
+      await refuseNested(current.head)
       const at = now()
       const index = current.index ?? emptyIndex(at)
       const existing = entryById(index, input.project.id)

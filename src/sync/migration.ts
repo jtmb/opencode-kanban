@@ -1,8 +1,9 @@
 import { commitId, syncIdentifier, validateConfig, type BoundSyncConfig } from "./config"
 import { GitHubError, MAX_COMMIT_BYTES, MAX_COMMIT_FILES, replayPending, validateRemote, type FileChange, type GitHubTransport, type RemoteDocument } from "./github"
 import { allAccepted, appendEpochs, loadBoardEpochs, preservesReceipts, splitAccepted } from "./epochs"
-import { BOARD_DIR, INDEX_PATH, addProject, emptyIndex, encodeIndex, entryById, parseIndex } from "./layout"
-import { LEGACY_PATH, encodeBoardFile, validateBoardFile, wireDocument } from "./library"
+import { BOARD_DIR, INDEX_PATH, LEGACY_PATH, addProject, emptyIndex, encodeIndex, entryById, parseIndex } from "./layout"
+import { encodeBoardFile, validateBoardFile, wireDocument } from "./library"
+import { NestedLayoutError, nestedLayoutPaths } from "./nested-layout"
 import { fingerprint, stableStringify } from "./projection"
 import { MAX_ACCEPTED_IDS, operationId, receiptFor, type Accepted } from "./receipts"
 import type { PendingOp } from "./changes"
@@ -49,6 +50,11 @@ export async function migrateLegacyQueue(
   if (metadata.defaultBranch !== branch) throw new GitHubError("not_default_branch")
   const head = await transport.head(repo, branch)
   if (!head || !commitId(head)) throw new GitHubError("missing")
+  // A migration writes the root layout (index, board and legacy tombstone). A
+  // layout already under `.kanban/` at this head means the owner must Join it
+  // instead; refuse before any plan, backup or write is prepared.
+  const nested = await nestedLayoutPaths({ transport, repo, branch }, head)
+  if (nested.length) throw new NestedLayoutError(nested)
   if (receiptHead && receiptHead !== head) await transport.assertDescendant(repo, receiptHead, head)
   const backupBranch = `kanban-legacy-backup/${boardId}`
   const backup = await transport.head(repo, backupBranch)

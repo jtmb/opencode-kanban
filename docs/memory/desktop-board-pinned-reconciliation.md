@@ -1,0 +1,16 @@
+---
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"desktop-board-pinned-reconciliation","title":"Desktop Board refresh: events first","tags":["kanban","desktop","board","refresh","events"],"kind":"decision","updated":"2026-12-20","verified":"2026-12-20","sources":["gui/lib/session.js","gui/init.js","tests/gui_views.test.mjs","tests/gui_placement.test.mjs","tests/gui_swarm.test.mjs","docs/ARCHITECTURE.md","README.md"],"claims":[{"id":"events-fast-path","type":"decision","evidence":["gui/lib/session.js","tests/gui_views.test.mjs","docs/ARCHITECTURE.md"]},{"id":"visible-panel-single-catchup","type":"decision","evidence":["gui/lib/session.js","gui/init.js","tests/gui_views.test.mjs","docs/ARCHITECTURE.md"]},{"id":"no-header-polling","type":"decision","evidence":["gui/init.js","tests/gui_placement.test.mjs","docs/ARCHITECTURE.md"]},{"id":"initial-fallback-only","type":"decision","evidence":["gui/lib/session.js","tests/gui_views.test.mjs","docs/ARCHITECTURE.md"]},{"id":"freeze-project-and-destination","type":"decision","evidence":["gui/lib/session.js","tests/gui_views.test.mjs","docs/ARCHITECTURE.md"]},{"id":"discard-foreign-and-stale","type":"decision","evidence":["gui/lib/session.js","tests/gui_views.test.mjs"]},{"id":"recover-transient-error","type":"decision","evidence":["gui/lib/session.js","tests/gui_views.test.mjs"]}]}
+---
+
+# Desktop Board refresh: events first, 15 s catch-up, no header polling
+
+Details: `gui/lib/session.js` (`CATCH_UP_SECONDS = 15`), `gui/init.js`, `docs/ARCHITECTURE.md`, `README.md`. The legacy 2.5 `src/ui/controller.ts`/`src/gui.tsx` implementation was retired in K10; the 2.6 rules below are the parity record.
+
+- **Events are the fast path** (`events-fast-path`): an open Board re-reads when the server's `changed` event names its project with a newer version; early events wait.
+- **One visible catch-up** (`visible-panel-single-catchup`): a visible panel also reads every 15 seconds when no event arrives; one read at a time, with its own 60 s deadline, waiting while the panel last drew inactive, silent on failure and cancelled on dispose.
+- **No header polling** (`no-header-polling`): the chat header count comes from the global `index` store and is event/store-driven; opening settings or the panel starts no count read (`tests/gui_placement.test.mjs`).
+- **No fallback destination** (`initial-fallback-only`, `freeze-project-and-destination`): the legacy 2.5 second-directory fallback is not carried; 2.6 reads carry the host-resolved session directory, and a board session is fixed to its project and destination for its lifetime. A reply for another project is ignored.
+- **Discard foreign and stale** (`discard-foreign-and-stale`): both reads ignore another project's replies and versions older than the board shown (`tests/gui_views.test.mjs` slow catch-up and foreign reply cases).
+- **Recover transient error** (`recover-transient-error`): a successful catch-up of the same board clears a transient error from an event read; a failed background read stays silent and never falls back (`tests/gui_views.test.mjs`).
+
+Limits: host-stub tests cover these rules; K9 off-screen 2.6.5 captures show loading, populated and error states with synthetic data (no real concurrent-window claim).

@@ -2,6 +2,10 @@ import { expect, test } from "bun:test"
 import { randomUUID } from "node:crypto"
 import { addComment, BoardError, createCard, editComment, toggleReaction, updateCard, type Env } from "../board"
 import { emptyBoard } from "../model"
+import { moveCard } from "../board"
+import { serverHooks } from "../hooks-server"
+import { starters } from "../hooks-starters"
+import { workerStore } from "./worker"
 import { boardProjectKey, serverBoard } from "../server-board"
 import { acknowledge, addConflicts, applyRemote, BoardConflict, MissingReplicaIdentity, preparePublish, read, readConfig, reconcileBinding, resolveConflict, setConfig as saveConfig,
   write, type ServerStore, type StoredBoard } from "../server-store"
@@ -29,10 +33,10 @@ const storage = () => {
   let identity: ReplicaIdentity | undefined
   let sets = 0
   let crash = false
-  const reopen = (): ServerStore => {
-    const store: ServerStore = {
-      async get(key) { return disk.has(key) ? JSON.parse(disk.get(key)!) : undefined },
-      async set(key, value) {
+  const reopen = () => {
+    const store = {
+      async get(key: string) { return disk.has(key) ? JSON.parse(disk.get(key)!) : undefined },
+      async set(key: string, value: unknown) {
         sets++
         disk.set(key, JSON.stringify(value))
         if (crash) { crash = false; throw new Error("Interrupted after storage acknowledgment") }
@@ -47,6 +51,77 @@ const storage = () => {
   return { store: reopen(), reopen, count: () => sets, crashOnce: () => { crash = true }, clearIdentity: () => { identity = undefined } }
 }
 const load = async (store: ServerStore, key = project) => (await read(store, key))!
+
+test("persistent first join seeds removable starters without an agent host", async () => {
+  const { store } = storage()
+  const hooks = serverHooks(store, project, async () => {})
+  const worker = workerStore(store, project, installations.get(store), { enqueue: hooks.enqueue })
+  await worker.setConfig(config, { expectedVersion: 0, join: {
+    head: "first", accepted: {}, board: projectBoard(createCard(emptyBoard(), { title: "Joined" }, env()).board).board,
+  } })
+  expect((await hooks.settings()).hooks.map(h => h.id)).toEqual(["review-gate", "memory", "docs"])
+})
+
+for (const path of ["reapply", "remote", "pull"]) for (const crash of [false, true])
+test(`sync Review dispatch once: ${path}${crash ? " after interruption" : ""}`, async () => {
+  const { store, reopen, crashOnce } = storage()
+  const calls: string[] = []
+  const open = () => serverHooks(reopen(), project, async () => {}, {
+    allowed: async (_, source) => source === "ses_local", hourlyLimit: 12,
+    send: async (agent, _text, _linked, bind) => {
+      const receipt = { sessionID: "ses_review", messageID: "msg_review" }
+      await bind?.(receipt)
+      calls.push(agent)
+      return receipt
+    },
+  })
+  const hooks = open()
+  async function commit(run: () => Promise<unknown>) {
+    if (!crash) return run()
+    crashOnce()
+    await expect(run()).rejects.toThrow("Interrupted after storage acknowledgment")
+    const saved = await load(reopen())
+    expect(saved.board.cards[0]!.columnId).toBe("review")
+    expect(saved.hookQueue?.filter(job => job.hookId === "review-gate")).toHaveLength(1)
+    expect(calls).toEqual([])
+    await open().tick(Date.now())
+  }
+  const { board, card } = createCard(emptyBoard(), { title: "Change" }, env())
+  const initial = addComment(board, card.id, "Changed src/example.ts", env("Dev"), null, "delivery", "ses_local").board
+  await write(store, project, initial, 0)
+  await hooks.configure(starters(), 0, ["starter"])
+  const binding = bindingKey(await setConfig(store, project, config))
+  const base = projectBoard(initial).board
+  const worker = workerStore(store, project, installations.get(store), hooks)
+  await worker.applyRemote({ binding, expectedHead: null, head: "seed", board: base })
+  const review = moveCard(initial, card.id, "review", undefined, env("Local"))
+  if (path === "pull") {
+    const request = { expectedHead: "seed", head: "pulled", board: projectBoard(review).board, accepted: {}, conflicts: [] }
+    await commit(() => worker.reconcile(config, request))
+    await worker.reconcile(config, { ...request, expectedHead: "pulled" })
+  } else if (path === "remote") {
+    const request = { binding, expectedHead: "seed", head: "next", board: projectBoard(review).board }
+    await commit(() => worker.applyRemote(request))
+    await worker.applyRemote(request)
+  } else {
+    await write(store, project, review, (await load(store)).version, date)
+    const other = projectBoard(moveCard(initial, card.id, "in_progress", undefined, env("Other"))).board
+    const winner = applyOps(base, [...append(diffBoards(base, other)), ...(await load(store)).sync!.pending])
+    await worker.applyRemote({ binding, expectedHead: "seed", head: "next", board: winner.board,
+      conflicts: winner.conflicts, opIds: [...winner.applied, ...winner.conflicts.map(c => c.opId)] })
+    const current = await load(store)
+    expect(current.sync!.conflicts).toHaveLength(1)
+    expect(calls).toEqual([])
+    const panel = serverBoard(store, async () => {}, undefined, hooks)
+    await commit(() => panel.mutate({ projectID: project, actor: "Owner" }, { kind: "resolveSyncConflict",
+      id: current.sync!.conflicts[0]!.id, action: "reapply" }, current.version))
+  }
+  expect((await load(store)).board.cards[0]!.columnId).toBe("review")
+  expect(calls).toEqual(["Reviewer"])
+  await hooks.committed(project)
+  expect(calls).toEqual(["Reviewer"])
+  expect((await load(store)).hookQueue ?? []).toEqual([])
+})
 const append = (ops: ReturnType<typeof diffBoards>, actor = "replica-b"): PendingOp[] => ops.map((op, i) =>
   ({ ...op, id: `${actor}:${i + 1}`, seq: i + 1, actor, createdAt: date }))
 const opId = (replica: string, seq: number) => expect.stringMatching(new RegExp(`^${replica}:${seq}:[a-z0-9-]{8,}$`))
@@ -381,6 +456,47 @@ test("secret writes never become deletion or plaintext pending data; a cleaned e
   const clean = (await load(store)).sync!.pending
   expect(clean.find((o) => o.kind === "card.update")).toMatchObject({ before: "Safe prior", after: "Safe replacement" })
   expect(JSON.stringify(clean).includes(synthetic)).toBe(false)
+})
+
+test("only the most recent private backups are kept, and the trim is persisted", async () => {
+  const { store } = storage()
+  const backups = [1, 2, 3, 4, 5].map((i) => ({ doc: `"backup-${i}"`, quarantined: [], rewrittenTexts: 0 }))
+  await store.set(`board.${project}`, { doc: JSON.stringify(emptyBoard()), version: 1, sync: {
+    pending: [], conflicts: [], receipt: { head: null, opIds: [] }, nextSeq: 1, recovery: [], resolvedConflicts: [],
+    quarantined: [], privateBackups: backups,
+  } } as StoredBoard)
+  const loaded = await load(store)
+  expect(loaded.sync?.privateBackups.map((backup) => backup.doc)).toEqual(['"backup-3"', '"backup-4"', '"backup-5"'])
+  await write(store, project, loaded.board, loaded.version)
+  const saved = (await store.get(`board.${project}`)) as StoredBoard
+  expect(saved.sync?.privateBackups).toHaveLength(3)
+  expect(saved.sync?.privateBackups.map((backup) => backup.doc)).toEqual(['"backup-3"', '"backup-4"', '"backup-5"'])
+})
+
+test("a rebind that pushes a backup still persists at most three", async () => {
+  const { store } = storage()
+  const created = createCard(emptyBoard(), { title: "Existing", description: "Safe prior" }, env())
+  await write(store, project, created.board, 0)
+  const saved = await setConfig(store, project, config)
+  const binding = bindingKey(saved)
+  await applyRemote(store, project, { binding, expectedHead: null, head: "seed", board: projectBoard(created.board).board })
+  const seeded = (await store.get(`board.${project}`)) as StoredBoard
+  const backups = [1, 2, 3].map((i) => ({ doc: `"backup-${i}"`, quarantined: [], rewrittenTexts: 0 }))
+  await store.set(`board.${project}`, {
+    ...seeded, sync: { ...seeded.sync!, privateBackups: backups },
+  } as StoredBoard)
+  const prior = await load(store)
+  const synthetic = "ghp_" + "b".repeat(36)
+  await write(store, project, updateCard(prior.board, created.card.id, { description: synthetic }, env("Local")), prior.version)
+  const now = await load(store)
+  await reconcileBinding(store, project, config, {
+    head: "verified", expectedHead: now.sync!.receipt.head, board: projectBoard(created.board).board,
+    accepted: now.sync!.accepted ?? {}, conflicts: [],
+  }, undefined, installations.get(store))
+  const after = (await store.get(`board.${project}`)) as StoredBoard
+  expect(after.sync?.privateBackups).toHaveLength(3)
+  expect(after.sync?.privateBackups.some((backup) => backup.doc.includes(synthetic))).toBe(true)
+  expect(after.sync?.privateBackups.some((backup) => backup.doc === '"backup-1"')).toBe(false)
 })
 
 test("reconciliation archives local-only quarantined originals without echoing them or a deletion", async () => {

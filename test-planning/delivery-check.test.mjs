@@ -934,6 +934,42 @@ test("absent decision fails: a declared decision with no memory claim", async ()
   })
 })
 
+// 08.5 (Veyra card 08): decisions are checked only when declared. Omitting the field or passing []
+// passes with no decision gate at all; this pins that behaviour so a change to it is deliberate.
+test("omitted and empty decisions pass without any decision gate", async () => {
+  const root = memoryFixture("decision-omitted")
+  try {
+    for (const decisions of [undefined, []]) {
+      const input = { behaviour: "changed the app", docs: ["docs/guide.md"], check: CHECK, checkStatus: 0, checkLog: freshLog(root) }
+      if (decisions) input.decisions = decisions
+      const result = await checks.checkDelivery({ root, changed: ["src/app.js", "docs/guide.md"], input })
+      assert.equal(result.ok, true, JSON.stringify(codes(result)))
+      assert.deepEqual(result.decisions, [])
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a superseded, archived or merged note fails by its lifecycle state even though its file, index row and hash are intact", async () => {
+  const root = memoryFixture("decision-superseded")
+  try {
+    for (const state of ["superseded", "archived", "merged"]) {
+      write(path.join(root, "docs", "memory", "lifecycle.json"), `${JSON.stringify({ notes: { "test-note": { state } } })}\n`)
+      const result = await checks.checkDelivery({
+        root,
+        changed: ["src/app.js", "docs/guide.md"],
+        input: { behaviour: "changed the app", docs: ["docs/guide.md"], decisions: ["test-note"], check: CHECK, checkStatus: 0, checkLog: freshLog(root) },
+      })
+      assert.equal(result.ok, false)
+      assert.deepEqual(codes(result), [`decision-${state}`])
+      assert.deepEqual(result.decisions, [{ id: "test-note", state }])
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("present decision passes: note, index and provenance agree", async () => {
   const root = memoryFixture("decision-present")
   try {

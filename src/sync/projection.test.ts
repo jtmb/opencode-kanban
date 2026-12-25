@@ -3,12 +3,40 @@ import { addComment, addFieldDef, createCard, linkSession, moveCard, type Env } 
 import { emptyBoard } from "../model"
 import { safeConflict } from "./changes"
 import { encodeRemote, validateRemote } from "./github"
-import { cleanValue, projectBoard, safeText, stableStringify } from "./projection"
+import { cleanValue, equal, isCleanJson, projectBoard, safeText, stableStringify } from "./projection"
 
 const env = (): Env => {
   let id = 0
   return { id: () => `entry-${++id}`, actor: "Author", now: () => "2026-11-27T00:00:00.000Z" }
 }
+
+test("direct screening agrees with the full clean-and-compare check on parsed JSON", () => {
+  const accepts = (check: () => boolean) => {
+    try { return check() } catch { return false }
+  }
+  for (const input of [
+    emptyBoard().columns, [null, false, 1, "Résumé 📎", { title: "public" }],
+    { nested: [{ "session-id": null }] }, { notifications: [] }, { body: "ses_local123" },
+    { "/home/alex/private": 1 }, { body: "https://example.org/?next=%252Fhome%252Falex%252Ffile" },
+    { payload: [{ note: `ghp_${"z".repeat(36)}` }] },
+  ]) {
+    const value = JSON.parse(JSON.stringify(input))
+    expect(accepts(() => isCleanJson(value))).toBe(accepts(() => equal(value, cleanValue(value))))
+  }
+})
+
+test("plain descriptions still screen sessions and scan literal and encoded path suffixes", () => {
+  const prose = "Résumé — check results. ".repeat(256)
+  expect(safeText(prose)).toBe(prose)
+  const literal = "📎 /home/alex/project/a.md and https://example.org/home/alex?q=/home/alex/private#x"
+  const expected = "📎 a.md and https://example.org/home/alex?q=[local path omitted]#x"
+  expect(safeText(literal, "/home/alex/project")).toBe(expected)
+  expect(safeText(literal + " 50%", "/home/alex/project")).toBe(expected + " 50%")
+  expect(cleanValue(prose + "ses_local123")).toBe(prose + "[local session omitted]")
+  for (const suffix of ["/home/alex/file", "C:\\Users\\alex\\file", "%252Fhome%252Falex%252Ffile"]) {
+    expect(safeText(prose + suffix)).toBe(prose + "[local path omitted]")
+  }
+})
 
 test("projection shares business data and activity, never shared-session, notification or proof fields", () => {
   const clock = env()

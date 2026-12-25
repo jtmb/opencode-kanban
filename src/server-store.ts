@@ -35,7 +35,21 @@ export type SyncState = {
   sendThrough?: number
   undo?: { doc: string; version: number; actor: string; opIds: string[]; startSeq: number; head: string | null; captured: SharedBoard }
 }
-export type StoredBoard = { doc: string; version: number; legacyImported?: boolean; sync?: SyncState }
+export type HookWork = {
+  id: string; revision: number; hookId: string; event: import("./hooks-events").BoardEvent
+  chain: string[]; cursor: number
+}
+type DueStamp = { cardId: string; dueDate: string }
+export type StoredBoard = { doc: string; version: number; legacyImported?: boolean; sync?: SyncState; hookQueue?: HookWork[]; hookDue?: DueStamp[] }
+export type QueueEdit = (existing: readonly HookWork[], before: Board, after: Board) => Promise<HookWork[]>
+/** A private backup is a full board copy. Recovery needs the recent originals, not the whole history. */
+export const MAX_PRIVATE_BACKUPS = 3
+const trimPrivateBackups = (sync: SyncState | undefined) => {
+  if (sync && Array.isArray(sync.privateBackups) && sync.privateBackups.length > MAX_PRIVATE_BACKUPS) {
+    sync.privateBackups = sync.privateBackups.slice(-MAX_PRIVATE_BACKUPS)
+  }
+  return sync
+}
 export interface ServerStore {
   get(key: string): Promise<unknown>
   set(key: string, value: StoredBoard): Promise<void>
@@ -67,19 +81,49 @@ export function requireReplica(config: SyncConfig): BoundSyncConfig {
   return { ...config, replica: { id, name: config.replica.name } }
 }
 
-export async function read(store: ServerStore, projectID: string) {
-  const value = await store.get(keyFor(projectID))
+function decodeEntry(value: unknown) {
   if (value === undefined) return undefined
-  const { doc, version, legacyImported, sync } = (value ?? {}) as Partial<StoredBoard>
+  const { doc, version, legacyImported, sync, hookQueue, hookDue } = (value ?? {}) as Partial<StoredBoard>
   if (typeof doc !== "string" || typeof version !== "number" || !Number.isSafeInteger(version) || version < 1) {
     throw new BoardError("The server's saved board entry is invalid.")
   }
-  return { doc, version, legacyImported: legacyImported === true, ...(sync && { sync: structuredClone(sync) }), ...decodeBoard(doc) }
+  return { doc, version, legacyImported: legacyImported === true, sync, ...(hookQueue && { hookQueue }), ...(hookDue && { hookDue }), ...decodeBoard(doc) }
+}
+
+// A panel never consumes private sync state. Check the revision before parsing the document.
+export async function panelEntry(store: ServerStore, projectID: string, known?: number) {
+  const raw = await store.get(keyFor(projectID))
+  if (known !== undefined && known > 0 && (raw as StoredBoard | undefined)?.version === known) return undefined
+  return decodeEntry(raw)
+}
+
+export async function read(store: ServerStore, projectID: string) {
+  const entry = decodeEntry(await store.get(keyFor(projectID)))
+  if (!entry) return undefined
+  const { sync, ...board } = entry
+  return { ...board, ...(sync && { sync: structuredClone(trimPrivateBackups(sync)) }) }
+}
+
+// The store may lend us its own objects. Snapshot only the binding and shape
+// evidence before yielding to the identity and settings reads.
+export async function readMovedAuthorization(store: ServerStore, projectID: string) {
+  const sync = decodeEntry(await store.get(keyFor(projectID)))?.sync
+  if (!sync) return undefined
+  const base = sync.remote
+  return {
+    config: structuredClone(sync.config),
+    head: typeof sync.receipt?.head === "string" ? sync.receipt.head : null,
+    hasOpIds: Array.isArray(sync.receipt?.opIds),
+    hasRemoteBoard: !!base &&
+      [base.columns, base.cards, base.comments, base.activity, base.links, base.customFieldDefs].every(Array.isArray),
+  }
 }
 
 // The host provides get/set, not CAS. Serialize the compare-and-set across plugin
 // setups in this server process, including competing first writes and uploads.
-const writes = new Map<string, Promise<unknown>>()
+const writesKey = Symbol.for("opencode-kanban.store.writes.v1")
+const host = globalThis as typeof globalThis & { [writesKey]?: Map<string, Promise<unknown>> }
+const writes = host[writesKey] ??= new Map<string, Promise<unknown>>()
 async function exclusive<T>(projectID: string, fn: () => Promise<T>): Promise<T> {
   const next = (writes.get(projectID) ?? Promise.resolve()).catch(() => {}).then(fn)
   writes.set(projectID, next)
@@ -92,8 +136,39 @@ async function exclusive<T>(projectID: string, fn: () => Promise<T>): Promise<T>
 
 type Current = NonNullable<Awaited<ReturnType<typeof read>>>
 type Mutation = StoredBoard & { changed: boolean }
-const record = ({ doc, version, legacyImported, sync }: Current): StoredBoard =>
-  ({ doc, version, ...(legacyImported && { legacyImported }), ...(sync && { sync }) })
+const persisted = ({ doc, version, legacyImported, sync, hookQueue, hookDue }: StoredBoard): StoredBoard =>
+  ({ doc, version, ...(hookDue?.length && { hookDue }), ...(hookQueue?.length && { hookQueue }), ...(legacyImported && { legacyImported }), ...(sync && { sync: trimPrivateBackups(sync) }) })
+
+export function scheduleDue(store: ServerStore, projectID: string,
+  select: (board: Board, previous: DueStamp[]) => { seen: DueStamp[]; jobs: HookWork[] }) {
+  return exclusive(projectID, async () => {
+    const current = await read(store, projectID)
+    if (!current || current.error) return false
+    if (current.hookQueue?.length) return true
+    const { seen, jobs } = select(current.board, current.hookDue ?? [])
+    if (jobs.length || seen.length !== (current.hookDue?.length ?? 0)) {
+      await store.set(keyFor(projectID), persisted({ ...current, hookDue: seen, hookQueue: jobs }))
+    }
+    return jobs.length > 0
+  })
+}
+
+export function acknowledgeHook(store: ServerStore, projectID: string, id: string) {
+  return exclusive(projectID, async () => {
+    const current = await read(store, projectID)
+    if (!current || current.hookQueue?.[0]?.id !== id) throw new BoardConflict()
+    await store.set(keyFor(projectID), persisted({ ...current, hookQueue: current.hookQueue.slice(1) }))
+  })
+}
+
+// Serialize settings changes with writers that are choosing a hook revision.
+export function saveHookSettings(store: ServerStore, projectID: string, save: () => Promise<void>) {
+  return exclusive(projectID, async () => {
+    if ((await read(store, projectID))?.hookQueue?.length) throw new BoardConflict()
+    await save()
+  })
+}
+const record = (current: Current): StoredBoard => persisted(current)
 const ownCheckpoint = (checkpoints: Readonly<Record<string, number>> | undefined, id: string) =>
   checkpoints && Object.hasOwn(checkpoints, id) ? checkpoints[id]! : 0
 
@@ -118,7 +193,7 @@ function capture(sync: SyncState, before: Board, after: Board, createdAt: string
 }
 
 type PanelUndo = { actor: string; restore?: string }
-export function write(store: ServerStore, projectID: string, board: Board, expectedVersion: number, createdAt?: string, panel?: PanelUndo): Promise<StoredBoard> {
+export function write(store: ServerStore, projectID: string, board: Board, expectedVersion: number, createdAt?: string, panel?: PanelUndo, enqueue?: QueueEdit): Promise<StoredBoard> {
   return exclusive(projectID, async () => {
     const current = await read(store, projectID)
     if ((current?.version ?? 0) !== expectedVersion) throw new BoardConflict()
@@ -151,10 +226,18 @@ export function write(store: ServerStore, projectID: string, board: Board, expec
       return next
     }
     // Keep the pre-sync write contract for unbound boards.
-    if (current?.sync?.config && !current.error && equal(current.board, board)) return record(current)
+    if (current?.sync?.config && !current.error && equal(current.board, board)) {
+      if (!enqueue || !current.hookQueue?.length) return record(current)
+      // An idempotent action on a synced board can advance the queue without
+      // changing the board version or creating a sync operation.
+      const next = persisted({ ...current, hookQueue: await enqueue(current.hookQueue, current.board, board) })
+      await store.set(keyFor(projectID), next)
+      return next
+    }
     const sync = current?.sync && capture(current.sync, current.board, board, createdAt ?? new Date().toISOString(),
       panel && { doc: current.doc, version: expectedVersion + 1, actor: panel.actor })
-    const next = { doc: encodeBoard(board), version: expectedVersion + 1, ...(current?.legacyImported && { legacyImported: true }), ...(sync && { sync }) }
+    const hookQueue = enqueue ? await enqueue(current?.hookQueue ?? [], current?.board ?? emptyBoard(), board) : current?.hookQueue
+    const next = { doc: encodeBoard(board), version: expectedVersion + 1, ...(current?.hookDue && { hookDue: current.hookDue }), ...(hookQueue?.length && { hookQueue }), ...(current?.legacyImported && { legacyImported: true }), ...(sync && { sync }) }
     await store.set(keyFor(projectID), next)
     return next
   })
@@ -209,7 +292,7 @@ export function importLegacyIntoExisting(store: ServerStore, projectID: string, 
       ids.add(card.id)
       imported++
     }
-    const next = { doc: encodeBoard(board), version: current.version + 1, legacyImported: true, ...(current.sync && { sync: current.sync }) }
+    const next = { ...record(current), doc: encodeBoard(board), version: current.version + 1, legacyImported: true }
     await store.set(keyFor(projectID), next)
     return { imported, doc: next.doc, version: next.version }
   })
@@ -227,18 +310,18 @@ type BindingSetup = {
 
 /** Internal only: the caller must already have resolved the host project and confirmed Seed or Join. */
 export async function setConfig(store: ServerStore, projectID: string, input: unknown, setup?: BindingSetup,
-  installation: IdentityStore = identityStore(projectID)) {
-  return (await configure(store, projectID, input, setup, installation)).config
+  installation: IdentityStore = identityStore(projectID), enqueue?: QueueEdit) {
+  return (await configure(store, projectID, input, setup, installation, enqueue)).config
 }
 
 /** Caller has verified the private binding, ancestry, and document at head, without publishing. */
 export function reconcileBinding(store: ServerStore, projectID: string, input: SyncConfig, remote: Reconciliation,
-  checkoutOnClone?: string, installation: IdentityStore = identityStore(projectID)) {
-  return configure(store, projectID, input, { reconcile: remote, checkoutOnClone }, installation)
+  checkoutOnClone?: string, installation: IdentityStore = identityStore(projectID), enqueue?: QueueEdit) {
+  return configure(store, projectID, input, { reconcile: remote, checkoutOnClone }, installation, enqueue)
 }
 
 function configure(store: ServerStore, projectID: string, input: unknown, setup: BindingSetup | undefined,
-  installation: IdentityStore) {
+  installation: IdentityStore, enqueue?: QueueEdit) {
   return exclusive(projectID, async () => {
     const settings = validateConfig(input)
     const current = await read(store, projectID)
@@ -280,7 +363,9 @@ function configure(store: ServerStore, projectID: string, input: unknown, setup:
           Object.values(initial.accepted ?? {}).some((prior) => "floor" in prior && prior.floor !== 0)) {
         throw new ReplicaReconciliationRequired()
       }
-      if (initial.receipt.head !== pulled.head || !initial.remote || !equal(initial.accepted, pulled.accepted) ||
+      // A conditional read may already have advanced the receipt to this
+      // head. An exact read can still correct the board without new receipts.
+      if (initial.receipt.head !== pulled.head || !equal(initial.remote, pulled.board) || !equal(initial.accepted, pulled.accepted) ||
           initial.pending.some((op) => confirmedIds(initial, pulled.accepted, op.id).length)) {
         assertSharedBoard(pulled.board)
         withConflicts(initial, pulled.conflicts)
@@ -354,7 +439,12 @@ function configure(store: ServerStore, projectID: string, input: unknown, setup:
       }
     }
     if (reconciled || !priorConfig || !equal(config, priorConfig) || !established || rekeyed ||
-        initial.checkout !== priorCheckout) await store.set(keyFor(projectID), next)
+        initial.checkout !== priorCheckout) {
+      if (enqueue && next.version !== current?.version) {
+        next.hookQueue = await enqueue(current?.hookQueue ?? [], current?.board ?? emptyBoard(), decodeBoard(next.doc).board)
+      }
+      await store.set(keyFor(projectID), persisted(next))
+    }
     return { config, changedVersion: reconciled && current && next.version !== current.version ? next.version : undefined }
   })
 }
@@ -466,7 +556,7 @@ export type RemoteUpdate = {
   conflicts?: readonly Conflict[]
 } & ({ board: SharedBoard; ops?: never } | { ops: readonly PendingOp[]; board?: never })
 
-export function applyRemote(store: ServerStore, projectID: string, request: RemoteUpdate): Promise<Mutation | undefined> {
+export function applyRemote(store: ServerStore, projectID: string, request: RemoteUpdate, enqueue?: QueueEdit): Promise<Mutation | undefined> {
   return exclusive(projectID, async () => {
     const current = await read(store, projectID)
     if (!bound(current, request.binding)) return undefined
@@ -487,6 +577,7 @@ export function applyRemote(store: ServerStore, projectID: string, request: Remo
     const board = mergeWorkingCopy(current, sync)
     const changed = !!board
     const next = { ...record(current), sync, doc: board ? encodeBoard(board) : current.doc, version: current.version + Number(changed) }
+    if (board && enqueue) next.hookQueue = await enqueue(current.hookQueue ?? [], current.board, board)
     await store.set(keyFor(projectID), next)
     return { ...next, changed }
   })
@@ -523,7 +614,7 @@ export function addConflicts(store: ServerStore, projectID: string, binding: str
 
 export function resolveConflict(store: ServerStore, projectID: string, request: {
   binding: string; id: string; expectedVersion: number; action: "keep" | "reapply"; createdAt?: string
-}): Promise<Mutation | undefined> {
+}, enqueue?: QueueEdit): Promise<Mutation | undefined> {
   return exclusive(projectID, async () => {
     const current = await read(store, projectID)
     if (!bound(current, request.binding)) return undefined
@@ -550,7 +641,8 @@ export function resolveConflict(store: ServerStore, projectID: string, request: 
     nextSync.resolvedConflicts = [...sync.resolvedConflicts, conflict.id]
     const changed = board !== current.board
     if (changed) delete nextSync.undo
-    const next = { ...record(current), sync: nextSync, doc: changed ? encodeBoard(board) : current.doc, version: current.version + Number(changed) }
+    const next = { ...record(current), sync: trimPrivateBackups(nextSync), doc: changed ? encodeBoard(board) : current.doc, version: current.version + Number(changed) }
+    if (changed && enqueue) next.hookQueue = await enqueue(current.hookQueue ?? [], current.board, board)
     await store.set(keyFor(projectID), next)
     return { ...next, changed }
   })
@@ -580,4 +672,13 @@ function assertSharedBoard(board: SharedBoard) {
     throw new BoardError("The remote document is not a safe shared board.")
   }
   for (const card of board.cards) if (card.parentId) assertParent(decoded.board, card.id, card.parentId)
+}
+export function advanceAgent(store: ServerStore, projectID: string, work: HookWork) {
+  return exclusive(projectID, async () => {
+    const current = await read(store, projectID)
+    const queue = current?.hookQueue
+    const head = queue?.[0]
+    if (!current || !queue || !head || head.id !== work.id || head.cursor !== work.cursor) throw new BoardConflict()
+    await store.set(keyFor(projectID), persisted({ ...current, hookQueue: [{ ...head, cursor: head.cursor + 1 }, ...queue.slice(1)] }))
+  })
 }

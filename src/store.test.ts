@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import { createCard } from "./board"
 import { emptyBoard } from "./model"
-import { boardHandle, decodePrefs, DEFAULT_PREFS, locationKey, projectLocation, type PersistedLike } from "./store"
+import { boardHandle, decodePrefs, DEFAULT_PREFS, locationKey, pinBoard, pinnedBoard, projectLocation, type PersistedLike } from "./store"
 import { testEnv } from "./testkit"
 
 function fakeStore(initial?: { doc: string }): PersistedLike<{ doc: string }> & { writes: number } {
@@ -66,5 +66,24 @@ describe("store", () => {
     })
     expect(decodePrefs('{"subtasks":false}').subtasks).toBe(false)
     expect(decodePrefs("{bad")).toEqual(DEFAULT_PREFS)
+  })
+  test("remembered boards are opt-in, per project, and malformed entries are ignored", () => {
+    const work = { server: "sidecar", directory: "C:/work" }
+    const target = { server: "sidecar", directory: "C:/work/review/veyra-core" }
+    const other = { server: "pi", directory: "/srv/other" }
+    const base = decodePrefs(undefined)
+    expect(pinnedBoard(base, work)).toBeUndefined()
+    const pinned = pinBoard(base, work, target)
+    expect(pinnedBoard(pinned, work)).toEqual(target)
+    expect(pinnedBoard(pinned, other)).toBeUndefined()
+    expect(pinnedBoard(pinBoard(pinned, work, other), work)).toEqual(other)
+    expect(pinnedBoard(pinBoard(pinned, work), work)).toBeUndefined()
+    // Clearing one project leaves every other project's entry alone.
+    const both = pinBoard(pinBoard(base, work, target), other, work)
+    expect(pinnedBoard(pinBoard(both, work), other)).toEqual(work)
+    // The round trip through stored JSON keeps the pin.
+    expect(decodePrefs(JSON.stringify(pinned))).toEqual({ ...base, pins: { [locationKey(work)]: target } })
+    expect(decodePrefs('{"pins":{"bad":{"server":"","directory":"x"},"good":{"server":"s","directory":"/d"}}}').pins)
+      .toEqual({ good: { server: "s", directory: "/d" } })
   })
 })

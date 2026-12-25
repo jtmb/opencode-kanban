@@ -77,10 +77,12 @@ export function laneIndexToColumnIndex(
   laneIndex: number,
 ): number {
   const column = columnCards(board, columnId).filter((c) => c.id !== cardId)
-  const lane = laneCardIds.filter((id) => id !== cardId && column.some((c) => c.id === id))
+  // One position lookup per lane card instead of rescanning the column for each.
+  const position = new Map(column.map((card, index) => [card.id, index]))
+  const lane = laneCardIds.filter((id) => id !== cardId && position.has(id))
   if (!lane.length) return column.length
-  if (laneIndex < lane.length) return column.findIndex((c) => c.id === lane[laneIndex])
-  return column.findIndex((c) => c.id === lane[lane.length - 1]) + 1
+  if (laneIndex < lane.length) return position.get(lane[laneIndex]!)!
+  return position.get(lane[lane.length - 1]!)! + 1
 }
 
 /** Keyboard key → direction for Alt+Arrow. */

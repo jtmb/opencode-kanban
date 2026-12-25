@@ -1,5 +1,5 @@
 import type { Board } from "./model"
-import { locationKey, type ProjectLocation } from "./store"
+import { locationKey, type ProjectLocation } from "./location"
 
 export interface BoardSummary extends ProjectLocation {
   open: number

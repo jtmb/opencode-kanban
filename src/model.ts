@@ -146,7 +146,8 @@ export interface Notification {
   id: string
   recipient: string
   cardId: string
-  kind: "assigned" | "mentioned"
+  kind: "assigned" | "mentioned" | "hook"
+  text?: string
   at: string
   readAt: string | null
 }
@@ -353,7 +354,8 @@ export function migrate(input: unknown, { preserveUnknownColumns = false } = {})
         id: str(n.id),
         recipient: str(n.recipient),
         cardId: str(n.cardId),
-        kind: (n.kind === "mentioned" ? "mentioned" : "assigned") as Notification["kind"],
+        kind: (n.kind === "hook" ? "hook" : n.kind === "mentioned" ? "mentioned" : "assigned") as Notification["kind"],
+        ...(n.kind === "hook" && { text: str(n.text) }),
         at: str(n.at),
         readAt: strOrNull(n.readAt),
       })),

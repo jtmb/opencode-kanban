@@ -3,37 +3,34 @@ import {
   BOARD_COLUMN_GAP,
   BOARD_COLUMN_MIN,
   PANEL_BOARD_STACK,
-  PANEL_NARROW,
+  PANEL_SHORT_TABS,
   PANEL_STACK,
-  PANEL_TIGHT,
   boardMinWidth,
   panelMode,
 } from "./responsive"
 
-const mode = (narrow: boolean, tight: boolean, stackToolbar: boolean, stackBoard: boolean) => ({
-  narrow,
-  tight,
+const mode = (stackToolbar: boolean, stackBoard: boolean, shortTabs = false) => ({
+  shortTabs,
   stackToolbar,
   stackBoard,
 })
 
 describe("panel layout", () => {
   test("a ~400px side panel stacks everything, a ~790px panel keeps the wide layout", () => {
-    expect(panelMode(400)).toEqual(mode(true, true, true, true))
-    expect(panelMode(790)).toEqual(mode(false, false, false, false))
+    expect(panelMode(400)).toEqual(mode(true, true))
+    expect(panelMode(790)).toEqual(mode(false, false))
   })
 
   test("the breakpoints are container widths, with an unmeasured panel staying wide", () => {
-    expect(panelMode(0)).toEqual(mode(false, false, false, false))
-    expect(panelMode(-20)).toEqual(mode(false, false, false, false))
-    expect(panelMode(Number.NaN)).toEqual(mode(false, false, false, false))
-    expect(panelMode(PANEL_TIGHT - 1)).toEqual(mode(true, true, true, true))
-    expect(panelMode(PANEL_TIGHT)).toEqual(mode(true, false, true, true))
-    expect(panelMode(PANEL_BOARD_STACK - 1)).toEqual(mode(true, false, true, true))
-    expect(panelMode(PANEL_BOARD_STACK)).toEqual(mode(true, false, true, false))
-    expect(panelMode(PANEL_NARROW - 1)).toEqual(mode(true, false, true, false))
-    expect(panelMode(PANEL_NARROW)).toEqual(mode(false, false, true, false))
-    expect(panelMode(PANEL_STACK)).toEqual(mode(false, false, false, false))
+    expect(panelMode(0)).toEqual(mode(false, false))
+    expect(panelMode(-20)).toEqual(mode(false, false))
+    expect(panelMode(Number.NaN)).toEqual(mode(false, false))
+    expect(panelMode(PANEL_SHORT_TABS - 1)).toEqual(mode(true, true, true))
+    expect(panelMode(PANEL_SHORT_TABS)).toEqual(mode(true, true))
+    expect(panelMode(PANEL_BOARD_STACK - 1)).toEqual(mode(true, true))
+    expect(panelMode(PANEL_BOARD_STACK)).toEqual(mode(true, false))
+    expect(panelMode(PANEL_STACK - 1)).toEqual(mode(true, false))
+    expect(panelMode(PANEL_STACK)).toEqual(mode(false, false))
   })
 
   test("the wide board minimum is the intended column widths plus gaps, never max-content", () => {

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test"
-import { createCard, defaultEnv } from "./board"
+import { addComment, createCard, defaultEnv } from "./board"
 import { openMigratedBoard, type BoardSnapshot } from "./board-client"
 import { emptyBoard, encodeBoard } from "./model"
 import { serverBoard, type BoardChanged } from "./server-board"
@@ -15,6 +15,28 @@ const fixture = () => {
   return { entries, store, events, api: serverBoard(store, async (event) => { events.push(event) }) }
 }
 const sample = (title: string) => createCard(emptyBoard(), { title }, defaultEnv("tester")).board
+
+test("panel summaries omit history, keep counts and undo against the full server document", async () => {
+  const { store, api } = fixture()
+  const identity = { projectID: "a", actor: "tester" }
+  const base = sample("First")
+  const id = base.cards[0]!.id
+  const board = addComment(base, id, "not in summary", defaultEnv("tester")).board
+  await write(store, "a", board, 0)
+  const first = await api.read("a", true)
+  expect(first).toMatchObject({ commentCounts: JSON.stringify([[id, 1]]) })
+  expect(JSON.parse(first.doc!)).toMatchObject({ comments: [], activity: [] })
+  expect(await api.read("a", true, 1)).toEqual({ projectID: "a", doc: null })
+  expect(JSON.parse((await api.read("a", true, undefined, id)).doc!).comments).toEqual(board.comments)
+  expect(JSON.parse((await api.read("a", true, undefined, "other")).doc!).comments).toEqual([])
+  const saved = await api.mutate(identity, { kind: "delete", id }, 1, true, true)
+  if (!("token" in saved) || !saved.token) throw Error("No undo token")
+  const change = { kind: "undo" as const, doc: saved.token }
+  await expect(api.mutate({ ...identity, actor: "other" }, change, 2, true)).rejects.toBeInstanceOf(BoardConflict)
+  await api.mutate(identity, change, 2, true)
+  expect(JSON.parse((await api.read("a")).doc!).comments).toEqual(board.comments)
+  await expect(api.mutate(identity, change, 3, true)).rejects.toBeInstanceOf(BoardConflict)
+})
 
 test("server storage round-trips independently per project with an optimistic revision", async () => {
   const { store, entries } = fixture()

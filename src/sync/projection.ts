@@ -50,6 +50,9 @@ const ESCAPES = /%(?:[0-7][\da-f]|(?:c[2-9a-f]|d[\da-f])%[89ab][\da-f]|e[\da-f](
 // Scan a decoded view and track the exact original span of every decoded
 // character. Unrelated routes, escapes and prose remain byte-for-byte intact.
 function decodedView(text: string) {
+  // Without a percent escape every scan offset is already an original
+  // UTF-16 offset. Still run all path, URL and device checks below.
+  if (!text.includes("%")) return { view: text, scan: text, spans: undefined }
   let view = text
   let spans = Array.from({ length: text.length }, (_, i) => ({ start: i, end: i + 1, depth: 0 }))
   for (let depth = 1; depth <= 4; depth++) {
@@ -95,11 +98,14 @@ function rewritePath(candidate: string, checkout?: string) {
 
 export function safeText(text: string, checkout?: string) {
   text = text.replace(SESSION, "[local session omitted]")
+  // Every path or URL needs a separator, literal or percent-encoded.
+  // Avoid allocating a span per character for plain descriptions.
+  if (!/[\\/%]/.test(text)) return text
   const { view, scan, spans } = decodedView(text)
   let output = "", cursor = 0
   const replace = (start: number, end: number, replacement: string) => {
-    output += text.slice(cursor, spans[start]!.start) + replacement
-    cursor = spans[end - 1]!.end
+    output += text.slice(cursor, spans ? spans[start]!.start : start) + replacement
+    cursor = spans ? spans[end - 1]!.end : end
   }
   const ordinaryPaths = (segment: string, offset: number, url = false, publicRoute = false) => {
     for (const match of segment.matchAll(PATH)) {
@@ -115,11 +121,12 @@ export function safeText(text: string, checkout?: string) {
       // first segment such as home, Users or mnt) is a web route, not this
       // computer. An escaped segment, a device prefix or a query/fragment can
       // still hide a machine path.
-      if (publicRoute && !nested && MACHINE_ROOT.test(path) && !spans[start]!.depth) continue
+      if (publicRoute && !nested && MACHINE_ROOT.test(path) && !spans?.[start]?.depth) continue
       let relative = nested ? OMITTED : rewritePath(path, checkout)
       if (nested || !MACHINE_ROOT.test(path) && relative === OMITTED) {
         // A URL route can itself carry an escaped absolute path. Scan rooted
         // suffixes that started with an encoded byte, not normal route segments.
+        if (!spans) continue
         let found = false
         for (let i = nested ? 2 : 1; i < path.length; i++) {
           if (!spans[start + i]!.depth || !/[\\/A-Za-z]/.test(path[i]!)) continue
@@ -135,7 +142,7 @@ export function safeText(text: string, checkout?: string) {
       }
       let replacement = relative
       if (url && relative !== OMITTED) {
-        const depth = spans.slice(start, end).reduce((max, span) => Math.max(max, span.depth), 1)
+        const depth = spans ? spans.slice(start, end).reduce((max, span) => Math.max(max, span.depth), 1) : 1
         replacement = relative.split("/").map((part) => {
           for (let i = 0; i < depth; i++) part = encodeURIComponent(part)
           return part
@@ -163,6 +170,7 @@ export function safeText(text: string, checkout?: string) {
     for (let i = from; i < to; i++) {
       const char = view[i]
       if (char !== "?" && char !== "#") continue
+      if (!spans) return i
       const span = spans[i]!
       if (span.end - span.start === 1 && text[span.start] === char) return i
     }
@@ -194,6 +202,20 @@ export function safeText(text: string, checkout?: string) {
 
 /** Screen only allowlisted data; local metadata cannot quarantine a shared entry. */
 export class SuspectedSecret extends Error {}
+const privateKey = (key: string) => PRIVATE_KEY.test(key.replace(/[^a-z0-9]/gi, ""))
+
+/** Parsed JSON only. Check the same keys and strings as cleanValue without
+ * constructing and serializing two complete boards just to compare them. */
+export function isCleanJson(value: unknown): boolean {
+  if (typeof value === "string") return cleanValue(value) === value
+  if (Array.isArray(value)) return value.every(isCleanJson)
+  if (value && typeof value === "object") {
+    return Object.entries(value).every(([key, item]) =>
+      !privateKey(key) && cleanValue(key) === key && isCleanJson(item))
+  }
+  return true
+}
+
 export function cleanValue(value: unknown, checkout?: string, onRewrite?: () => void): unknown {
   if (typeof value === "string") {
     if (SECRET.test(value)) throw new SuspectedSecret("Suspected secret.")
@@ -204,7 +226,7 @@ export function cleanValue(value: unknown, checkout?: string, onRewrite?: () => 
   if (Array.isArray(value)) return value.map((item) => cleanValue(item, checkout, onRewrite))
   if (value && typeof value === "object") {
     return Object.fromEntries(Object.entries(value)
-      .filter(([key]) => !PRIVATE_KEY.test(key.replace(/[^a-z0-9]/gi, "")))
+      .filter(([key]) => !privateKey(key))
       .map(([key, val]) => [cleanValue(key, checkout, onRewrite), cleanValue(val, checkout, onRewrite)]))
   }
   return value

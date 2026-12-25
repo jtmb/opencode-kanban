@@ -1,0 +1,227 @@
+{
+  "notes": {
+    "agent-tools-parent-cards": {
+      "fingerprint": "21dddbc55ba060a661aa28bbbc3dc7b8adbbc24dece67bf48f612e9f22465c76",
+      "outcome": "updated",
+      "proposal_sha256": "2c0f66aaeb095612cfff19993899e13647e7e28c222927359a03134cb638c5c1",
+      "recorded": "2026-12-20T13:51:27+00:00"
+    },
+    "board-export-import-format": {
+      "fingerprint": "22cb5df2ae242cc2216758fffb054bba77ba1d6b9e3aed56e85f6570822ae3f5",
+      "outcome": "updated",
+      "proposal_sha256": "9cb40dfd00ec0f196a78fe419ebce0b4e6347e85516d2e6dad9eb15d42fa84e1",
+      "recorded": "2026-12-20T13:54:42+00:00"
+    },
+    "board-migration-rehearsal": {
+      "fingerprint": "7e8209e2cff25b905d3457598f01eb4d2be767f286d99ec446cf3c9d9b33ea80",
+      "outcome": "updated",
+      "proposal_sha256": "6f5d08337f34e0b594baeddf44c29489ce0448f61033a80e5bd05e18bdfaf8b9",
+      "recorded": "2026-12-17T20:49:20+00:00"
+    },
+    "board-move-rpc": {
+      "fingerprint": "b7fe50436e54812e5b8047918ca0f3619d187eea4176b8dd4cec0fe6254c70bc",
+      "outcome": "updated",
+      "proposal_sha256": "e63a2ae273a43a981aee81da2865db982d3ef429e3381f1b6410cb7ad463ef15",
+      "recorded": "2026-12-20T13:43:18+00:00"
+    },
+    "board-on-server": {
+      "fingerprint": "50af62252ba66f8d0186f27b13914cd7f0615eec74ebac3b55d09469402c079d",
+      "outcome": "updated",
+      "proposal_sha256": "2c0f66aaeb095612cfff19993899e13647e7e28c222927359a03134cb638c5c1",
+      "recorded": "2026-12-20T13:51:28+00:00"
+    },
+    "card-copy-menu": {
+      "fingerprint": "8c0c94d3e581837e16a27092219983d95323528e3b81abf1a8dd78da7c8ccf37",
+      "outcome": "updated",
+      "proposal_sha256": "6f5d08337f34e0b594baeddf44c29489ce0448f61033a80e5bd05e18bdfaf8b9",
+      "recorded": "2026-12-17T20:49:22+00:00"
+    },
+    "commit-on-done-reminder": {
+      "fingerprint": "515dd27912ae58b3168cd5291732ea38a02bf2d2fc319ae64752f950a2e94e17",
+      "outcome": "updated",
+      "proposal_sha256": "9cb40dfd00ec0f196a78fe419ebce0b4e6347e85516d2e6dad9eb15d42fa84e1",
+      "recorded": "2026-12-20T13:54:44+00:00"
+    },
+    "commit-shows-edits-before-the-server": {
+      "fingerprint": "0a954fb1cb765b173b594bc35d5ccfff42226f2d1e0c16e3dc4286134281ae4b",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:11+00:00"
+    },
+    "desktop-board-pinned-reconciliation": {
+      "fingerprint": "594b842b5665d4b1be39894d1fd7d1ce26952c600522eef6375057bb04905e95",
+      "outcome": "updated",
+      "proposal_sha256": "9cb40dfd00ec0f196a78fe419ebce0b4e6347e85516d2e6dad9eb15d42fa84e1",
+      "recorded": "2026-12-20T13:54:45+00:00"
+    },
+    "fresh-moved-join": {
+      "fingerprint": "6485173762813581417e0709dfb5856bba1ad33ce61cd115bf27fc6d019b4400",
+      "outcome": "updated",
+      "proposal_sha256": "8ca21f7109193b1f4090439ca14327527a691646880bb869e13a378c82e84498",
+      "recorded": "2026-12-20T13:53:05+00:00"
+    },
+    "github-settings-render-boundary": {
+      "fingerprint": "6f1fc1fea9b4acf0ff89453586fefc6a5cb6563d3bafcab3b8e63f14811216f0",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:12+00:00"
+    },
+    "github-sync": {
+      "fingerprint": "e0a20ce0916c723eec498d7288c6f25798ff3b59a2a4eb946a61e98361173449",
+      "outcome": "updated",
+      "proposal_sha256": "2c0f66aaeb095612cfff19993899e13647e7e28c222927359a03134cb638c5c1",
+      "recorded": "2026-12-20T13:51:29+00:00"
+    },
+    "goal-continuation-blocker-policy": {
+      "fingerprint": "98f38bd0ac68112e31f1656f879f7c69844eb948f3ceabfe271a78acc8245ff8",
+      "outcome": "updated",
+      "proposal_sha256": "942e8761de100027f7173287dd0484362f53670bd286bc2e97143900613df277",
+      "recorded": "2026-12-15T02:23:35+00:00"
+    },
+    "gui-2-6-4-draw-time-rules": {
+      "fingerprint": "c0773714aeb1397b9a33d76fe1a334b103b82dc97a9075b2925eb13a97cc9f79",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:13+00:00"
+    },
+    "gui-shares-compiled-board-core": {
+      "fingerprint": "8f73b8558dd801bfb2b4b0da1a8c27e4c0a0967827a0bec2230d5545d863a431",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:14+00:00"
+    },
+    "kanban-2-6-gui-sole-architecture": {
+      "fingerprint": "b94df65e39f5e07ef159fb8b77bc9b76d4889f34a2090c1dbb28d2444d7e179c",
+      "outcome": "updated",
+      "proposal_sha256": "9cb40dfd00ec0f196a78fe419ebce0b4e6347e85516d2e6dad9eb15d42fa84e1",
+      "recorded": "2026-12-20T13:54:46+00:00"
+    },
+    "kanban-draw-run-budget": {
+      "fingerprint": "f239da115dabeb45ea210511eebf2a13f61a815ecb1278a748bb50a421e43e02",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:16+00:00"
+    },
+    "kanban-goal-board-hygiene": {
+      "fingerprint": "cf0d9e42fa51fe3c9f75a5e0b06469b0a3e5be5904517898df6ebe1e280f8aa0",
+      "outcome": "updated",
+      "proposal_sha256": "432eeed53f9675a48167de6de85c02e5909e8f5c0112c2f79e246b9499f2466f",
+      "recorded": "2026-12-15T02:23:41+00:00"
+    },
+    "kanban-sidebar-board-up-top": {
+      "fingerprint": "bfa267841aad1da0cf68c7b76679250496a71e74243e56bbba5f9d38a04faef5",
+      "outcome": "updated",
+      "proposal_sha256": "2c0f66aaeb095612cfff19993899e13647e7e28c222927359a03134cb638c5c1",
+      "recorded": "2026-12-20T13:51:30+00:00"
+    },
+    "mounted-board-peer-proof": {
+      "fingerprint": "76c8ce4121377bc426c0c9eb62484fc29a94b7996e1835642c0e2e5f700782ef",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:17+00:00"
+    },
+    "move-activity-sync-compatibility": {
+      "fingerprint": "986f3f93ef4c7fafa70e4d3f9bfb89f00f9975d328484e987c241ff638773413",
+      "outcome": "needs-review",
+      "proposal_sha256": null,
+      "recorded": "2026-12-02T14:39:43+00:00"
+    },
+    "nested-layout-root-seed-guard": {
+      "fingerprint": "8394a134c6d16ac794b7670d5e2240c3790c5a84b0430682c346fbbb2791561a",
+      "outcome": "updated",
+      "proposal_sha256": "6a08f730f9c9ed93b631ff07c9b6754b3ff546bbf085b5f53e3b23cbc64a962e",
+      "recorded": "2026-12-20T13:50:37+00:00"
+    },
+    "one-board-card-per-ticket": {
+      "fingerprint": "5dade1f9b033481e1a69de109767bcd1f6b47318e817ba94803888b24697cb7a",
+      "outcome": "updated",
+      "proposal_sha256": "7136beae27547ddfc0c94b98e9139d0e9e598dfdca3bcdaae245e6827503d35b",
+      "recorded": "2026-12-15T02:23:46+00:00"
+    },
+    "one-registered-board-owner": {
+      "fingerprint": "38574c5d56c5484e6318c8ce5227616c9285b25a322679f96ae6e29ec648bacd",
+      "outcome": "updated",
+      "proposal_sha256": "8ca21f7109193b1f4090439ca14327527a691646880bb869e13a378c82e84498",
+      "recorded": "2026-12-20T13:53:06+00:00"
+    },
+    "owner-decisions": {
+      "fingerprint": "b8a31bcf8d4dad059589b3db5aaed12e4d63fe4081128a28dd7990bde5c05cab",
+      "outcome": "updated",
+      "proposal_sha256": "2c0f66aaeb095612cfff19993899e13647e7e28c222927359a03134cb638c5c1",
+      "recorded": "2026-12-20T13:51:32+00:00"
+    },
+    "panel-history-budget": {
+      "fingerprint": "769964a04f6f8297c88e1daca83052cc18e2ac107fab8aa720879677d9d19661",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:18+00:00"
+    },
+    "ping-build-id": {
+      "fingerprint": "a5ea94d05cf29587fa3819ffbc82986f6acb8d8ad149605dce1d52dd4b45107c",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:19+00:00"
+    },
+    "remote-teammate-sync": {
+      "fingerprint": "96799ad891c0d3763d160dd9a10deefbff8248f6244aeb18ca26bbb20dc1656a",
+      "outcome": "updated",
+      "proposal_sha256": "2c0f66aaeb095612cfff19993899e13647e7e28c222927359a03134cb638c5c1",
+      "recorded": "2026-12-20T13:51:33+00:00"
+    },
+    "repo-local-board-checkpoint": {
+      "fingerprint": "fcae75971577c60434f2da2b6ad1b1735a7e3a82b047a6419f8d69af388b5083",
+      "outcome": "updated",
+      "proposal_sha256": "8ca21f7109193b1f4090439ca14327527a691646880bb869e13a378c82e84498",
+      "recorded": "2026-12-20T13:53:07+00:00"
+    },
+    "settings-git-onboarding": {
+      "fingerprint": "9e24b20c47702a3a7b6f0d91706cad80b7da2742b3c181b9446396255c17fe87",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:20+00:00"
+    },
+    "start-session-choices": {
+      "fingerprint": "a8024a21ca2cc423c3cc35fc7b1cca41f222a926cf65d47ebfa637b9b4eb1bfe",
+      "outcome": "checked",
+      "proposal_sha256": null,
+      "recorded": "2026-12-02T14:39:14+00:00"
+    },
+    "start-session-effort-and-defaults": {
+      "fingerprint": "5c1883a7147c7ff9512037d450cbc08a1798bf0292711cbeae9dec6ccbde28dc",
+      "outcome": "checked",
+      "proposal_sha256": null,
+      "recorded": "2026-12-09T05:00:43+00:00"
+    },
+    "start-session-on-swarm-node": {
+      "fingerprint": "bdd1c9873a3bf162bb52e3d81eaf0e4a2dfec760b991fc4cec7892fb986b19ac",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:21+00:00"
+    },
+    "sync-identity-windows-lock": {
+      "fingerprint": "b6ab7a5c609a56170fffea6bd9349c01cb0e2269366fe181c0bb1422582d46ab",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:22+00:00"
+    },
+    "sync-size-limits-and-private-backups": {
+      "fingerprint": "c98e32ecea30105e3a5854d4fc2c0b2d28a884629ffcfa6f1e4e57f85ebbfec4",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:24+00:00"
+    },
+    "verified-gh-fallback": {
+      "fingerprint": "43a90e761ee68290221b905aaa01a57749283a869c64cd7d746b5fc974362c65",
+      "outcome": "updated",
+      "proposal_sha256": "9cb40dfd00ec0f196a78fe419ebce0b4e6347e85516d2e6dad9eb15d42fa84e1",
+      "recorded": "2026-12-20T13:54:41+00:00"
+    },
+    "verified-git-blob-read": {
+      "fingerprint": "23528e0d87c691d59a1fcfc615adaf982dc4e835575772bb456995975f573ae5",
+      "outcome": "updated",
+      "proposal_sha256": "cd945b67000984d4923686266eb54c0db1e3228080eebbaa4eec24b5df4ee05b",
+      "recorded": "2026-12-20T13:52:25+00:00"
+    }
+  },
+  "version": 1
+}

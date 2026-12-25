@@ -342,8 +342,8 @@ describe("custom fields", () => {
     expect(B.evaluateFormula("release_date + 1 day", { release_date: "2026-01-31" })).toBe("2026-02-01")
   })
   test("formula with a missing input or unknown shape is a dash", () => {
-    expect(B.evaluateFormula("Start + 3 days", {})).toBe("—")
-    expect(B.evaluateFormula("Start * 2", { Start: "2026-01-01" })).toBe("—")
+    expect(B.evaluateFormula("Start + 3 days", {})).toBe("")
+    expect(B.evaluateFormula("Start * 2", { Start: "2026-01-01" })).toBe("")
   })
   test("formula fields read the card's dates and other fields by name", () => {
     const env = testEnv()

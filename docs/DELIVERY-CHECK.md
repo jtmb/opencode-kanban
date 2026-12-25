@@ -297,7 +297,8 @@ be re-read. The caller's own shell transcript remains the primary evidence.
 A successful `edit`, `write` or `patch` pins one instruction entry,
 `plan-accountability-changes`, naming the changed-file count for that session. A
 passing call removes it. State lives in plugin storage per session and survives
-a plugin reload.
+a plugin reload. An agent whose rules deny `delivery_check` gets no entry, because
+it could not act on it; its paths are still recorded.
 
 ## Conventions
 

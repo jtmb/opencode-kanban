@@ -8,6 +8,7 @@ import { commitId, syncIdentifier } from "../src/sync/config"
 import { GitHubError, validateRemote, type CommitRequest } from "../src/sync/github"
 import { boardLibrary } from "../src/sync/library"
 import { migrateLegacyQueue, type MigrationSnapshot } from "../src/sync/migration"
+import { NestedLayoutError } from "../src/sync/nested-layout"
 import { operationId, receiptFor } from "../src/sync/receipts"
 import { withSnapshot } from "./migrate-legacy-sync"
 
@@ -137,7 +138,7 @@ try {
   }
   await rehearse(id, name, through)
 } catch (error) {
-  console.error(error instanceof assert.AssertionError || error instanceof GitHubError ? error.message.split("\n")[0] :
-    "Migration rehearsal could not safely finish.")
+  console.error(error instanceof assert.AssertionError || error instanceof GitHubError || error instanceof NestedLayoutError
+    ? error.message.split("\n")[0] : "Migration rehearsal could not safely finish.")
   process.exitCode = 1
 }

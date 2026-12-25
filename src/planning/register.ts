@@ -30,8 +30,19 @@ const INPUT = {
 const reminder = (count: number) =>
   `Files changed since the last passing \`delivery_check\` in this session: ${count}. Call \`delivery_check\` with what changed in behaviour, the docs paths that cover it or a specific reason none are needed, any declared durable decisions, and the check command before reporting completion or closing a /goal.`
 
+// The skill ships at <package>/skills/. From source this module sits two folders below the package root
+// (src/planning/); in a release bundle (dist/server.js) it sits one below. Try both (Veyra 09.3).
+const SKILL = "skills/plan-accountability/SKILL.md"
+const skillPath = () => {
+  for (const up of ["../../", "../"]) {
+    const candidate = fileURLToPath(new URL(up + SKILL, import.meta.url))
+    if (fs.existsSync(candidate)) return candidate
+  }
+  return fileURLToPath(new URL("../../" + SKILL, import.meta.url))
+}
+
 const bundledSkill = (): Skill.Info => {
-  const path = fileURLToPath(new URL("../../skills/plan-accountability/SKILL.md", import.meta.url))
+  const path = skillPath()
   const text = fs.readFileSync(path, "utf8")
   const parts = /^---\r?\n([\s\S]*?)\r?\n---\r?\n([\s\S]*)$/.exec(text)
   const name = parts?.[1].match(/^name:[ \t]*(.+)$/m)?.[1].trim()
@@ -75,6 +86,19 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
         const directory = info?.location?.directory ?? info?.directory
         return typeof directory === "string" && directory.trim() ? directory : ctx.location.directory
       })
+
+    // The reminder asks for `delivery_check`. An agent that may not call it (a companion chat, a reviewer) would only be
+    // told to do something it cannot, so it gets none; its paths are still recorded.
+    const mayCheck = (sessionID: string, name: unknown) => Effect.gen(function* () {
+      const info: any = typeof name === "string" && name ? undefined : yield* attempt(ctx.session.get({ sessionID } as any))
+      const id = String(typeof name === "string" && name ? name : info?.agent ?? "")
+      const listing: any = yield* attempt(ctx.agent.list())
+      const agents: any[] = Array.isArray(listing) ? listing : listing?.data ?? []
+      const rules: any[] = agents.find((agent) => agent.id === id)?.permissions ?? []
+      const matches = (action: string) => action === "delivery_check" ||
+        (action.includes("*") && new RegExp("^" + action.split("*").map((part) => part.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join(".*") + "$").test("delivery_check"))
+      return rules.filter((rule) => matches(String(rule?.action ?? "")) && rule.resource === "*").at(-1)?.effect !== "deny"
+    })
 
     const syncReminder = (sessionID: string, count: number) => count > 0
       ? ctx.session.instructions.entry.put({ sessionID: sessionID as any, key: REMINDER_KEY, value: reminder(count) as any })
@@ -175,7 +199,7 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
         if (!state) return
         const merged = Array.from(new Set([...state.paths, ...files]))
         yield* attempt(ctx.storage.set(STATE_PREFIX + event.sessionID, { ...state, paths: merged, updated: Date.now() }))
-        yield* attempt(syncReminder(event.sessionID, merged.length))
+        if (yield* mayCheck(event.sessionID, event.agent)) yield* attempt(syncReminder(event.sessionID, merged.length))
       }).pipe(stateLock.withPermits(1)) as any,
     )
 

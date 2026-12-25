@@ -111,8 +111,45 @@ export function findColumn(board: Board, id: string): Column | undefined {
   return board.columns.find((column) => column.id === id)
 }
 
+// Per-board lookup index. A panel draw asks about every card of a board (its counts, its parent chain), and a scan
+// of the whole board per card made one draw of a 470-card, 4,235-comment board take 145 ms inside Desktop 2.6.4's
+// script engine, and past its 250 ms "ran longer than 250ms without awaiting" limit on a busy machine (2026-12-19).
+// One slot is kept, for the board last asked about. It is reused only while the board and its cards, comments and
+// links arrays are the same objects with the same lengths, and `getCard` checks every hit against the array, so a
+// card replaced in place is never returned stale. (A single slot, not a WeakMap: the window engine is not ES2015+.)
+interface BoardIndex {
+  board: Board
+  cards: Card[]
+  cardCount: number
+  comments: readonly unknown[]
+  commentCount: number
+  links: readonly unknown[]
+  linkCount: number
+  position: Map<string, number>
+}
+let lastIndex: BoardIndex | undefined
+
+function boardIndex(board: Board): BoardIndex {
+  const hit = lastIndex
+  if (hit && hit.board === board && hit.cards === board.cards && hit.cardCount === board.cards.length &&
+    hit.comments === board.comments && hit.commentCount === board.comments.length &&
+    hit.links === board.links && hit.linkCount === board.links.length) return hit
+  const position = new Map<string, number>()
+  board.cards.forEach((card, index) => {
+    if (!position.has(card.id)) position.set(card.id, index)
+  })
+  lastIndex = {
+    board, cards: board.cards, cardCount: board.cards.length, comments: board.comments, commentCount: board.comments.length,
+    links: board.links, linkCount: board.links.length, position,
+  }
+  return lastIndex
+}
+
 export function getCard(board: Board, id: string): Card | undefined {
-  return board.cards.find((card) => card.id === id)
+  const at = boardIndex(board).position.get(id)
+  const card = at === undefined ? undefined : board.cards[at]
+  if (card && card.id === id) return card
+  return board.cards.find((item) => item.id === id)
 }
 
 function requireCard(board: Board, id: string): Card {
@@ -218,7 +255,9 @@ export function createCard(board: Board, input: CardInput, env: Env): { board: B
   const next = clone(board)
   const columnId = input.columnId && findColumn(next, input.columnId) ? input.columnId : next.columns[0]?.id
   if (!columnId) throw new BoardError("The board has no columns.")
-  const last = columnCards(next, columnId).at(-1)
+  // Indexing, not `.at(-1)` (ES2022): the 2.6 GUI runs this file at the ES2019 library level.
+  const inColumn = columnCards(next, columnId)
+  const last = inColumn[inColumn.length - 1]
   const now = env.now()
   const card: Card = {
     id: env.id(),
@@ -469,7 +508,10 @@ export function groupCards(board: Board, cards: readonly Card[], mode: Swimlane)
 export function boardCards(board: Board, filters: Filters, mode: Swimlane): Card[] {
   const matches = filterCards(board.cards, filters)
   if (mode === "epic") return matches
-  const top = new Set(matches.map((card) => ancestors(board, card).at(-1)?.id ?? card.id))
+  const top = new Set(matches.map((card) => {
+    const chain = ancestors(board, card)
+    return chain.length ? chain[chain.length - 1]!.id : card.id
+  }))
   return board.cards.filter((card) => top.has(card.id))
 }
 
@@ -637,17 +679,17 @@ export function parseFormula(formula: string): { field: string; days: number } |
 }
 
 /**
- * Ingenium's formula DSL: `"<field> + N days"` → an ISO date, or "—" for an unknown formula or missing input.
+ * Ingenium's formula DSL: `"<field> + N days"` → an ISO date, or "" (no value) for an unknown formula or a missing or invalid input date.
  * `values` is keyed by field name; built-in `start` / `due` resolve to the card's dates.
  */
 export function evaluateFormula(formula: string, values: Record<string, unknown>): string {
   const parsed = parseFormula(formula)
-  if (!parsed) return "—"
+  if (!parsed) return ""
   const key = Object.keys(values).find((name) => name.toLowerCase() === parsed.field.toLowerCase())
   const base = key ? values[key] : undefined
-  if (!base) return "—"
+  if (!base) return ""
   const date = new Date(String(base))
-  if (isNaN(date.getTime())) return "—"
+  if (isNaN(date.getTime())) return ""
   date.setUTCDate(date.getUTCDate() + parsed.days)
   return date.toISOString().split("T")[0]!
 }
@@ -936,7 +978,8 @@ export function avatarHue(seed: string): number {
 /** Overdue means the due date is before the start of today. */
 export function isOverdue(date: string | null, today = new Date()): boolean {
   if (!date) return false
-  const due = new Date(date)
+  // Match shortDate: a date-only card field is a calendar day, not a UTC instant.
+  const due = new Date(/^\d{4}-\d{2}-\d{2}$/.test(date) ? `${date}T00:00:00` : date)
   if (isNaN(due.getTime())) return false
   const start = new Date(today)
   start.setHours(0, 0, 0, 0)
@@ -986,7 +1029,30 @@ export function timeDonut(spent: number, remaining: number, estimate: number): P
   }
 }
 
-export function counts(board: Board, cardId: string) {
+export interface CardCounts { comments: number; links: number; children: number; childrenDone: number }
+
+/** Every card's `counts` in one pass over the board. Build it once per draw when asking about many cards. */
+export function countsMap(board: Board): Map<string, CardCounts> {
+  const tallies = new Map<string, CardCounts>()
+  const of = (id: string) => {
+    let entry = tallies.get(id)
+    if (!entry) tallies.set(id, entry = { comments: 0, links: 0, children: 0, childrenDone: 0 })
+    return entry
+  }
+  for (const comment of board.comments) of(comment.cardId).comments++
+  for (const link of board.links) of(link.cardId).links++
+  const done = new Set(board.columns.filter((column) => isDoneColumn(board, column.id)).map((column) => column.id))
+  for (const card of board.cards) {
+    if (!card.parentId) continue
+    const parent = of(card.parentId)
+    parent.children++
+    if (done.has(card.columnId)) parent.childrenDone++
+  }
+  return tallies
+}
+
+export function counts(board: Board, cardId: string, tallies?: Map<string, CardCounts>) {
+  if (tallies) return { ...(tallies.get(cardId) ?? { comments: 0, links: 0, children: 0, childrenDone: 0 }) }
   return {
     comments: board.comments.filter((c) => c.cardId === cardId).length,
     links: board.links.filter((l) => l.cardId === cardId).length,

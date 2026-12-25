@@ -27,7 +27,7 @@ describe("/kanban_goal prompt", () => {
   })
 
   test("the text holds no machine path, username or interpreter name", () => {
-    expect(goalPrompt("x")).not.toMatch(/[A-Za-z]:\\|\/home\/|\/Users\/|Users\\|james|python3|\bbun\b/)
+    expect(goalPrompt("x")).not.toMatch(/[A-Za-z]:\\|\/home\/|\/Users\/|Users\\|owner-name|python3|\bbun\b/)
   })
 })
 
@@ -66,15 +66,18 @@ describe("/kanban_goal registration", () => {
 
 describe("one card's goal", () => {
   const card = { id: "mx1-a-b", title: "Ship it" }
-  test("both goal entry points require action on a failed check and evidence for an unavoidable pause", () => {
+  test("both goal entry points require action on a failed check and allow no self-made pause", () => {
     for (const text of [cardGoal(card), goalPrompt("Ship it")]) {
       expect(text).toContain("take the next concrete step in this turn")
       expect(text).toContain("fix the source, build locally and retest")
       expect(text).toContain("Honor an owner pause or stop immediately")
-      expect(text).toContain("no safe, authorized step remains anywhere in scope")
-      expect(text).toContain("what you tried and its result")
-      expect(text).toContain("exact external action or permission needed to resume")
+      expect(text).toContain("pause for nothing else")
+      expect(text).toContain("Context limits (compaction continues), long builds and the risk of a mistake are not blockers")
+      expect(text).toContain("If a step needs what only the owner can give, say so on the card and keep working on the rest")
       expect(text).toContain("Keep the goal open")
+      // The 2026-12-02 escape hatch is gone: no wording that lets the agent decide it may pause.
+      expect(text).not.toContain("pause only when")
+      expect(text).not.toContain("no safe, authorized step remains")
     }
   })
   test("both goal entry points keep the board fresh, act on reviews, and cover orchestrator and single-agent layouts", () => {
@@ -98,11 +101,12 @@ describe("one card's goal", () => {
       expect(text).toContain("never give two running subagents the same files")
       expect(text).toContain("If no subagent can run an item, mark it unresolved on its card and continue; never pause to ask")
       expect(text).toContain("Single agent (you do the work yourself; delegation is optional)")
+      expect(text).toContain("Instead of waiting for a subagent, continue independent work in scope on separate files.")
+      expect(text).not.toContain("work through the items in order")
       // Safeguards kept through the shortening.
       expect(text).toContain("a board update or a list of next steps is not progress")
       expect(text).toContain("Never repeat an unchanged check")
       expect(text).toContain("finish on the signed-in page")
-      expect(text).toContain("why alternatives fail")
       expect(text).toContain("claim missing proof")
     }
     expect(goalPrompt("x")).toContain("page through every card and subtask in scope (all levels)")
@@ -124,7 +128,7 @@ describe("one card's goal", () => {
     for (const line of shared) expect(text).toContain(line)
   })
   test("adds an edited prompt and leaves room for it under the host limit", () => {
-    expect(cardGoal(card, "  Only the export. ")).toContain("Prompt from the owner:\nOnly the export.\n")
+    expect(cardGoal(card, "  Only the export. ")).toContain("Prompt from the owner:\nOnly the export.")
     expect(cardGoal({ id: "m".repeat(20), title: "t".repeat(200) }).length).toBeLessThan(GOAL_LIMIT - PROMPT_ROOM)
   })
 })

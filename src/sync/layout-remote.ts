@@ -17,20 +17,34 @@
  * carries the head it read. A head that moved reaches the transport as a
  * conflict; a stale document version is refused before the commit. A legacy
  * `board.json` is reported as `legacy_layout` and is only migrated explicitly.
+ *
+ * A missing root index is not proof that the repository is empty. At the same
+ * head there may already be a layout under the fixed `.kanban/` namespace (an
+ * approved checkout on `kanban/data`, or a moved registration on `main`). An
+ * ordinary unscoped transport detects those publication paths before it offers
+ * `absent` or allows a root Seed, and refuses with an actionable Join message.
+ * The check is the shared `nested-layout.ts` guard, which reads both nested
+ * markers exactly at the head (also without a listing) and verifies the wrapper
+ * identity first, so it never asks a `.kanban/` transport for
+ * `.kanban/.kanban/...` and its scope, moved and checkout guards stay untouched.
  */
 import {
-  GitHubError, validateRemote, type CommitRequest, type ConditionalPoll, type GitHubTransport, type ReplayCommit,
+  GitHubError, validateRemote, type CommitRequest, type ConditionalPoll, type GitHubTransport, type RemoteValue, type ReplayCommit,
 } from "./github"
 import { allAccepted, appendEpochs, loadBoardEpochs, preservesReceipts, type EpochBatch } from "./epochs"
 import type { Accepted } from "./receipts"
 import {
-  LEGACY_PATH, boardLibrary, encodeBoardFile, validateBoardFile, wireDocument, type BoardFile, type LibraryDependencies,
+  LEGACY_PATH, BoardLibraryError, boardLibrary, branchPolicyProblem, encodeBoardFile, validateBoardFile, wireDocument,
+  type BoardFile, type BranchPolicy, type LibraryDependencies,
 } from "./library"
 import {
   ARCHIVE_DIR, BOARD_DIR, INDEX_PATH, addProject, archivedById, emptyIndex, encodeIndex, entryById, parseIndex, safeId,
   type BoardIndex, type IndexEntry,
 } from "./layout"
-import { fingerprint, stableStringify } from "./projection"
+import { NestedLayoutError, nestedLayoutPaths } from "./nested-layout"
+import { equal, fingerprint, stableStringify } from "./projection"
+
+export { NestedLayoutError }
 
 export type LayoutTarget = {
   transport: Pick<GitHubTransport, "repo" | "head" | "read" | "commit" | "assertDescendant"> &
@@ -45,19 +59,27 @@ export type LayoutTarget = {
   legacyPath?: string
   /** The repository's default branch, when the caller already knows it. */
   defaultBranch?: string
+  /** Explicit branch policy; omitted means the default-branch-only rule. */
+  branchPolicy?: BranchPolicy
   now?: () => string
 }
 
 /** The layout view of one project: the reads and writes the sync code uses, plus pass-throughs. */
 export type LayoutRead = Awaited<ReturnType<GitHubTransport["read"]>> & { sealed?: Accepted }
+export type DocumentValidator = Readonly<{ mapping: string; etag: string; rawBlob: string }>
+type DocumentPoll = ConditionalPoll<LayoutRead> & { validator?: DocumentValidator }
+
 export type LayoutTransport = Pick<GitHubTransport, "repo" | "head" | "commit" | "assertDescendant"> & {
   read: (...args: Parameters<GitHubTransport["read"]>) => Promise<LayoutRead>
-  commitReplay: ReplayCommit
+  commitReplay: (ref: LibraryDependencies["repo"], request: CommitRequest, batches: readonly EpochBatch[],
+    observed?: RemoteValue) => ReturnType<ReplayCommit>
   locate?: GitHubTransport["locate"]
   check?: GitHubTransport["check"]
   proveAbsent: NonNullable<GitHubTransport["proveAbsent"]>
   probeHead?: GitHubTransport["probeHead"]
   probeDocument: (...args: Parameters<NonNullable<GitHubTransport["probeDocument"]>>) => Promise<ConditionalPoll<LayoutRead>>
+  /** The worker can reuse a tag only for the mapping that issued it. */
+  watchDocument: (at: string, previous?: DocumentValidator) => Promise<DocumentPoll>
   /** Read-only project list used when a caller must choose which registered board to join. */
   catalog: (at: string) => Promise<LayoutCatalog>
 }
@@ -73,11 +95,15 @@ const object = (value: unknown): value is Record<string, unknown> =>
 export function layoutTransport(target: LayoutTarget): LayoutTransport {
   const { transport, repo, branch, projectId, name } = target
   if (!safeId(projectId)) throw new GitHubError("unsafe")
-  // Every board lives on the default branch. A caller that knows the default
-  // branch cannot quietly point the binding at a feature branch instead.
-  if (target.defaultBranch !== undefined && target.defaultBranch !== branch) {
-    throw new GitHubError("not_default_branch")
-  }
+  // Every board lives on the default branch unless the caller supplies the one
+  // explicit internal policy. A caller that knows the default branch cannot
+  // quietly point the binding at a feature branch instead.
+  const policyProblem = branchPolicyProblem({
+    ...(target.branchPolicy && { policy: target.branchPolicy }), transport, repo, branch,
+    ...(target.defaultBranch !== undefined && { defaultBranch: target.defaultBranch }),
+  })
+  if (policyProblem === "not_default_branch") throw new GitHubError("not_default_branch")
+  if (policyProblem) throw new GitHubError("unsafe")
   const legacyPath = target.legacyPath ?? LEGACY_PATH
   const now = target.now ?? (() => new Date().toISOString())
 
@@ -99,6 +125,18 @@ export function layoutTransport(target: LayoutTarget): LayoutTransport {
     return { text: file.text, blob: file.blob }
   }
 
+  /**
+   * At the same head, look for a layout already published under `.kanban/`.
+   * Only called when the root index and the root legacy board are both
+   * missing, so an existing root layout or a genuine legacy board keeps its
+   * established report. The shared guard reads both markers exactly at `at`,
+   * never at another branch's head, and verifies the wrapper identity first.
+   */
+  async function refuseNestedLayout(at: string): Promise<void> {
+    const paths = await nestedLayoutPaths({ transport, repo, branch }, at)
+    if (paths.length) throw new NestedLayoutError(paths)
+  }
+
   // One entry per observed head: the index and its entry. Retries within one
   // observation reuse it; a new head always re-reads the index.
   type LoadedIndex = {
@@ -112,6 +150,9 @@ export function layoutTransport(target: LayoutTarget): LayoutTransport {
     if (indexText === undefined) {
       // An old-layout repository is reported, never imported and never overwritten.
       const legacy = await readOptional(legacyPath, at) !== undefined
+      // A missing root index is not an empty repository: refuse before the
+      // caller can offer `absent` or Seed a duplicate root beside `.kanban/`.
+      if (!legacy) await refuseNestedLayout(at)
       cached = { at, index: null, entry: null, legacy, unreadable: false }
       return cached
     }
@@ -143,14 +184,23 @@ export function layoutTransport(target: LayoutTarget): LayoutTransport {
       epochHead = at
     }
     const load = epochCache.get(file.projectId) ??
-      loadBoardEpochs(file.projectId, file.epochCount, refs, async (path) => (await readOptional(path, at))?.text)
+      loadBoardEpochs(file.projectId, file.epochCount, refs, async (path) => (await readOptional(path, at))?.text,
+        errors => {
+          // Both requests have settled. Never hide a cooldown behind a
+          // different failure or shorten the longer of two retry delays.
+          const delays = errors.flatMap(error => error instanceof GitHubError && error.code === "rate_limit"
+            ? [error.retryAfterMs ?? 60_000] : [])
+          return delays.length ? new GitHubError("rate_limit", Math.max(...delays)) : errors[0]
+        })
     epochCache.set(file.projectId, load)
     try {
       const sealed = await load
       allAccepted(file.accepted, sealed)
       return sealed
-    } catch {
-      epochCache.delete(file.projectId)
+    } catch (error) {
+      if (epochCache.get(file.projectId) === load) epochCache.delete(file.projectId)
+      // Let the worker persist GitHub's cooldown even mid-receipt download.
+      if (error instanceof GitHubError && error.code === "rate_limit") throw error
       throw new GitHubError("receipt_epoch_invalid")
     }
   }
@@ -181,21 +231,61 @@ export function layoutTransport(target: LayoutTarget): LayoutTransport {
     return { state: projects.length ? "listed" : "empty", projects }
   }
 
-  async function readDocument(at: string) {
+  async function resolveDocument(at: string) {
     const { index, entry } = await resolve(at)
     // No index means nothing is registered yet; no entry means this project is
     // not registered. Both are "absent", never another project's board.
     if (!index || !entry) throw new GitHubError("missing")
-    const text = await readOptional(entry.file, at)
-    if (text === undefined) throw new GitHubError("unsafe")
-    const parsed = validateBoardFile(text.text, { projectId })
-    if ("error" in parsed) throw new GitHubError(parsed.error === "schema" ? "schema" : "unsafe")
-    if (parsed.value.boardId !== projectId || parsed.value.projectName !== entry.name) throw new GitHubError("unsafe")
-    const sealed = await epochs(parsed.value, index, at)
-    return { entry, file: parsed.value, text: stableStringify(wireDocument(parsed.value)), sealed }
+    return { index, entry }
   }
 
-  async function commit(_ref: LibraryDependencies["repo"], request: CommitRequest, batches: readonly EpochBatch[] = []) {
+  async function decodeDocument(text: string, index: BoardIndex, entry: IndexEntry, at: string) {
+    const parsed = validateBoardFile(text, { projectId })
+    if ("error" in parsed) throw new GitHubError(parsed.error === "oversize" ? "oversize" : parsed.error === "schema" ? "schema" : "unsafe")
+    if (parsed.value.boardId !== projectId || parsed.value.projectName !== entry.name) throw new GitHubError("unsafe")
+    const sealed = await epochs(parsed.value, index, at)
+    return { text: stableStringify(wireDocument(parsed.value)), sealed }
+  }
+
+  async function readDocument(at: string, { index, entry }: Awaited<ReturnType<typeof resolveDocument>>): Promise<LayoutRead> {
+    const saved = await readOptional(entry.file, at)
+    if (saved === undefined) throw new GitHubError("unsafe")
+    const doc = await decodeDocument(saved.text, index, entry, at)
+    return { ...doc, commit: at, blob: fingerprint(doc.text) }
+  }
+
+  async function probeResolved(at: string, resolved: Awaited<ReturnType<typeof resolveDocument>>,
+    etag?: string, cachedBlob?: string): Promise<ConditionalPoll<LayoutRead>> {
+    const { index, entry } = resolved
+    // The board representation cannot prove anything about separate sealed
+    // receipt files. Always read and verify them at the new exact head.
+    if (!transport.probeDocument || index.schema === 3) {
+      return { notModified: false, value: await readDocument(at, resolved) }
+    }
+    const request = (tag?: string) => transport.probeDocument!(repo, branch, entry.file, at, tag).catch((error: unknown) => {
+      // An index that names an unreadable board is unsafe, just as in read().
+      if (error instanceof GitHubError && error.code === "missing") throw new GitHubError("unsafe")
+      throw error
+    })
+    let probe = await request(etag)
+    let pollAfterMs = probe.pollAfterMs
+    if (probe.notModified) {
+      if (!etag || !probe.verifiedBlob) throw new GitHubError("unsafe")
+      if (probe.verifiedBlob === cachedBlob) return probe
+      // The exact-path blob disagrees with the cached raw bytes. Ignore the
+      // validator and read those contents again without a tag.
+      const expectedBlob = probe.verifiedBlob
+      probe = await request()
+      if (probe.notModified || probe.value.blob !== expectedBlob) throw new GitHubError("unsafe")
+      pollAfterMs = Math.max(pollAfterMs ?? 0, probe.pollAfterMs ?? 0) || undefined
+    }
+    if (probe.value.commit !== at) throw new GitHubError("unsafe")
+    const doc = await decodeDocument(probe.value.text, index, entry, at)
+    return { ...probe, pollAfterMs, value: { ...doc, commit: at, blob: probe.value.blob } }
+  }
+
+  async function commit(_ref: LibraryDependencies["repo"], request: CommitRequest, batches: readonly EpochBatch[] = [],
+    observed?: RemoteValue) {
     assertTarget(_ref, request.branch)
     const files = request.files ?? [{ path: request.path, text: request.text }]
     // One incoming wire document. Registration adds the index itself; a caller
@@ -206,7 +296,7 @@ export function layoutTransport(target: LayoutTarget): LayoutTransport {
     try { json = JSON.parse(text) } catch { throw new GitHubError("unsafe") }
     if (!object(json) || typeof json.boardId !== "string") throw new GitHubError("unsafe")
     const checked = validateRemote(text, { boardId: json.boardId })
-    if ("error" in checked) throw new GitHubError(checked.error === "schema" ? "schema" : "unsafe")
+    if ("error" in checked) throw new GitHubError(checked.error === "oversize" ? "oversize" : checked.error === "schema" ? "schema" : "unsafe")
     const doc = checked.value
     if (doc.boardId !== projectId) throw new GitHubError("unsafe")
     const at = request.expectedHead
@@ -217,7 +307,7 @@ export function layoutTransport(target: LayoutTarget): LayoutTransport {
       if (!entry) {
         // A write may register its project only when it carries a display name.
         // The worker never does; an explicit register or a Seed does.
-        if (!name || batches.length) throw new GitHubError("missing")
+        if (observed || !name || batches.length) throw new GitHubError("missing")
         const base = index ?? emptyIndex(now())
         if (archivedById(base, projectId)) throw new GitHubError("missing")
         const added = addProject(base, { id: projectId, name }, now())
@@ -231,12 +321,19 @@ export function layoutTransport(target: LayoutTarget): LayoutTransport {
         const saved = await readOptional(entry.file, at)
         if (saved === undefined) throw new GitHubError("unsafe")
         const parsed = validateBoardFile(saved.text, { projectId })
-        if ("error" in parsed) throw new GitHubError(parsed.error === "schema" ? "schema" : "unsafe")
+        if ("error" in parsed) {
+          throw new GitHubError(parsed.error === "oversize" ? "oversize" : parsed.error === "schema" ? "schema" : "unsafe")
+        }
         if (parsed.value.boardId !== projectId || parsed.value.projectName !== entry.name) throw new GitHubError("unsafe")
         // The version is the publish revision. A write always increments the
         // revision it read at this head; it never rewrites an older version.
         if (!index) throw new GitHubError("unsafe")
         const sealed = await epochs(parsed.value, index, at)
+        // The head and receipt IDs can agree even if a conditional reply
+        // supplied stale board bytes. Only the full verified replay base at
+        // this exact head can authorize the outgoing mutation.
+        if (observed && (observed.commit !== at || !equal(wireDocument(parsed.value), observed.value) ||
+            !equal(sealed, observed.sealed))) throw new GitHubError("unsafe")
         const added = appendEpochs(index.receiptEpochs ?? [], projectId, batches)
         const pendingSealed = new Map(Object.entries(sealed ?? {}).map(([id, receipt]) => [id, { ids: [...receipt.ids] }]))
         for (const { replica, ids } of batches) {
@@ -264,7 +361,8 @@ export function layoutTransport(target: LayoutTarget): LayoutTransport {
         }
       }
     } catch (error) {
-      if (error instanceof GitHubError) throw error
+      if (error instanceof GitHubError || error instanceof NestedLayoutError) throw error
+      if (error instanceof BoardLibraryError && error.code === "oversize") throw new GitHubError("oversize")
       // A codec refusal (an inconsistent index, an oversized document) is unsafe,
       // never a reason to retry or to publish something else.
       throw new GitHubError("unsafe")
@@ -286,8 +384,7 @@ export function layoutTransport(target: LayoutTarget): LayoutTransport {
       assertTarget(ref, refBranch)
       const at = atCommit ?? await transport.head(repo, branch)
       if (!at) throw new GitHubError("missing")
-      const doc = await readDocument(at)
-      return { text: doc.text, commit: at, blob: fingerprint(doc.text), sealed: doc.sealed }
+      return readDocument(at, await resolveDocument(at))
     },
     async proveAbsent(ref, _path, at) {
       const { index } = await resolve(at)
@@ -302,28 +399,22 @@ export function layoutTransport(target: LayoutTarget): LayoutTransport {
     commitReplay: commit,
     ...(transport.check && { check: (ref) => transport.check!(ref) }),
     assertDescendant: (ref, previous, current) => transport.assertDescendant(ref, previous, current),
-    ...(transport.probeHead && { probeHead: (ref, refBranch, etag) => {
+    ...(transport.probeHead && { probeHead: (ref, refBranch, etag, live) => {
       assertTarget(ref, refBranch)
-      return transport.probeHead!(repo, branch, etag)
+      return transport.probeHead!(repo, branch, etag, live)
     } }),
-    async probeDocument(ref, refBranch, _path, at, etag): Promise<ConditionalPoll<LayoutRead>> {
+    async probeDocument(ref, refBranch, _path, at, etag) {
       assertTarget(ref, refBranch)
-      const { index, entry } = await resolve(at)
-      const unavailable = !index || !entry || !transport.probeDocument || index.schema === 3
-      if (unavailable) {
-        const doc = await readDocument(at)
-        return { notModified: false, value: { text: doc.text, commit: at, blob: fingerprint(doc.text), sealed: doc.sealed } }
-      }
-      const probe = await transport.probeDocument!(repo, branch, entry.file, at, etag)
-      if (probe.notModified) return probe
-      const parsed = validateBoardFile(probe.value.text, { projectId })
-      if ("error" in parsed || parsed.value.boardId !== projectId || parsed.value.projectName !== entry.name) {
-        throw new GitHubError(parsed && "error" in parsed && parsed.error === "schema" ? "schema" : "unsafe")
-      }
-      await epochs(parsed.value, index, at)
-      return { notModified: false, value: {
-        text: stableStringify(wireDocument(parsed.value)), commit: probe.value.commit, blob: probe.value.blob,
-      }, ...(probe.etag !== undefined && { etag: probe.etag }), ...(probe.pollAfterMs !== undefined && { pollAfterMs: probe.pollAfterMs }) }
+      return probeResolved(at, await resolveDocument(at), etag)
+    },
+    async watchDocument(at, previous) {
+      const resolved = await resolveDocument(at)
+      const { index, entry } = resolved
+      const mapping = JSON.stringify([repo.id, repo.nameWithOwner, branch, INDEX_PATH, index.schema, entry.id, entry.file, entry.name])
+      const matching = previous?.mapping === mapping ? previous : undefined
+      const probe = await probeResolved(at, resolved, matching?.etag, matching?.rawBlob)
+      if (probe.notModified) return { ...probe, validator: matching }
+      return { ...probe, validator: probe.etag ? { mapping, etag: probe.etag, rawBlob: probe.value.blob } : undefined }
     },
   }
 }
@@ -359,7 +450,12 @@ export type LayoutStatus = {
 /** Read-only layout report for verify/status. Never writes, never guesses. */
 export async function layoutStatus(target: Omit<LayoutTarget, "name"> & { projectId?: string }): Promise<LayoutStatus> {
   const { transport, repo, branch, projectId } = target
-  if (target.defaultBranch !== undefined && target.defaultBranch !== branch) throw new GitHubError("not_default_branch")
+  const policyProblem = branchPolicyProblem({
+    ...(target.branchPolicy && { policy: target.branchPolicy }), transport, repo, branch,
+    ...(target.defaultBranch !== undefined && { defaultBranch: target.defaultBranch }),
+  })
+  if (policyProblem === "not_default_branch") throw new GitHubError("not_default_branch")
+  if (policyProblem) throw new GitHubError("unsafe")
   const legacyPath = target.legacyPath ?? LEGACY_PATH
   const empty = (head: string | null): LayoutStatus => ({ branch, head, index: { present: false, projects: 0, archived: 0, retired: 0 },
     registered: false, file: null, projects: [], archived: [], unregistered: [], legacy: false, problems: [] })
@@ -377,7 +473,9 @@ export async function layoutStatus(target: Omit<LayoutTarget, "name"> & { projec
     const listed = await listJson(transport, repo, branch, head)
     return { ...empty(head), unregistered: listed, legacy, problems: legacy ? ["legacy_layout"] : [] }
   }
-  const library = boardLibrary({ transport, repo, branch, legacyPath, ...(target.defaultBranch !== undefined && { defaultBranch: target.defaultBranch }) })
+  const library = boardLibrary({ transport, repo, branch, legacyPath,
+    ...(target.defaultBranch !== undefined && { defaultBranch: target.defaultBranch }),
+    ...(target.branchPolicy && { branchPolicy: target.branchPolicy }) })
   const verified = await library.verify()
   const file = projectId ? verified.projects.find((entry) => entry.id === projectId)?.file ?? null : null
   const registered = !!projectId && verified.projects.some((entry) => entry.id === projectId)

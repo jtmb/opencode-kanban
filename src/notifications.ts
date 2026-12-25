@@ -71,5 +71,6 @@ export function sortedNotifications(board: Board): Notification[] {
 
 export function describeNotification(board: Board, n: Notification): string {
   const title = board.cards.find((card) => card.id === n.cardId)?.title ?? "a card"
+  if (n.kind === "hook") return `${title}: ${n.text || "Board reminder"}`
   return n.kind === "assigned" ? `${n.recipient} was assigned “${title}”` : `${n.recipient} was mentioned on “${title}”`
 }

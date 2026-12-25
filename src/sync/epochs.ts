@@ -59,11 +59,27 @@ export function appendEpochs(existing: readonly EpochRef[], boardId: string, bat
   return { refs, files, epochCount: epoch }
 }
 
+type ReadEpoch = (path: string) => Promise<string | undefined>
+type PairFailure = (errors: unknown[]) => unknown
+
+/** Only callers that can preserve both failures' cooldowns opt into paired reads. */
+async function* segments(refs: readonly EpochRef[], read: ReadEpoch, pairFailure?: PairFailure) {
+  const width = pairFailure ? 2 : 1
+  for (let i = 0; i < refs.length; i += width) {
+    const pair = refs.slice(i, i + width)
+    const results = await Promise.allSettled(pair.map(async ref => read(epochPath(ref.boardId, ref.epoch))))
+    const errors = results.flatMap(result => result.status === "rejected" ? [result.reason] : [])
+    if (errors.length) throw pairFailure ? pairFailure(errors) : errors[0]
+    for (const [j, result] of results.entries()) {
+      if (result.status === "fulfilled") yield { ref: pair[j]!, text: result.value }
+    }
+  }
+}
+
 /** Missing, changed bytes, wrong board/number, malformed IDs, and duplicates are unsafe. */
-export async function readEpochs(refs: readonly EpochRef[], read: (path: string) => Promise<string | undefined>): Promise<Accepted> {
+export async function readEpochs(refs: readonly EpochRef[], read: ReadEpoch, pairFailure?: PairFailure): Promise<Accepted> {
   const groups = new Map<string, Set<string>>()
-  for (const { boardId, epoch, sha256 } of refs) {
-    const text = await read(epochPath(boardId, epoch))
+  for await (const { ref: { boardId, epoch, sha256 }, text } of segments(refs, read, pairFailure)) {
     if (text === undefined || Buffer.byteLength(text) > MAX_EPOCH_BYTES || hash(text) !== sha256) return invalid()
     const value: unknown = JSON.parse(text)
     if (!object(value) || Object.keys(value).length !== 5 || value.schema !== 1 || value.boardId !== boardId ||
@@ -102,9 +118,9 @@ export function preservesReceipts(prior: Accepted | undefined, next: Accepted) {
 
 export async function loadBoardEpochs(
   boardId: string, epochCount: number | undefined, refs: readonly EpochRef[] | undefined,
-  read: (path: string) => Promise<string | undefined>,
+  read: ReadEpoch, pairFailure?: PairFailure,
 ) {
   const boardRefs = (refs ?? []).filter((ref) => ref.boardId === boardId)
   if (boardRefs.length !== (epochCount ?? 0)) return invalid()
-  return boardRefs.length ? readEpochs(boardRefs, read) : undefined
+  return boardRefs.length ? readEpochs(boardRefs, read, pairFailure) : undefined
 }

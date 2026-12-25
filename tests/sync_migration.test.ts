@@ -222,11 +222,19 @@ test("legacy queue migration seals the oldest receipts atomically and rejects re
     expect(oldReader(index.text)).toBe(false)
     const layout = layoutTransport({ ...config, transport: repo.transport, projectId: config.boardId })
     let segmentReads = 0
+    let limited = true
     const read = repo.transport.read
     repo.transport.read = async (...args) => {
-      if (args[2] === segment) segmentReads++
+      if (args[2] === segment) {
+        segmentReads++
+        if (limited) throw new GitHubError("rate_limit", 93_000)
+      }
       return read(...args)
     }
+    await expect(layout.read(config.repo, config.branch, config.path, applied.publishedHead))
+      .rejects.toMatchObject({ code: "rate_limit", retryAfterMs: 93_000 })
+    expect(segmentReads).toBe(1)
+    limited = false
     const loaded = await layout.read(config.repo, config.branch, config.path, applied.publishedHead)
     const doc = validateRemote(loaded.text, config)
     if ("error" in doc) throw new Error(doc.error)
@@ -237,7 +245,7 @@ test("legacy queue migration seals the oldest receipts atomically and rejects re
       { value: doc.value, commit: loaded.commit, sealed: loaded.sealed })
     expect(noOp).toMatchObject({ applied: [], conflicts: [], head: applied.publishedHead })
     await layout.read(config.repo, config.branch, config.path, applied.publishedHead)
-    expect(segmentReads).toBe(1)
+    expect(segmentReads).toBe(2)
     expect(await migrateLegacyQueue(repo.transport, load, "Fixture board", plan.approval)).toMatchObject({
       status: "no-op", alreadyPublishedOps: 1042, existingReplicaReceipts: 2022,
     })
@@ -306,6 +314,47 @@ test("ordinary layout publish seals a full window with its board and index, then
     await get(advanced)
     await get(advanced)
     expect(reads).toBe(1)
+    const boardPath = "boards/fixture-board.json"
+    const index = JSON.parse((await read(config.repo, config.branch, INDEX_PATH, advanced)).text)
+    const saved = JSON.parse((await read(config.repo, config.branch, boardPath, advanced)).text)
+    const more = appendEpochs(index.receiptEpochs, config.boardId, [1, 2].map(n => ({
+      replica: config.replica.id,
+      ids: pending(MAX_ACCEPTED_IDS, n * MAX_ACCEPTED_IDS + 2).map(op => op.id),
+    })))
+    const head = repo.commit("main", [
+      { path: INDEX_PATH, text: JSON.stringify({ ...index, receiptEpochs: more.refs }) },
+      { path: boardPath, text: JSON.stringify({ ...saved, epochCount: 3 }) }, ...more.files,
+    ], advanced)
+    let active = 0, peak = 0, attempts = 0
+    let mode = "mixed"
+    repo.transport.read = async (...args) => {
+      if (!args[2].startsWith("receipts/")) return read(...args)
+      expect(args[3]).toBe(head)
+      attempts++
+      peak = Math.max(peak, ++active)
+      try {
+        if (args[2] === segment && mode === "mixed") throw new GitHubError("unsafe")
+        await Promise.resolve()
+        if (mode === "mixed" || mode === "limited") throw new GitHubError("rate_limit", args[2] === segment ? 94_000 : 52_000)
+        const result = await read(...args)
+        return mode === "corrupt" && args[2] === segment ? { ...result, text: "{}" } : result
+      } finally { active-- }
+    }
+    await expect(get(head)).rejects.toMatchObject({ code: "rate_limit", retryAfterMs: 52_000 })
+    expect(active).toBe(0)
+    expect(attempts).toBe(2)
+    mode = "limited"
+    await expect(get(head)).rejects.toMatchObject({ code: "rate_limit", retryAfterMs: 94_000 })
+    expect(attempts).toBe(4)
+    mode = "corrupt"
+    await expect(get(head)).rejects.toMatchObject({ code: "receipt_epoch_invalid" })
+    expect(attempts).toBe(6)
+    mode = "valid"
+    const recovered = await get(head)
+    expect(peak).toBe(2)
+    expect(attempts).toBe(9)
+    expect(recovered.sealed?.[config.replica.id]?.ids).toEqual([...receipts,
+      ...more.files.flatMap(file => JSON.parse(file.text).ids)])
   }, receipts)
 }, 30_000)
 
@@ -316,7 +365,15 @@ test("multiple sealed epochs preserve exact acceptance order and have a hard rol
   const { files, refs } = appendEpochs([], config.boardId, split.batches)
   expect(files).toHaveLength(2)
   const blobs = new Map(files.map(({ path, text }) => [path, text]))
-  expect(allAccepted(split.active, await readEpochs(refs, async (path) => blobs.get(path)))[replica]?.ids).toEqual(ids)
+  let active = 0, peak = 0
+  const sealed = await readEpochs(refs, async (path) => {
+    peak = Math.max(peak, ++active)
+    await Promise.resolve()
+    active--
+    return blobs.get(path)
+  })
+  expect(peak).toBe(1) // Migration does not opt into paired reads.
+  expect(allAccepted(split.active, sealed)[replica]?.ids).toEqual(ids)
   const malformed = JSON.stringify({ schema: 1, boardId: config.boardId, epoch: 1, replica, ids: ["not-an-operation"] })
   const hash = createHash("sha256").update(malformed).digest("hex")
   await expect(readEpochs([{ ...refs[0]!, sha256: hash }], async () => malformed)).rejects.toThrow()

@@ -1,0 +1,12 @@
+---
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"verified-gh-fallback","title":"GitHub transport: one verified gh fallback on Linux ARM64","tags":["kanban","github-sync","gh","linux-arm64","verified-binary","security","docker"],"kind":"decision","updated":"2026-12-17","verified":"2026-12-19","sources":["src/sync/verified-gh.ts","src/sync/github.ts","docs/ARCHITECTURE.md"],"origin":"unknown","review":{"basis":"unknown","reference":"2026-12-14 reviewed verified-gh work: component source, architecture and owner-root PI staged/exec evidence","reviewedAt":"2026-12-14"},"claims":[{"id":"verified-gh-path-first","type":"decision"},{"id":"verified-gh-pinned-identity","type":"decision"},{"id":"verified-gh-owner-managed","type":"decision"},{"id":"container-parent-ownership-rejects-verified-gh","type":"tested-lesson","evidence":["src/sync/verified-gh.ts"]}]}
+---
+
+# GitHub transport: one verified gh fallback on Linux ARM64
+
+Details: `docs/ARCHITECTURE.md` § Private GitHub transport.
+
+- **PATH first** (`verified-gh-path-first`): `gh` from PATH is the only normal choice. Only on Linux ARM64, and only when its spawn reports `ENOENT` before any process started, try at most once the owner-staged official GitHub CLI 2.107.0 at `<home>/.config/opencode/verified-tools/gh-2.107.0-linux-arm64/bin/gh`. No project, caller, environment variable or credential selects it.
+- **Pinned identity** (`verified-gh-pinned-identity`): whole file SHA-256 `5570224fa0dd3c12f2a4cd32118d5321674f4418c618c2438881a1154bf7bcb4`, 38,731,936 bytes. Before use, and whenever metadata changes, require a regular non-symlink user-owned file, no group/other write, owner execute, no setuid/setgid, and every directory from home down a real directory with the same owner and no group/other write. Any mismatch fails closed with the ordinary GitHub error; the identity is cached by inode metadata.
+- **Owner managed** (`verified-gh-owner-managed`): the plugin never downloads, installs or updates it. Delete the directory to remove it; PATH `gh` is unaffected.
+- **Container ownership** (`container-parent-ownership-rejects-verified-gh`): Docker can create the parent of nested bind mounts (`~/.config`) as root, so the chain check rejects the helper and `syncPreview` reports the auth message (`ENOENT` maps to `GitHubError("auth")`). This is not a credentials problem: stat each chain link through `/proc/<server-pid>/root`, not on the host, and not by running `gh` directly. Fix the container (parent 1000:1000 755, or `gh` on PATH); never weaken the verification.

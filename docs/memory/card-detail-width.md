@@ -1,0 +1,7 @@
+---
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"card-detail-width","title":"Card detail and settings width","tags":["kanban","desktop","layout"],"kind":"lesson","updated":"2026-12-19","verified":"2026-12-19","origin":"tested-lesson","sources":["gui/lib/theme.js","gui/lib/settings-view.js","tests/gui_settings.test.mjs","gui/lib/detail-view.js","tests/gui_roundtrip.test.ts","tests/board-appearance.mjs"],"claims":[{"id":"bound-detail-width","type":"tested-lesson","status":"active","evidence":["gui/lib/theme.js","gui/lib/settings-view.js","tests/gui_settings.test.mjs","gui/lib/detail-view.js","tests/gui_roundtrip.test.ts","tests/board-appearance.mjs"]}]}
+---
+
+# Constrain card detail and Board settings scroll content and let fields fill their column
+
+Desktop 2.6.4 can draw a control in the tree but place it beyond the visible right edge. The combined natural widths of the time fields pushed Remaining, Start session and Comment out of view. Cap the section column at the panel width less padding and the scroll gutter, and use full-width fields with zero minimum inside wrapping columns. The same problem hid the column switches, reorder and add controls on Board settings. Use the shared formColumn and inputField helpers for both forms. Check detail, detailnarrow, settings and settingsnarrow in both themes with the off-screen driver, not just the host stub. See the 12.2 before and after captures in docs/planning/evidence/vf-12-2-window in the monorepo.

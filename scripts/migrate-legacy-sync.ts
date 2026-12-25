@@ -5,6 +5,7 @@ import { requireReplica, type StoredBoard } from "../src/server-store"
 import { syncIdentifier, targetKey, validateConfig } from "../src/sync/config"
 import { createGitHubTransport, GitHubError } from "../src/sync/github"
 import { migrateLegacyQueue, type MigrationSnapshot } from "../src/sync/migration"
+import { NestedLayoutError } from "../src/sync/nested-layout"
 import { configFile } from "../src/sync/paths"
 import { fingerprint } from "../src/sync/projection"
 import { readConfigFile, SettingsError } from "../src/sync/settings-store"
@@ -62,7 +63,7 @@ if (import.meta.main) {
     process.exitCode = await main(process.argv.slice(2))
   } catch (error) {
     // Never print SQLite or GitHub diagnostics: they can include local paths or board text.
-    console.error(error instanceof GitHubError || error instanceof SettingsError
+    console.error(error instanceof GitHubError || error instanceof SettingsError || error instanceof NestedLayoutError
       ? error.message : "Could not safely read the saved Kanban binding and queue.")
     process.exitCode = 1
   }

@@ -1,0 +1,14 @@
+---
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"scroll-only-down-needs-a-column","title":"A container that scrolls only vertically is a column, not a plain box","tags":["kanban","gui","psychoscript","layout","scroll","dialogs"],"kind":"tested-lesson","updated":"2026-12-22","verified":"2026-12-22","sources":["gui/lib/board-view.js","gui/lib/detail-view.js","gui/lib/settings-view.js","gui/lib/hooks-view.js","gui/lib/start-dialog.js","tests/gui_views.test.mjs","tests/gui_start.test.mjs","tests/board-appearance.mjs"],"origin":"tested-lesson","claims":[{"id":"scroll-only-down-measures-in-a-column","type":"tested-lesson","status":"active","evidence":["tests/gui_views.test.mjs","tests/board-appearance.mjs"]},{"id":"dialog-body-scrolls-above-a-fixed-foot","type":"tested-lesson","status":"active","evidence":["gui/lib/start-dialog.js","tests/gui_start.test.mjs"]},{"id":"wheel-scripts-turn-one-direction-per-event","type":"tested-lesson","status":"active","evidence":["tests/board-appearance.mjs"]}]}
+---
+
+# A container that scrolls only vertically is a column, not a plain box
+
+Owner report 2026-12-21, card mxy85ash-21-lsopyt: on a narrow panel, where the columns stack, the board could not scroll.
+
+- **Cause.** In OpenCode Desktop 2.6.6 a `ui.box` whose only scroll is `scrollY: true` stretches its single child to its own height, so the scroll range is 0. Measured: the child was 494 high instead of 2384, scroll [0, 0, 0]. A wide board worked because it also had `scrollX: true`. The stock app does the same, so this is not the Voice build.
+- **Rule.** Anything that scrolls only vertically is a `ui.col` (or a `ui.listbox`), or a `ui.frame` with `direction: "col"`. Only a box that scrolls both ways may stay a plain `ui.box`.
+- **Fixed in** `gui/lib/board-view.js`, `gui/lib/detail-view.js` and `gui/lib/settings-view.js`; `gui/lib/hooks-view.js` and `gui/lib/inbox-view.js` got the frame direction.
+- **A dialog body scrolls above a fixed foot.** When a dialog's content can outgrow the window, the body is its own `ui.col` with `scrollY: true`, and the message with the buttons sits in a separate `foot` below it, so they never scroll away (`gui/lib/start-dialog.js`; test "the choices and the prompt scroll, and the message with Cancel and Start session stays below them" in `tests/gui_start.test.mjs`).
+- **Wheel scripts turn one direction per event.** An off-screen capture script sends each wheel event on one axis only; a diagonal event moved only vertically. Turn one axis, then send a second event for the other (`tests/board-appearance.mjs`).
+- **Proof.** `tests/gui_views.test.mjs` "nothing that scrolls only vertically is a plain box"; `tests/board-appearance.mjs` checks that `scrolled`, `detailscrolled`, `settingsscrolled` and `startscrolled` fail unless the panel really moved.

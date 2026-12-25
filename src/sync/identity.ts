@@ -19,7 +19,7 @@ export class IdentityError extends Error {
 const LOCK_CODES = new Set(["EPERM", "EBUSY", "EACCES"])
 const MAX_ATTEMPTS = 10
 
-export function identityStore(projectKey: string, home = syncHome(), fs: IdentityFileSystem = defaultFs): IdentityStore {
+function identityFile(projectKey: string, home: string, fs: IdentityFileSystem) {
   const file = join(home, `identity-${createHash("sha256").update(projectKey).digest("hex").slice(0, 16)}.json`)
   async function read(): Promise<ReplicaIdentity | undefined> {
     const folder = await fs.lstat(home).catch((error: NodeJS.ErrnoException) => {
@@ -37,6 +37,106 @@ export function identityStore(projectKey: string, home = syncHome(), fs: Identit
         typeof value.createdAt !== "string" || !Number.isFinite(Date.parse(value.createdAt))) throw new IdentityError()
     return value
   }
+  return { file, read }
+}
+
+/** A moved binding can only reuse its own ID, including its prior accepted
+ * operations. Never enter the normal creation, clone or replacement paths. */
+export function existingIdentityStore(projectKey: string, home: string): IdentityStore {
+  const { read } = identityFile(projectKey, home, defaultFs)
+  return async ({ boundId }) => {
+    const existing = await read().catch(() => { throw new IdentityError() })
+    if (!existing || existing.replicaId !== boundId) throw new IdentityError()
+    return existing
+  }
+}
+
+/**
+ * Installation identity for a moved-layout client.
+ *
+ * A client that already carries a bound replica ID, or whose store still holds
+ * a binding without one, may only reuse that exact saved identity: a missing
+ * or different file is an error, never a new ID. Only a brand-new Join (no
+ * binding at all) may create a unique identity, and it is checked against
+ * every ID the shared board already accepted.
+ */
+export function movedIdentityStore(projectKey: string, home: string,
+  isBound: () => Promise<boolean> = async () => false): IdentityStore {
+  const existing = existingIdentityStore(projectKey, home)
+  const create = identityStore(projectKey, home)
+  return async (request) =>
+    (request.boundId !== undefined || await isBound()) ? existing(request) : create(request)
+}
+
+export type IdentityTransaction = {
+  store: IdentityStore
+  /** Remove only an identity this transaction created; never a pre-existing file. */
+  rollback: () => Promise<void>
+}
+
+/**
+ * The fresh-Join identity with a rollback for a failed install.
+ *
+ * The identity file's exact bytes are snapshotted before the store runs.
+ * Rollback removes a file this call created; if the store replaced a
+ * pre-existing file (for example because its ID was already in `used`), the
+ * prior bytes are restored. An unreadable file is refused by the store and is
+ * never touched. A retry after a rolled-back failure starts clean.
+ */
+export function movedIdentityTransaction(projectKey: string, home: string,
+  isBound: () => Promise<boolean> = async () => false): IdentityTransaction {
+  const store = movedIdentityStore(projectKey, home, isBound)
+  const { file, read } = identityFile(projectKey, home, defaultFs)
+  let armed = false
+  let created = false
+  let replaced = false
+  let priorBytes: Buffer | undefined
+  const transactional: IdentityStore = async (request) => {
+    let readable = true
+    priorBytes = undefined
+    // Snapshot the exact prior bytes, not just the decoded identity: rollback
+    // must restore the file even if the store replaced it with a new ID.
+    // An absent file is readable and stays armed: a file created below must be
+    // removed if the install fails.
+    try {
+      const prior = await read()
+      if (prior) priorBytes = await defaultFs.readFile(file)
+    } catch { readable = false }
+    const result = await store(request)
+    armed = readable
+    created = false
+    replaced = false
+    if (!readable) return result
+    const now = await defaultFs.readFile(file).catch(() => undefined)
+    if (priorBytes === undefined) created = now !== undefined
+    else replaced = now === undefined || !now.equals(priorBytes)
+    return result
+  }
+  const rollback = async () => {
+    if (!armed) return
+    armed = false
+    if (created) {
+      created = false
+      await defaultFs.rm(file, { force: true })
+      return
+    }
+    if (replaced && priorBytes !== undefined) {
+      const temp = `${file}.${randomUUID()}.rollback`
+      try {
+        await defaultFs.writeFile(temp, priorBytes, { flag: "wx", mode: 0o600 })
+        await defaultFs.rename(temp, file)
+      } finally {
+        try { await defaultFs.rm(temp, { force: true }) } catch { /* the restore result is primary */ }
+      }
+    }
+    created = false
+    replaced = false
+  }
+  return { store: transactional, rollback }
+}
+
+export function identityStore(projectKey: string, home = syncHome(), fs: IdentityFileSystem = defaultFs): IdentityStore {
+  const { file, read } = identityFile(projectKey, home, fs)
   return async ({ legacyId, boundId, name, used }) => {
     for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt++) {
       const temp = `${file}.${randomUUID()}.tmp`

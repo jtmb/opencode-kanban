@@ -5,6 +5,7 @@ export type SyncConfig = {
   boardId: string
   repo: { id: string; nameWithOwner: string }
   branch: string
+  repoLocal?: true
   path: string
   intervalMs: (typeof SYNC_INTERVALS)[number]
   paused: boolean
@@ -32,11 +33,12 @@ export const commitId = (value: unknown): value is string => typeof value === "s
 /** Owner settings describe the target and display name, never the server's replica ID. */
 export function validateConfig(value: unknown): SyncConfig {
   const has = (key: string) => !!value && Object.hasOwn(value, key)
-  const c = shape(value, `version boardId repo branch path intervalMs paused replica${has("mode") ? " mode" : ""}${has("approval") ? " approval" : ""}`)
+  const c = shape(value, `version boardId repo branch path intervalMs paused replica${has("mode") ? " mode" : ""}${has("approval") ? " approval" : ""}${has("repoLocal") ? " repoLocal" : ""}`)
   const repo = shape(c.repo, "id nameWithOwner")
   const replica = shape(c.replica, c.replica && Object.hasOwn(c.replica, "id") ? "id name" : "name")
   const approval = has("approval") ? shape(c.approval, "head version") : undefined
   if (c.version !== 1 || !syncIdentifier(c.boardId) || !text(replica.name) ||
+      (has("repoLocal") && (c.repoLocal !== true || c.branch !== "kanban/data")) ||
       !text(repo.id) || !/^[A-Za-z0-9_=-]+$/.test(repo.id) ||
       !text(repo.nameWithOwner) || !repoName.test(repo.nameWithOwner) ||
       !text(c.branch) || c.branch === "@" || /[\s~^:?*\[\\]|\.\.|@\{|\.$/.test(c.branch) ||
@@ -51,10 +53,21 @@ export function validateConfig(value: unknown): SyncConfig {
     version: 1, boardId: c.boardId, repo: { id: repo.id, nameWithOwner: repo.nameWithOwner },
     branch: c.branch, path: c.path, intervalMs: c.intervalMs as SyncConfig["intervalMs"], paused: c.paused,
     mode: c.mode === "seed" ? "seed" : "join",
+    ...(c.repoLocal === true && { repoLocal: true as const }),
     ...(approval && { approval: { head: approval.head as string, version: approval.version as number } }),
     replica: { name: replica.name },
   }
 }
 
-export const targetKey = (c: SyncConfig) => JSON.stringify([c.boardId, c.repo.id, c.branch, c.path])
+// Preserve every legacy receipt key byte-for-byte. The scoped namespace
+// must never inherit an ordinary binding, even on an identically named branch.
+export const targetKey = (c: SyncConfig) => JSON.stringify([c.boardId, c.repo.id, c.branch, c.path, ...(c.repoLocal ? ["repo-local"] : [])])
+/**
+ * The identity that actually resolves a registered shared board: board ID,
+ * numeric repository ID and branch. `boards/index.json` maps the board ID to
+ * its file, so the configured path is only legacy detection and cannot make
+ * two entries distinct owners of one board. Kept separate from `targetKey`,
+ * which still governs receipts, retained history and recovery.
+ */
+export const ownershipKey = (c: SyncConfig) => JSON.stringify([c.boardId, c.repo.id, c.branch])
 export const bindingKey = (c: BoundSyncConfig) => JSON.stringify([targetKey(c), c.replica.id])

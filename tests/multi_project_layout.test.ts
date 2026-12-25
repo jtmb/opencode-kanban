@@ -11,7 +11,7 @@ import {
 } from "../src/sync/layout"
 import { projectBoard, stableStringify } from "../src/sync/projection"
 
-const repo = { id: "123", nameWithOwner: "test/board" }
+const repo = { id: "1474817066", nameWithOwner: "jtmb/kanban-board-sync" }
 const branch = "main"
 const now = "2026-11-29T10:00:00.000Z"
 const later = "2026-11-29T11:00:00.000Z"
@@ -92,19 +92,19 @@ describe("multi-project layout", () => {
     const repository = fakeRepository()
     const lib = library(repository)
     const first = await lib.create({ project: { id: "project-veyra", name: "Veyra Core" }, board: boardWith(["One"]) })
-    const second = await lib.create({ project: { id: "project-agent", name: "Agent Office" }, board: boardWith(["Two", "Three"]) })
+    const second = await lib.create({ project: { id: "project-agent", name: "Sample Office" }, board: boardWith(["Two", "Three"]) })
     const third = await lib.create({ project: { id: "project-collision", name: "Veyra-Core" }, board: boardWith([]) })
     expect([first.entry.file, second.entry.file, third.entry.file])
-      .toEqual(["boards/veyra-core.json", "boards/agent-office.json", "boards/veyra-core-2.json"])
+      .toEqual(["boards/veyra-core.json", "boards/sample-office.json", "boards/veyra-core-2.json"])
     expect(repository.commits.map((commit) => commit.files))
       .toEqual([["boards/index.json", "boards/veyra-core.json"],
-        ["boards/index.json", "boards/agent-office.json"],
+        ["boards/index.json", "boards/sample-office.json"],
         ["boards/index.json", "boards/veyra-core-2.json"]])
 
-    const renamed = await lib.rename("project-agent", "Agent Office Renamed")
-    expect(renamed.entry).toEqual({ id: "project-agent", name: "Agent Office Renamed", file: "boards/agent-office.json" })
+    const renamed = await lib.rename("project-agent", "Sample Office Renamed")
+    expect(renamed.entry).toEqual({ id: "project-agent", name: "Sample Office Renamed", file: "boards/sample-office.json" })
     expect((await lib.index()).index?.projects.map((entry) => entry.file))
-      .toEqual(["boards/veyra-core.json", "boards/agent-office.json", "boards/veyra-core-2.json"])
+      .toEqual(["boards/veyra-core.json", "boards/sample-office.json", "boards/veyra-core-2.json"])
 
     const published = await lib.publish("project-veyra", { board: boardWith(["One", "Four"]) }, first.file.version)
     expect(published.file.version).toBe(2)
@@ -114,7 +114,7 @@ describe("multi-project layout", () => {
     expect(read.file.board.cards.map((card) => card.title)).toEqual(["One", "Four"])
     expect(read.file).toMatchObject({ projectId: "project-veyra", projectName: "Veyra Core", version: 2 })
     expect(read.entry.file).toBe("boards/veyra-core.json")
-    expect((await lib.read("project-agent")).file.projectName).toBe("Agent Office Renamed")
+    expect((await lib.read("project-agent")).file.projectName).toBe("Sample Office Renamed")
     expect((await lib.read("project-collision")).file.board.cards).toEqual([])
     expect((await lib.verify()).problems).toEqual([])
     expect(repository.read("main", "boards/veyra-core-2.json")).toBeDefined()
@@ -316,6 +316,15 @@ describe("multi-project layout", () => {
       .toEqual({ error: "project" })
     expect(validateBoardFile(stableStringify({ ...created.file, projectName: "Renamed" }), { projectId: "project-a" }))
       .toMatchObject({ value: { projectName: "Renamed" } })
+    for (const patch of [
+      { projectName: "/home/alex/private" },
+      { board: { ...created.file.board, notifications: [] } },
+      { board: { ...created.file.board, cards: created.file.board.cards.map(card =>
+        ({ ...card, "session-id": "private" })) } },
+    ]) {
+      expect(validateBoardFile(stableStringify({ ...created.file, ...patch }), { projectId: "project-a" }))
+        .toEqual({ error: "unsafe" })
+    }
   })
 
   test("library read strips move-name snapshots before screening but still rejects unrelated unsafe data", async () => {

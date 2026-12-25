@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto"
 import { lstat, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises"
 import { dirname, join, resolve } from "node:path"
-import { targetKey, validateConfig, type SyncConfig } from "./config"
+import { ownershipKey, targetKey, validateConfig, type SyncConfig } from "./config"
 import { cleanValue } from "./projection"
 
 export type SyncProjects = Record<string, SyncConfig>
@@ -34,8 +34,9 @@ export async function readConfigFile(file: string): Promise<SyncProjects> {
   }
 }
 
-// The Desktop main writer can service multiple windows. Serialize its read/modify/rename
-// calls in-process; there must be only one owner writer process for the file.
+// The settings writer (the server's settings* RPC methods on OpenCode 2.6, or the legacy Desktop main process)
+// serves multiple windows. Serialize its read/modify/rename calls in-process; there must be only one owner writer
+// process for the file at a time.
 const writes = new Map<string, Promise<void>>()
 async function edit(file: string, key: string, config?: SyncConfig) {
   if (!validKey(key)) throw new SettingsError()
@@ -48,6 +49,19 @@ async function edit(file: string, key: string, config?: SyncConfig) {
           existing.repo.nameWithOwner !== config.repo.nameWithOwner || existing.mode !== config.mode ||
           JSON.stringify(existing.approval) !== JSON.stringify(config.approval))) {
         throw new Error("Disconnect the saved connection before changing its target or setup approval.")
+      }
+      // A new project may not bind a target another project already owns: two
+      // boards on one target converge. This only refuses the settings write; it
+      // never rewrites, pauses, reconciles or removes an existing binding (and
+      // never touches a board or card). Same-key edits and pre-existing
+      // duplicates stay readable and editable.
+      if (!existing) {
+        // The configured path cannot distinguish two entries that resolve to
+        // one registered board, so ownership ignores it.
+        const target = ownershipKey(config)
+        if (Object.values(projects).some((saved) => ownershipKey(saved) === target)) {
+          throw new Error("This GitHub target is already bound to another project. Disconnect that project first.")
+        }
       }
       projects[key] = config
     }

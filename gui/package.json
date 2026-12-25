@@ -1,0 +1,5 @@
+{
+  "private": true,
+  "type": "commonjs",
+  "description": "Marks the Psychoscript GUI's plain .js files as CommonJS for Node-based tests. The host reads only plugin.toml, *.js, locales/*.json and icons/*.svg, so it ignores this file."
+}

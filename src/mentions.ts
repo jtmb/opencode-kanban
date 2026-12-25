@@ -5,7 +5,10 @@ const MENTION = /(^|[^\w@])@([A-Za-z0-9][\w.-]*)/g
 /** Unique mention names in a text, in order of first appearance. */
 export function parseMentions(text: string): string[] {
   const out: string[] = []
-  for (const match of text.matchAll(MENTION)) {
+  // An exec loop on a fresh copy, not `matchAll` (ES2020): the 2.6 GUI runs this file at the ES2019 library level.
+  const pattern = new RegExp(MENTION.source, MENTION.flags)
+  let match: RegExpExecArray | null
+  while ((match = pattern.exec(text)) !== null) {
     const name = match[2]!.replace(/[.-]+$/, "")
     if (name && !out.includes(name)) out.push(name)
   }

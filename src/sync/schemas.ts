@@ -6,6 +6,7 @@ export const SyncConfigSchema = S.Struct({
   branch: S.String, path: S.String, intervalMs: S.Literals(SYNC_INTERVALS), paused: S.Boolean,
   mode: S.Literals(["seed", "join"]), replica: S.Struct({ name: S.String }),
   approval: S.optionalKey(S.Struct({ head: S.String, version: S.Int })),
+  repoLocal: S.optionalKey(S.Literal(true)),
 })
 const counts = { cards: S.Int, comments: S.Int }
 const summary = S.Struct({ ...counts, columns: S.Array(S.Struct(counts)) })

@@ -1,2 +1,5 @@
 [test]
 pathIgnorePatterns = ["**/test-planning/**"]
+# Every GUI tree a test reads is checked against the contract's ui.* prop list (OpenCode 2.6.4 refuses to draw an
+# unknown or wrongly typed prop); tests/gui_props_guard.test.mjs fails if this preload is missing.
+preload = ["./tests/ui-props-guard.mjs"]

@@ -166,7 +166,11 @@ const CODE_EXTENSIONS = new Set([
 
 const DOC_EXTENSIONS = new Set([".md", ".mdx", ".txt", ".rst", ".adoc", ".asciidoc"])
 const DOC_FILENAMES = /^(readme|changelog|changes|contributing|install|handoff|architecture|security|testing|releasing)(\.|$)/i
-const INACTIVE_STATES = new Set(["forgotten", "renamed", "archived", "superseded", "removed"])
+// repo_memory.py writes archived, merged, renamed and forgotten; superseded and removed are kept for
+// older layouts. `merged` was missing until 2026-12-15 (Veyra 08.5): a merged note whose file, index row
+// and provenance hash were still intact passed as an active decision, and one whose file had moved to
+// docs/memory/archive/ was reported as "missing" instead of by its real state.
+const INACTIVE_STATES = new Set(["forgotten", "renamed", "archived", "merged", "superseded", "removed"])
 
 export function toPosix(value: string): string {
   return value.replace(/\\/g, "/")

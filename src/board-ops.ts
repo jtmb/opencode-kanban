@@ -43,12 +43,14 @@ export const PanelOpSchema = S.Union([
   op("markRead", id),
   op("markAllRead", {}),
   op("undo", { doc: str }),
+  // Card 31: the panel's Import writes the whole merged or replacing board as an ordinary edit.
+  op("import", { doc: str }),
   op("reset", {}),
   op("resolveSyncConflict", { ...id, action: S.Literals(["keep", "reapply"]) }),
 ])
 export type PanelOp = typeof PanelOpSchema.Type
 
-export function applyPanelOp(board: Board, change: Exclude<PanelOp, { kind: "undo" | "reset" | "resolveSyncConflict" }>, env: B.Env): Board {
+export function applyPanelOp(board: Board, change: Exclude<PanelOp, { kind: "undo" | "import" | "reset" | "resolveSyncConflict" }>, env: B.Env): Board {
   switch (change.kind) {
     case "create": {
       const result = B.createCard(board, change.input, env)

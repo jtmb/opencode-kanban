@@ -1,0 +1,46 @@
+# Kanban's OpenCode 2.6 GUI: a Psychoscript plugin, zero-build plain .js. package.json's "./gui-experimental" names
+# this file. Every board and settings write goes through the server half's KanbanRpc (src/index.ts, src/rpc.ts).
+# Contract 1.21 on purpose, like every 2.6 plugin here: Desktop 2.6.4 (the pinned target) loads it and honours the
+# 1.22 features the views use (ui.tabs, keys/onKey on ui.frame), proven by the off-screen captures and the live panel
+# with this manifest; ui.tabs falls back to buttons on an older host. Not checked on 2.6.3.
+id = "opencode-kanban"
+name = "Kanban"
+version = "0.1.0"
+contract = "1.21"
+description = "This project's kanban board, with optional sync to a private GitHub repository."
+# workspace-write: Board settings' Export board saves the board file to the downloads folder (Workspace.SaveDownloadAsync).
+capabilities = [
+  "server-write",
+  "workspace-write",
+]
+
+[[stores]]
+name = "sidebar-order"
+scope = "global"
+
+# The legacy GUI's stores, kept by name and shape ({ json: "<text>" }) so any values the host carries over still read.
+[[stores]]
+name = "prefs"
+scope = "global"
+
+[[stores]]
+name = "index"
+scope = "global"
+
+[[settings_search]]
+id = "github-sync"
+page = "github-sync"
+title = "GitHub Sync"
+keywords = "kanban board github private repository seed join disconnect"
+
+[[settings_search]]
+id = "kanban-sync-interval"
+page = "github-sync"
+title = "Check interval"
+keywords = "kanban github automatic sync pause resume"
+
+[[settings_search]]
+id = "kanban-hook-permissions"
+page = "github-sync"
+title = "Board hook permissions"
+keywords = "kanban hooks webhook agents destinations"

@@ -1,6 +1,7 @@
 // Timeline geometry (Ingenium TimelineView): UTC day maths, range and bars, epic → story grouping.
 import type { Board, Card } from "./model"
 import { compareCards } from "./board"
+import { monthDay } from "./dates"
 
 const DAY = 86_400_000
 
@@ -95,7 +96,8 @@ export function dayLabels(range: Range): { index: number; label: string }[] {
     const date = new Date(range.start)
     date.setDate(date.getDate() + i)
     if (i === 0 || date.getDate() === 1 || date.getDay() === 0) {
-      out.push({ index: i, label: date.toLocaleDateString("en-US", { month: "short", day: "numeric" }) })
+      // monthDay, not toLocaleDateString: OpenCode 2.6.4's plugin runtime has no locale data (see dates.ts).
+      out.push({ index: i, label: monthDay(date) })
     }
   }
   return out

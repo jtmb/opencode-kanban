@@ -1,5 +1,5 @@
 // RPC destination decisions, kept host-free so the panel and the tests use the same rule.
-import { projectName } from "./store"
+import { projectName } from "./location"
 
 /**
  * The directories to try for one session, in order: the session's own directory first (the scope the host resolves

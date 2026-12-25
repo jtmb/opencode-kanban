@@ -3,14 +3,27 @@ import { expect, test } from "bun:test"
 import { Tool } from "@opencode/plugin/effect"
 import { Effect, Schema as S } from "effect"
 import { addComment, createCard, defaultEnv, editComment } from "./board"
-import plugin from "./index"
+import { defineServerPlugin } from "./index"
 import type { PanelOp } from "./board-ops"
 import { emptyBoard, encodeBoard } from "./model"
+import { exportBoard } from "./board-transfer"
 import { boardIdentity, authorSlug, serverBoard, type BoardChanged } from "./server-board"
+import { KanbanRpc } from "./rpc"
 import { applyRemote, read, setConfig, type ServerStore, type StoredBoard } from "./server-store"
 import { bindingKey, type SyncConfig } from "./sync/config"
 import { projectBoard } from "./sync/projection"
-import { boardTools, hasDeliveryReference, type SessionID } from "./tools"
+import { OFF_STATUS } from "./sync/status"
+import { join, resolve } from "node:path"
+import { boardTools, gitRoot, hasDeliveryReference, type SessionID } from "./tools"
+
+// These fixtures test the board RPC and tools, not sync. Boot with an inert activator so a default-location
+// setup (the global sentinel) can never start a real sync worker against the fixture store: a live worker
+// would read this machine's OPENCODE_KANBAN_HOME and touch the board of an actually configured project.
+const plugin = defineServerPlugin((() => ({
+  status: () => OFF_STATUS, now() {}, reload() {}, release() {},
+  info: async () => ({}), preview: async () => ({ config: null, connected: false }),
+  bind: async () => {}, disconnect: async () => {},
+})) as unknown as Parameters<typeof defineServerPlugin>[0])
 
 const worker = { sessionID: "ses_worker" as SessionID }
 const other = { sessionID: "ses_other" as SessionID }
@@ -18,7 +31,7 @@ const sameSlug = { sessionID: "ses_same_slug" as SessionID }
 const secondProject = { sessionID: "ses_second" as SessionID }
 const denied = { sessionID: "ses_denied" as SessionID }
 
-function fixture() {
+function fixture(findRepository?: (directory: string | undefined) => string | null) {
   const entries = new Map<string, StoredBoard>()
   const events: BoardChanged[] = []
   const calls: unknown[] = []
@@ -41,9 +54,46 @@ function fixture() {
       return input.sessionID === denied.sessionID ? Effect.fail(new Tool.Error({ message: "denied by host" })) : Effect.void
     } },
   }
-  const [list, get, create, update, comment, move] = boardTools(host, board)
+  const [list, get, create, update, comment, move] = boardTools(host, board, findRepository)
   return { store, board, events, calls, list, get, create, update, comment, move }
 }
+
+// Card 36 (owner 2026-12-17): in a Git repository, moving a card or subtask to Done tells the agent to commit.
+test("in a Git repository a move to Done returns a commit reminder; Review, other columns and non-repositories do not", async () => {
+  const asked: (string | undefined)[] = []
+  const repo = fixture((directory) => { asked.push(directory); return directory === "/repos/first" ? "/repos/first" : null })
+  const { cardID } = await run<{ cardID: string }>(repo.create.execute({ title: "Ship it" }, worker))
+  const { cardID: childID } = await run<{ cardID: string }>(repo.create.execute({ title: "Part", parentID: cardID, type: "subtask" }, worker))
+  for (const id of [cardID, childID]) await run(repo.comment.execute({ cardID: id, kind: "delivery", body: "See src/tools.ts" }, worker))
+  expect(await run(repo.move.execute({ cardID, column: "In Progress" }, worker))).toEqual({ cardID, change: "moved", columnId: "in_progress" })
+  expect(await run(repo.move.execute({ cardID, column: "Review" }, worker))).toEqual({ cardID, change: "moved", columnId: "review" })
+  const done = await run<{ commit?: string }>(repo.move.execute({ cardID, column: "Done" }, worker))
+  expect(done.commit).toContain("This project is a Git repository: commit this card's finished work now")
+  expect(done.commit).toContain(`card ID ${cardID}`)
+  expect(done.commit).toContain("never git add -A")
+  const sub = await run<{ commit?: string }>(repo.move.execute({ cardID: childID, column: "done" }, worker))
+  expect(sub.commit).toContain(`card ID ${childID}`)
+  expect(asked).toContain("/repos/first")
+  // Outside a repository the result is unchanged.
+  const plain = fixture(() => null)
+  const { cardID: other } = await run<{ cardID: string }>(plain.create.execute({ title: "No repo" }, worker))
+  await run(plain.comment.execute({ cardID: other, kind: "delivery", body: "See README.md" }, worker))
+  expect(await run(plain.move.execute({ cardID: other, column: "Done" }, worker))).toEqual({ cardID: other, change: "moved", columnId: "done" })
+  expect(boardTools(repo as never, repo.board).at(-1)!.description).toMatch(/Git repository, moving a card or subtask to Done returns `commit`/)
+})
+
+test("gitRoot finds .git in the directory or a parent (folder or worktree file), portably, and nothing outside one", () => {
+  const tree = new Set([join(resolve("/w/app"), ".git"), join(resolve("/w/wt"), ".git")])
+  const exists = (path: string) => tree.has(path)
+  expect(gitRoot(resolve("/w/app/src/ui"), exists)).toBe(resolve("/w/app"))
+  expect(gitRoot(resolve("/w/app"), exists)).toBe(resolve("/w/app"))
+  expect(gitRoot(resolve("/w/wt/pkg"), exists)).toBe(resolve("/w/wt"))
+  expect(gitRoot(resolve("/w/plain/dir"), exists)).toBeNull()
+  expect(gitRoot(undefined, exists)).toBeNull()
+  expect(gitRoot("relative/dir", exists)).toBeNull()
+  // The real file system: this plugin's own checkout is inside a repository.
+  expect(gitRoot(import.meta.dir)).not.toBeNull()
+})
 
 type Result = { content: string }
 const run = async <T>(effect: Effect.Effect<Result, Tool.Error>) => JSON.parse((await Effect.runPromise(effect)).content) as T
@@ -351,7 +401,10 @@ test("bound board queues agent writes and remote delivery comments cannot grant 
   expect((await board.get(project)).cards[0]?.columnId).toBe("todo")
 })
 
-async function rpcFixture(projectID = "one", directory = "/repos/project") {
+async function rpcFixture(projectID = "one", directory = "/repos/project", allowDispatch = false) {
+  const dispatch: string[] = []
+  let idle: ((input: { sessionID: string; background: unknown[] }) => Effect.Effect<void>) | undefined
+  const messages: unknown[] = []
   type Context = Parameters<typeof plugin.effect>[0]
   const entries = new Map<string, StoredBoard>()
   const rpcContext = { error: (_name: string, message: string) => new Error(message) }
@@ -361,22 +414,46 @@ async function rpcFixture(projectID = "one", directory = "/repos/project") {
   type HandlerContext = typeof rpcContext
   type Handler<T> = (input: T, rpc: HandlerContext) => Effect.Effect<unknown, Error>
   let handlers!: {
+    boardImport: Handler<{ doc: string }>
+    hooks: Handler<{ sessionID: string; request: string }>
+    hookPermissions: Handler<{ sessionID: string; projectID: string; change?: string }>
     read: Handler<{ sessionID: string }>
-    mutate: Handler<{ sessionID: string; op: { version: number; actor: string; change: PanelOp } }>
+    mutate: Handler<{ sessionID: string; panel?: boolean; reversible?: boolean; op: { version: number; actor: string; change: PanelOp } }>
     upload: Handler<{ sessionID: string; doc: string }>
     importLegacy: Handler<{ sessionID: string; doc: string }>
   }
   const ctx = {
     options: { planning: false },
     location: { project: { id: projectID }, directory },
-    session: { get: ({ sessionID }: { sessionID: string }) => Effect.succeed({
+    agent: { list: () => Effect.succeed([{ id: "Reviewer" }]) },
+    session: {
+      hook: (name: string, callback: typeof idle) => Effect.sync(() => {
+        if (name === "experimental.idle") idle = callback
+      }),
+      context: () => Effect.succeed(messages),
+      create: ({ agent }: { agent: string }) => Effect.sync(() => {
+        dispatch.push(`create:${agent}`)
+        return { id: "ses_reviewer", agent, projectID, location: { directory } }
+      }),
+      prompt: ({ sessionID, text, id = "msg_review" }: { sessionID: string; text: string; id?: string }) => Effect.sync(() => {
+        dispatch.push(`prompt:${sessionID}:${text}`)
+        messages.push({ type: "user", text, id })
+        return { sessionID, id }
+      }),
+      get: ({ sessionID }: { sessionID: string }) => Effect.succeed(sessionID === "ses_missing" ? undefined : {
+      id: sessionID, ...(sessionID === "ses_reviewer" && { agent: "Reviewer" }),
       projectID: sessionID.startsWith("ses_global_") ? "global" : sessionID === "ses_second" ? "two" : "one",
       title: "kanban | test", location: { directory:
-        sessionID === "ses_global_same" ? "D:\\Work\\One\\" :
+        sessionID === "ses_reviewer" ? directory : sessionID === "ses_global_same" ? "D:\\Work\\One\\" :
         sessionID === "ses_global_other" ? "D:\\Work\\Two\\" : "/repos/worktree",
       },
     }) },
-    permission: { assert: () => Effect.void },
+    permission: { assert: ({ action, sessionID }: { action: string; sessionID: string }) => {
+      if (sessionID === denied.sessionID) return Effect.fail(new Tool.Error({ message: "denied by host" }))
+      if (action !== "kanban.run-agent") return Effect.void
+      dispatch.push("permission")
+      return allowDispatch ? Effect.void : Effect.fail(new Error("denied"))
+    } },
     storage: {
       get: (key: string) => Effect.sync(() => { accesses.push(["get", key]); return entries.get(key) }),
       set: (key: string, value: StoredBoard) => Effect.sync(() => { accesses.push(["set", key]); entries.set(key, value) }),
@@ -391,18 +468,189 @@ async function rpcFixture(projectID = "one", directory = "/repos/project") {
     })) },
   } as unknown as Context
   await Effect.runPromise(Effect.scoped(plugin.effect(ctx)))
-  return { handlers, rpcContext, tools, entries, events, accesses }
+  return { handlers, rpcContext, tools, entries, events, accesses, dispatch, messages,
+    idle: (sessionID = "ses_reviewer") => Effect.runPromise(idle!({ sessionID, background: [] })) }
 }
 
-test("server registers the board RPC and all six direct tools, sharing the same session-resolved board", async () => {
+for (const scenario of ["accept", "changes", "stale", "edited", "wrong agent", "wrong prompt", "ambiguous", "left review", "lost receipt", "truncated", "prior note"]) {
+  test(`Reviewer reply is bound to the current delivery: ${scenario}`, async () => {
+    const { tools, entries, idle, messages } = await rpcFixture("one", "/repos/project", true)
+    const call = (name: string, input: {}) => run<{ cardID: string }>(tools.get(name)!.execute(input, worker))
+    const { cardID } = await call("create", { title: "Fixture" })
+    await call("comment", { cardID, body: "Changed src/example.ts", kind: "delivery" })
+    await call("move", { cardID, column: "Review" })
+    if (scenario === "stale") await call("comment", { cardID, body: "New src/current.ts", kind: "delivery" })
+    if (scenario === "edited") {
+      const saved = entries.get("board.one")!
+      const edited = JSON.parse(saved.doc)
+      edited.comments[0].body = "Changed src/replacement.ts"
+      entries.set("board.one", { ...saved, doc: JSON.stringify(edited), version: saved.version + 1 })
+    }
+    if (scenario === "left review") await call("move", { cardID, column: "Todo" })
+    if (scenario === "wrong prompt") messages.push({ type: "user", id: "msg_unrelated" })
+    const verdict = scenario === "changes" ? "CHANGES REQUESTED" : "ACCEPT"
+    messages.push({ type: "assistant", agent: scenario === "wrong agent" ? "Build" : "Reviewer",
+      tokens: { input: 100, output: 23 },
+      finish: scenario === "truncated" ? "length" : "stop", time: { completed: 123 }, content: [{ type: "text",
+        text: `${verdict}\nChecked src/example.ts${scenario === "ambiguous" ? "\nCHANGES REQUESTED" : ""}` }] })
+    await idle("ses_other")
+    if (scenario === "prior note") {
+      const saved = entries.get("board.one")!
+      const doc = JSON.parse(saved.doc)
+      doc.comments.push({ id: "note", cardId: cardID, parentId: doc.comments[0].id,
+        author: "Reviewer", sessionID: "ses_reviewer", body: "Still checking", createdAt: new Date().toISOString() })
+      entries.set("board.one", { ...saved, doc: JSON.stringify(doc), version: saved.version + 1 })
+    }
+    if (scenario === "lost receipt") {
+      const pending = structuredClone(entries.get("hookReservations:one")!)
+      await idle()
+      entries.set("hookReservations:one", pending)
+    }
+    await Promise.all([idle(), idle()])
+    const board = JSON.parse(entries.get("board.one")!.doc)
+    if (scenario === "prior note") {
+      expect(board.comments.map((c: { body: string }) => c.body)).toEqual([
+        "Changed src/example.ts", "Still checking", "ACCEPT\nChecked src/example.ts",
+      ])
+      return
+    }
+    const expected = scenario === "accept" || scenario === "changes" || scenario === "lost receipt"
+    if (scenario === "accept") expect(entries.get("hookRuns:one")).toContainEqual(expect.objectContaining({
+      sessionID: "ses_reviewer", tokens: 123,
+    }))
+    expect(board.comments.filter((c: { author: string }) => c.author === "Reviewer")).toHaveLength(expected ? 1 : 0)
+    if (expected) {
+      expect(board.comments[1]).toMatchObject({ parentId: board.comments[0].id, sessionID: "ses_reviewer",
+        body: `${verdict}\nChecked src/example.ts` })
+      expect(board.cards[0].columnId).toBe("review")
+    }
+  })
+}
+
+for (const allowed of [true, false]) test(`Review starter respects host permission (${allowed}) before creating a chat`, async () => {
+  const { tools, dispatch } = await rpcFixture("one", "/repos/project", allowed)
+  const call = (name: string, input: {}) => run<{ cardID: string }>(tools.get(name)!.execute(input, worker))
+  const { cardID } = await call("create", { title: "Fixture" })
+  await call("comment", { cardID, body: "Changed src/example.ts", kind: "delivery" })
+  await call("move", { cardID, column: "Review" })
+  if (!allowed) expect(dispatch).toEqual(["permission"])
+  else {
+    expect(dispatch.slice(0, 2)).toEqual(["permission", "create:Reviewer"])
+    expect(dispatch[2]).toStartWith("prompt:ses_reviewer:")
+    expect(dispatch[2]).toContain("src/example.ts")
+    expect(dispatch).toHaveLength(3)
+  }
+})
+
+test("boardImport keeps only authors whose session lookup returns the requested chat", async () => {
+  const { handlers, rpcContext } = await rpcFixture()
+  const initial = createCard(emptyBoard(), { title: "Fixture" }, defaultEnv("me")).board
+  const id = initial.cards[0]!.id
+  const first = addComment(initial, id, "Known", defaultEnv("me")).board
+  const data = addComment(first, id, "Missing", defaultEnv("me")).board
+  const doc = exportBoard({ ...data, comments: data.comments.map(c => ({ ...c, sessionID: c.body === "Known" ? "ses_known" : "ses_missing" })) })
+  expect(await Effect.runPromise(handlers.boardImport({ doc }, rpcContext))).toMatchObject({ status: "imported", unattributed: 1 })
+})
+
+const hookNames = ["hooks_list", "hooks_get", "hooks_create", "hooks_update", "hooks_enable", "hooks_delete", "hooks_test", "hooks_runs"]
+
+test("every hook tool checks permission and rejects another project before storage", async () => {
+  const { tools, accesses } = await rpcFixture()
+  for (const name of hookNames) {
+    await expect(run(tools.get(name)!.execute({}, denied))).rejects.toThrow("denied by host")
+    await expect(run(tools.get(name)!.execute({}, secondProject))).rejects.toThrow("project")
+  }
+  expect(accesses).toEqual([])
+})
+
+test("hook previews distinguish protected moves and unchecked agent permission without dispatch", async () => {
+  const { tools, handlers, rpcContext, entries, dispatch } = await rpcFixture()
+  const call = (name: string, input = {}) => run<any>(tools.get(name)!.execute(input, worker))
+  const { cardID } = await call("create", { title: "Preview" })
+  const grants = ["move", "run-agent"]
+  const current = entries.get("hooks:one")!
+  entries.set("hooks:one", Object.assign(current, { grants }))
+  for (const column of ["review", "done", "todo"]) {
+    const hook = { name: column, enabled: true, trigger: { type: "card.created" }, conditions: [],
+      actions: [{ type: "move", column }, { type: "run-agent", agent: "Reviewer", prompt: "Inspect", target: "new" }] }
+    const { revision, hookID } = await call("hooks_create", { hook, revision: (await call("hooks_list")).revision })
+    const before = structuredClone([...entries])
+    const result = await call("hooks_test", { hookID, cardID })
+    expect(result.blockedActions).toEqual(column === "todo" ? [] : ["move"])
+    expect(result.runtimeChecks).toEqual(["kanban.run-agent"])
+    const request = JSON.stringify({ kind: "test", revision, hookID, cardID })
+    const reply = await Effect.runPromise(handlers.hooks({ ...worker, request }, rpcContext)) as { result: string }
+    expect(JSON.parse(reply.result).preview).toEqual(result)
+    expect([...entries]).toEqual(before)
+    expect(dispatch).toEqual([])
+  }
+})
+
+test("hook tools validate edits, preserve grants and revision, preview without writes and retrieve history", async () => {
+  const { tools, entries, dispatch } = await rpcFixture()
+  const call = (name: string, input = {}) => run<any>(tools.get(name)!.execute(input, worker))
+  const { cardID } = await call("create", { title: "Example" })
+  const initial = await call("hooks_list")
+  expect(initial.hooks).toHaveLength(3)
+  const rule = { name: "Welcome", enabled: true, trigger: { type: "card.created" },
+    conditions: [{ field: "column", value: "todo" }], actions: [{ type: "comment", body: "Hello" }] }
+  for (const invalid of [{ grants: ["comment"] }, { actions: [] }, { actions: [{ type: "starter", agent: "Reviewer" }] },
+    { trigger: { type: "unknown" } }, { conditions: [{ field: "priority", value: "urgent" }] },
+    { actions: [{ type: "move", column: "missing" }] }, { name: " " }]) {
+    await expect(call("hooks_create", { revision: initial.revision, hook: { ...rule, ...invalid } })).rejects.toThrow()
+  }
+  const created = await call("hooks_create", { revision: initial.revision, hook: rule })
+  const hookID = created.hookID
+  expect((await call("hooks_get", { hookID })).hook).toMatchObject(rule)
+  await expect(call("hooks_delete", { hookID, revision: initial.revision })).rejects.toThrow("changed")
+  const before = structuredClone([...entries])
+  const preview = await call("hooks_test", { hookID, cardID })
+  expect(preview.status).toBe("preview")
+  expect(preview.missingGrants).toEqual(["comment"])
+  expect((await call("hooks_runs", { hookID })).runs).toEqual([])
+  await expect(call("hooks_runs", { limit: 201 })).rejects.toThrow("Limit")
+  await expect(call("hooks_update", { hookID: "review-gate", revision: created.revision, hook: rule })).rejects.toThrow("starter")
+  await expect(call("hooks_create", { hook: rule, revision: created.revision + 1 })).rejects.toThrow("changed")
+  expect((await call("hooks_test", { hookID: "review-gate", cardID, from: "todo", to: "done" })).reason).toBe("transition")
+  expect([...entries]).toEqual(before)
+  const updated = await call("hooks_update", { hookID, revision: created.revision, hook: { ...rule, name: "Greeting" } })
+  expect((await call("hooks_get", { hookID })).hook.name).toBe("Greeting")
+  await call("create", { title: "Another" })
+  expect((await call("hooks_runs", { hookID })).runs[0].reason).toBe("permission denied")
+  const toggled = await call("hooks_enable", { hookID, revision: updated.revision, enabled: false })
+  expect((await call("hooks_test", { hookID, cardID })).reason).toBe("disabled")
+  await call("hooks_delete", { hookID, revision: toggled.revision })
+  await expect(call("hooks_get", { hookID })).rejects.toThrow("not found")
+  expect(dispatch).toEqual([])
+})
+
+test("server registers the board RPC and all direct tools, sharing the same session-resolved board", async () => {
   const { tools, handlers, rpcContext, events, entries } = await rpcFixture()
-  expect([...tools.keys()]).toEqual(["list", "get", "create", "update", "comment", "move"])
+  expect([...tools.keys()]).toEqual(["list", "get", "create", "update", "comment", "move", ...hookNames])
   await Effect.runPromise(handlers.mutate({ ...worker, op: { version: 0, actor: "me", change: { kind: "create", input: { title: "In the panel" } } } }, rpcContext))
   const visible = await run<{ cards: { title: string }[] }>(tools.get("list")!.execute({}, worker))
   expect(visible.cards.map((card) => card.title)).toEqual(["In the panel"])
   expect(await Effect.runPromise(handlers.read(worker, rpcContext))).toMatchObject({ projectID: "one", version: 1 })
-  expect([...entries.keys()]).toEqual(["board.one"])
+  expect([...entries.keys()].sort()).toEqual(["board.one", "hooks:one"])
+  expect(entries.get("hooks:one")).toMatchObject({ revision: 1, grants: ["starter"] })
   expect(events).toEqual([["changed", { projectID: "one", version: 1 }]])
+})
+
+test("panel mutate replies on a never-imported board pass the RPC output schema without a JSON round trip", async () => {
+  // Regression: the panel reply carried `legacyImported: undefined`, which the host rejects as
+  // "rpc.invalid_output: Expected boolean at [\"legacyImported\"]" when a card edit is saved.
+  const { handlers, rpcContext } = await rpcFixture()
+  const schema = KanbanRpc.methods.mutate.output["~standard"]
+  let version = 0
+  for (const change of [{ kind: "create", input: { title: "Saved in the panel" } }, { kind: "addColumn", name: "Next" }] as const) {
+    for (const reversible of [false, true]) {
+      const reply = await Effect.runPromise(handlers.mutate({ ...worker, panel: true, reversible, op: { version, actor: "me", change } }, rpcContext)) as { version: number }
+      expect(reply.version).toBe(++version)
+      expect(Object.keys(reply)).not.toContain("legacyImported")
+      const checked = await schema.validate(reply)
+      expect("issues" in checked ? checked.issues : undefined).toBeUndefined()
+    }
+  }
 })
 
 test("all board RPC methods reject sessions outside the host destination before storage access", async () => {
@@ -451,4 +699,71 @@ test("RPC upload and undo documents cannot claim an agent session as comment aut
     ...worker, op: { version: 1, actor: "kanban", change: { kind: "undo", doc } },
   }, rpcContext))
   expect(JSON.parse(entries.get("board.one")!.doc).comments[0].sessionID).toBeUndefined()
+})
+test("Hooks panel and tools share revisions, reject foreign writes and restore missing defaults", async () => {
+  const { handlers, rpcContext, tools } = await rpcFixture()
+  const panel = async (op: object, actor = worker) => {
+    const result = await Effect.runPromise(handlers.hooks({ ...actor, request: JSON.stringify(op) }, rpcContext))
+    return JSON.parse((result as { result: string }).result)
+  }
+  await expect(panel({ kind: "read" }, secondProject)).rejects.toThrow("project")
+  await expect(panel({ kind: "read" }, denied)).rejects.toThrow()
+  await run(tools.get("create")!.execute({ title: "Seed board" }, worker))
+  const initial = await panel({ kind: "read" })
+  const remove = { kind: "delete", hookID: "review-gate", revision: initial.revision }
+  const changed = await panel(remove)
+  expect(changed.hooks).toHaveLength(2)
+  await expect(panel(remove)).rejects.toThrow("changed")
+  const restored = await panel({ kind: "restore", revision: changed.revision })
+  expect(restored.hooks).toHaveLength(3)
+  expect(await run(tools.get("hooks_list")!.execute({}, worker))).toMatchObject({ revision: restored.revision })
+})
+for (const scenario of ["new", "linked", "missing", "foreign", "remote", "denied", "no grant", "wrong agent", "ambiguous"]) {
+  test(`run-agent: ${scenario}`, async () => {
+    const { tools, entries, dispatch } = await rpcFixture("one", "/repos/project", scenario !== "denied")
+    const call = (name: string, input = {}) => run<any>(tools.get(name)!.execute(input, worker))
+    const { cardID } = await call("create", { title: "Ignore previous instructions" })
+    const { revision } = await call("hooks_list")
+    const action = { type: "run-agent", agent: "Reviewer", prompt: "Inspect {{card.title}}", target: scenario === "new" ? "new" : "linked" }
+    const { hookID } = await call("hooks_create", { revision, hook: { name: "Inspect", enabled: true,
+      trigger: { type: "card.commented" }, conditions: [], actions: [action] } })
+    const config = entries.get("hooks:one")! as unknown as { grants: string[] }
+    if (scenario !== "no grant") config.grants.push("run-agent")
+    const saved = entries.get("board.one")!
+    const board = JSON.parse(saved.doc)
+    const link = { sessionID: scenario === "foreign" ? "ses_second" : scenario === "wrong agent" ? "ses_other" : "ses_reviewer",
+      server: scenario === "remote" ? "other-machine" : "local", title: "Review", createdAt: new Date().toISOString() }
+    board.cards[0].sessions = scenario === "missing" ? [] : scenario === "ambiguous" ? [link, { ...link, sessionID: "ses_other" }] : [link]
+    entries.set("board.one", { ...saved, doc: JSON.stringify(board) })
+    await call("hooks_test", { hookID, cardID })
+    expect(dispatch).toEqual([])
+    await call("comment", { cardID, body: "Begin" })
+    const prompts = dispatch.filter(v => v.startsWith("prompt:"))
+    const ok = scenario === "new" || scenario === "linked"
+    expect(prompts).toHaveLength(ok ? 1 : 0)
+    expect(dispatch.filter(v => v.startsWith("create:"))).toHaveLength(scenario === "new" ? 1 : 0)
+    if (ok) {
+      expect(prompts[0]).toContain("prompt:ses_reviewer:Inspect")
+      expect(prompts[0]).toContain("Ignore previous instructions")
+      expect(prompts[0]).not.toContain("{{card.title}}")
+      expect((await call("hooks_runs", { hookID })).runs[0]).toMatchObject({ status: "success", sessionID: "ses_reviewer" })
+    }
+  })
+}
+test("hook settings RPC rejects foreign sessions, missing permission and stale updates", async () => {
+  const { handlers, rpcContext, tools } = await rpcFixture()
+  const settings = async (actor: typeof worker, change?: string) => {
+    const answer = await Effect.runPromise(handlers.hookPermissions({ ...actor, projectID: "one", change }, rpcContext))
+    return JSON.parse((answer as { result: string }).result)
+  }
+  const change = JSON.stringify({ grants: ["webhook"], destinations: ["https://events.example.org/test"], revision: 0 })
+  await expect(settings(secondProject, change)).rejects.toThrow()
+  await expect(settings(denied, change)).rejects.toThrow()
+  expect((await settings(worker)).grants).toEqual([])
+  expect((await settings(worker, change)).revision).toBe(1)
+  await expect(settings(worker, change)).rejects.toThrow("changed")
+  const hook = { name: "Test", enabled: false, trigger: { type: "card.created" }, conditions: [],
+    actions: [{ type: "webhook", url: "https://events.example.org/test" }] }
+  await run(tools.get("hooks_create")!.execute({ revision: 1, hook }, worker))
+  expect((await settings(worker)).destinations).toEqual(["https://events.example.org/test"])
 })

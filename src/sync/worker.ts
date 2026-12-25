@@ -4,8 +4,11 @@ import { bindingKey, commitId, syncIdentifier, targetKey, type BoundSyncConfig, 
 import { GitHubError, publish, validateRemote, type GitHubTransport, type RemoteValue } from "./github"
 import { allAccepted } from "./epochs"
 import { IdentityError, type IdentityStore } from "./identity"
-import { layoutTransport, type LayoutRead } from "./layout-remote"
+import { layoutTransport, type DocumentValidator } from "./layout-remote"
+import { repoLocalBranchPolicy, type BranchPolicy } from "./library"
+import { NestedLayoutError } from "./nested-layout"
 import { equal } from "./projection"
+import { repoLocalScope } from "./repo-local-remote"
 import { SettingsError } from "./settings-store"
 import { OFF_STATUS, type SyncStatus } from "./status"
 
@@ -18,14 +21,33 @@ export type WorkerStore = {
   applyRemote: (request: storage.RemoteUpdate) => ReturnType<typeof storage.applyRemote>
 }
 
-export const workerStore = (store: ServerStore, key: string, identity?: IdentityStore): WorkerStore => ({
+export type SyncHooks = { enqueue(id: string): storage.QueueEdit | undefined; committed?(id: string): Promise<boolean> }
+export function workerStore(store: ServerStore, key: string, identity?: IdentityStore, hooks?: SyncHooks): WorkerStore {
+  async function dispatch() {
+    try { await hooks?.committed?.(key) }
+    catch { console.warn("[kanban] sync committed; hook queue retained for recovery") }
+  }
+  return {
   inspect: () => storage.read(store, key),
-  setConfig: (config, setup) => storage.setConfig(store, key, config, setup, identity),
-  reconcile: (config, remote, checkout) => storage.reconcileBinding(store, key, config, remote, checkout, identity),
+  setConfig: async (config, setup) => {
+    const saved = await storage.setConfig(store, key, config, setup, identity, hooks?.enqueue(key))
+    if (setup?.join || setup?.seed) await dispatch()
+    return saved
+  },
+  reconcile: async (config, remote, checkout) => {
+    const saved = await storage.reconcileBinding(store, key, config, remote, checkout, identity, hooks?.enqueue(key))
+    if (saved.changedVersion !== undefined) await dispatch()
+    return saved
+  },
   saveCooldown: (target, until) => storage.saveCooldown(store, key, target, until),
   preparePublish: (binding, head) => storage.preparePublish(store, key, binding, head),
-  applyRemote: (request) => storage.applyRemote(store, key, request),
-})
+  applyRemote: async request => {
+    const saved = await storage.applyRemote(store, key, request, hooks?.enqueue(key))
+    if (saved?.hookQueue?.length) await dispatch()
+    return saved
+  },
+  }
+}
 
 export type WorkerDependencies = {
   now: () => number
@@ -34,16 +56,35 @@ export type WorkerDependencies = {
   /** Delay before a running check is reported as `syncing`; fast no-ops never flash. */
   emitDelay?: number
   readConfig: () => Promise<SyncConfig | undefined>
+  /**
+   * Strict proof that this owner's captured approval still matches the owner
+   * files and saved authorization. Unlike `readConfig` it must fail for a
+   * paused or missing entry; the registry uses it to choose between competing
+   * moved registrations. Only moved-layout locations supply it.
+   */
+  probeApproval?: () => Promise<boolean>
   store: WorkerStore
   transport: Pick<GitHubTransport, "repo" | "head" | "read" | "commit" | "assertDescendant" | "probeHead" | "probeDocument">
   emit: (status: SyncStatus) => void
   changed: (version: number) => void
   log: (safe: string) => void
   checkout?: string
+  /** A default-location owner that keeps this worker alive after a board tab closes. */
+  persistent?: boolean
 }
 
 const DEFAULT_INTERVAL = 60_000
 const VERIFY_FOR = 5 * 60_000
+// A 4 MB board plus its index and receipts can take several GitHub requests.
+// Report a slow check without mistaking a deadline for cancellation.
+const CHECK_TIMEOUT_MS = 90_000
+const withTimeout = <T>(promise: Promise<T>, ms: number, expire: () => void): Promise<T> => new Promise((resolve, reject) => {
+  const timer = setTimeout(() => { expire(); reject(new GitHubError("timeout")) }, ms)
+  promise.then(
+    (value) => { clearTimeout(timer); resolve(value) },
+    (error) => { clearTimeout(timer); reject(error) },
+  )
+})
 const STOPPED = Symbol()
 const RECONFIGURE = Symbol()
 const PREPARE = "Confirm this board's Seed or Join before enabling sync."
@@ -62,6 +103,9 @@ class Attention extends Error {}
 class TargetChange extends Attention {}
 async function verifyRemote<T>(request: Promise<T>): Promise<T> {
   try { return await request } catch (error) {
+    // A nested `.kanban/` layout is a named owner condition with its own Join
+    // guidance, not a replica that needs reconciliation. Keep the message.
+    if (error instanceof NestedLayoutError) throw error
     if (!(error instanceof GitHubError) || ["timeout", "unknown"].includes(error.code)) {
       throw new storage.ReplicaReconciliationRequired()
     }
@@ -71,14 +115,16 @@ async function verifyRemote<T>(request: Promise<T>): Promise<T> {
 const sameSettings = (saved: SyncConfig | undefined, config: SyncConfig) =>
   !!saved && equal({ ...saved, replica: { name: saved.replica?.name } }, { ...config, replica: { name: config.replica.name } })
 const hasReplica = (saved: SyncConfig) => syncIdentifier(saved.replica?.id)
+const snapshotKey = (config: SyncConfig) => JSON.stringify([targetKey(config), config.repo.nameWithOwner, config.replica.id])
 
-export function startWorker(deps: WorkerDependencies, after: Promise<void> = Promise.resolve()) {
+export function startWorker(deps: WorkerDependencies) {
   let status = { ...OFF_STATUS }
   let stopped = false, running = false
   let immediate = true, reload = false
   let localAt = Infinity, firstLocal = Infinity
   let nextPoll = Infinity, retryAt = 0, failures = 0, limited = false
   let lastAttempt: number | undefined
+  let idleAfter = 0
   let known: SyncConfig | undefined
   let sleeper: AbortController | undefined
   let readSleeper: AbortController | undefined
@@ -86,14 +132,25 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
   const idleWaiters = new Set<() => void>()
   let verified: { target: string; expires: number } | undefined
   // The default branch is a fact of the verified repository; every layout read
-  // and write refuses a non-default branch.
+  // and write refuses a non-default branch unless this worker holds the exact
+  // scoped `.kanban/` transport and its explicit repo-local policy.
   let defaultBranch: string | undefined
-  let remote: RemoteValue | undefined
-  let headEtag: string | undefined, docEtag: string | undefined
+  let branchPolicy: BranchPolicy | undefined
+  let remote: (RemoteValue & { validator?: DocumentValidator }) | undefined
+  let headEtag: string | undefined
+  let snapshotBinding: string | undefined
+  const forgetSnapshot = () => {
+    remote = undefined
+    headEtag = undefined
+    snapshotBinding = undefined
+  }
+  const matchesSnapshot = (current: Awaited<ReturnType<WorkerStore["inspect"]>>, head: string) =>
+    current?.sync?.receipt.head === head && !!current.sync.config && snapshotKey(current.sync.config) === snapshotBinding
   // GitHub's x-poll-interval is a floor for the next idle check.
   let pollFloor = 0
   let spinner: ReturnType<typeof setTimeout> | undefined
-  const alive = () => { if (stopped) throw STOPPED }
+  let expired = false
+  const alive = () => { if (stopped || expired) throw STOPPED }
   const schedule = () => sleeper?.abort()
   const markIdle = () => {
     if (!started || !sleeping) return
@@ -160,15 +217,16 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
     }
   }
 
-  async function check(config: SyncConfig) {
+  async function check(config: SyncConfig, onProbe: () => void) {
     const { repo, branch, path, boardId } = config
-    const target = JSON.stringify(repo)
+    const target = JSON.stringify([repo.id, repo.nameWithOwner, branch, config.repoLocal])
     let current = await deps.store.inspect()
     alive()
     if (current?.error) throw new Attention("Export and recover the unreadable board before syncing.")
     const saved = current?.sync?.config
     if (saved && targetKey(saved) !== targetKey(config)) throw new TargetChange(TARGET)
     if (!saved) throw new Attention(PREPARE)
+    if (remote && (!matchesSnapshot(current, remote.commit) || saved.repo.nameWithOwner !== repo.nameWithOwner)) forgetSnapshot()
     await checkSettings(config)
     let effective: BoundSyncConfig | undefined
     if (verified?.target !== target || verified.expires <= deps.now()) {
@@ -178,28 +236,45 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       if (!metadata.private) throw new GitHubError("private")
       verified = { target, expires: deps.now() + VERIFY_FOR }
       defaultBranch = metadata.defaultBranch
+      branchPolicy = undefined
+      // The one explicit exception: the exact transport object produced by
+      // repoLocalTransport, on its own dedicated branch. `repoLocalScope`
+      // verifies identity (never behaviour) and `repoLocalBranchPolicy` re-reads
+      // metadata and pins that exact object. Every other transport keeps the
+      // default-branch rule.
+      if (repoLocalScope(deps.transport)?.branch === branch) {
+        branchPolicy = await repoLocalBranchPolicy({ transport: deps.transport, repo, branch, defaultBranch })
+        alive()
+      }
     }
     // Every read and write below goes through the multi-project layout: the
     // project's file is resolved from `boards/index.json` at the exact head, and
     // a write commits the index and the board file together.
-    const layout = layoutTransport({ transport: deps.transport, repo, branch, projectId: boardId, legacyPath: path, defaultBranch })
+    const layout = layoutTransport({ transport: deps.transport, repo, branch, projectId: boardId, legacyPath: path, defaultBranch,
+      ...(branchPolicy && { branchPolicy }) })
 
     type Observed = { head: string; unchanged: boolean }
     /** One read of the branch head and, when it moved, of the document at that exact commit. */
     async function observe(): Promise<Observed> {
       await checkSettings(config)
       let head: string | null
+      let nextHeadEtag: string | undefined
       if (deps.transport.probeHead) {
-        const probe = await verifyRemote(deps.transport.probeHead(repo, branch, headEtag))
+        // A download can outlive a failed local save. Only skip an applied head.
+        const applied = remote && remote.commit === current?.sync?.receipt.head ? remote.commit : undefined
+        const live = config.intervalMs === 15_000 ? { previous: applied } : undefined
+        if (live) onProbe()
+        const sentTag = live ? undefined : headEtag
+        const probe = await verifyRemote(deps.transport.probeHead(repo, branch, sentTag, live))
         alive()
         if (probe.pollAfterMs) pollFloor = Math.max(pollFloor, deps.now() + probe.pollAfterMs)
         if (probe.notModified) {
           // A 304 says our saved snapshot is current: no decode, no store write, no event.
-          if (!remote) throw new GitHubError("unsafe")
-          return { head: remote.commit, unchanged: true }
+          if (!applied || (!live && !sentTag)) throw new GitHubError("unsafe")
+          return { head: applied, unchanged: true }
         }
         head = probe.value.head
-        headEtag = probe.etag
+        nextHeadEtag = probe.etag
       } else {
         head = await verifyRemote(deps.transport.head(repo, branch))
       }
@@ -212,32 +287,29 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
         alive()
       }
       if (!remote || remote.commit !== head) {
-        let downloaded: LayoutRead | undefined
-        if (remote && docEtag && layout.probeDocument) {
-          const probe = await verifyRemote(layout.probeDocument(repo, branch, path, head, docEtag))
+        const probe = await verifyRemote(layout.watchDocument(head, remote?.validator))
+        alive()
+        if (probe.pollAfterMs) pollFloor = Math.max(pollFloor, deps.now() + probe.pollAfterMs)
+        if (probe.notModified) {
+          // The mapping and the verified raw Git blob both match. Reconcile
+          // the new head without downloading or decoding those bytes again.
+          if (!remote?.validator || probe.validator !== remote.validator) throw new GitHubError("unsafe")
+          current = await deps.store.inspect()
           alive()
-          if (probe.pollAfterMs) pollFloor = Math.max(pollFloor, deps.now() + probe.pollAfterMs)
-          if (probe.notModified) {
-            // The branch moved but these bytes are the known document: no decode.
-            remote = { ...remote, commit: head }
-          } else {
-            downloaded = probe.value
-            docEtag = probe.etag
+          if (!matchesSnapshot(current, remote.commit)) throw RECONFIGURE
+          remote = { ...remote, commit: head }
+        } else {
+          if (probe.value.commit !== head) throw new GitHubError("unsafe")
+          const decoded = validateRemote(probe.value.text, { boardId })
+          if ("error" in decoded) {
+            const error = decoded.error
+            throw new GitHubError(error === "oversize" ? "oversize" : error === "schema" ? "schema" : "unsafe")
           }
-        }
-        if (!downloaded && (!remote || remote.commit !== head)) {
-          downloaded = await verifyRemote(layout.read(repo, branch, path, head))
-          alive()
-          docEtag = undefined
-        }
-        if (downloaded) {
-          if (downloaded.commit !== head) throw new GitHubError("unsafe")
-          const decoded = validateRemote(downloaded.text, { boardId })
-          if ("error" in decoded) throw new GitHubError(decoded.error === "schema" ? "schema" : "unsafe")
-          remote = { value: decoded.value, commit: head, sealed: downloaded.sealed }
+          remote = { value: decoded.value, commit: head, sealed: probe.value.sealed, validator: probe.validator }
         }
       }
       if (!remote) throw new GitHubError("unsafe")
+      headEtag = nextHeadEtag
       return { head, unchanged: false }
     }
 
@@ -259,8 +331,7 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
         } catch (error) {
           alive()
           if (!readRace(error) || attempt >= READ_RETRIES) throw error
-          headEtag = undefined
-          docEtag = undefined
+          forgetSnapshot()
           // The retry is not a reportable transition: hold the spinner so a
           // recovered race emits no syncChanged event at all.
           stopSpinner()
@@ -290,7 +361,8 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       if (result.changedVersion !== undefined) deps.changed(result.changedVersion)
       current = await deps.store.inspect()
       alive()
-      if (current?.sync?.receipt.head !== head) throw RECONFIGURE
+      snapshotBinding = snapshotKey(result.config)
+      if (!matchesSnapshot(current, head)) throw RECONFIGURE
       return { head, unchanged: false }
     }
 
@@ -305,8 +377,13 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
     if (first.unchanged) {
       current = await deps.store.inspect()
       alive()
+      // Another writer may have advanced the receipt during the probe.
+      // Retry unconditionally so the normal ancestry check runs first.
+      if (!matchesSnapshot(current, head)) throw RECONFIGURE
       if (!current?.sync?.pending.length) return
-      if (!effective) throw new storage.MissingReplicaIdentity()
+      // A 304 validates the snapshot, not this cycle's local identity.
+      // Reconcile queued work against that snapshot before publishing.
+      await settle({ head, unchanged: false })
     }
     for (let retries = 0, batches = 0; batches < 8;) {
       current = await deps.store.inspect()
@@ -324,17 +401,24 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       if (!pending.length) return
       await checkSettings(config)
       let result: Awaited<ReturnType<typeof publish>>
+      // Even a lost or refused publication reply cannot carry a document or
+      // branch validator forward to the next observation.
+      remote.validator = undefined
+      headEtag = undefined
       try {
         result = await publish({
           commit: layout.commit,
-          commitReplay: async (ref, request, batches) => {
+          commitReplay: async (ref, request, batches, observed) => {
             await checkSettings(config)
-            return layout.commitReplay(ref, request, batches)
+            return layout.commitReplay(ref, request, batches, observed)
           },
         }, effective, pending.slice(0, PUBLISH_BATCH), remote)
       } catch (error) {
         if (!(error instanceof GitHubError) || !["conflict", "timeout", "unknown"].includes(error.code)) throw error
         const priorHead = head
+        // Read back even when the branch did not move. Neither validator nor
+        // a cached document can establish the outcome of an uncertain write.
+        forgetSnapshot()
         head = (await pull()).head // Never blindly resend an uncertain update.
         const latest = await deps.store.inspect()
         alive()
@@ -350,10 +434,6 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       if (!saved) throw RECONFIGURE
       if (saved.changed) deps.changed(saved.version)
       remote = { value: result.nextDocument, commit: result.head, sealed: result.sealed }
-      // A publication changed the branch; the next check must observe the new
-      // representation instead of trusting an ETag for the old head.
-      headEtag = undefined
-      docEtag = undefined
       head = result.head
       retries = 0
       batches++
@@ -363,7 +443,10 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
 
   async function cycle(onlyReload: boolean) {
     let config: SyncConfig | undefined
+    let request: Promise<void> | undefined
     let doingNetwork = false
+    let probeStarted: number | undefined
+    let succeeded = false
     try {
       const current = await deps.store.inspect()
       alive()
@@ -375,7 +458,10 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       alive()
       const prior = known
       known = config
+      if (prior && config && (targetKey(prior) !== targetKey(config) ||
+          prior.repo.nameWithOwner !== config.repo.nameWithOwner)) forgetSnapshot()
       if (!config || config.paused) {
+        forgetSnapshot()
         if (config && current?.sync?.installIdentity && current.sync.config && hasReplica(current.sync.config) &&
             targetKey(config) === targetKey(current.sync.config) && !sameSettings(current.sync.config, config)) {
           await deps.store.setConfig(config, { settingsOnly: true })
@@ -384,6 +470,7 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
         return
       }
       if (!current?.sync?.config) {
+        forgetSnapshot()
         notify({ ...details, state: "needs-attention", nextRetryAt: null, message: PREPARE })
         return
       }
@@ -402,7 +489,7 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       // the previous attempt without sending an extra request (unless already due).
       if (onlyReload && prior && !prior.paused && status.state === "connected" && targetKey(prior) === targetKey(config) &&
           prior.repo.nameWithOwner === config.repo.nameWithOwner && lastAttempt !== undefined) {
-        nextPoll = Math.max(lastAttempt + timing(config.intervalMs), pollFloor)
+        nextPoll = Math.max(lastAttempt + timing(config.intervalMs), pollFloor, idleAfter)
         if (deps.now() < nextPoll) {
           const saved = current?.sync?.config
           if (current?.sync?.installIdentity && saved && hasReplica(saved) && targetKey(saved) === targetKey(config) &&
@@ -412,7 +499,11 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       }
       doingNetwork = true
       armSpinner()
-      await check(config)
+      request = check(config, () => { probeStarted = deps.now() })
+      await withTimeout(request, CHECK_TIMEOUT_MS, () => {
+        expired = true
+        readSleeper?.abort()
+      })
       const after = await deps.store.inspect()
       alive()
       retryAt = 0
@@ -421,6 +512,7 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       const quarantined = after?.sync?.quarantined.length
       notify({ ...counts(after), state: quarantined ? "needs-attention" : "connected", lastCheckAt: deps.now(),
         nextRetryAt: null, message: quarantined ? "Some local changes need review before they can be shared." : undefined })
+      succeeded = true
     } catch (error) {
       const github = error instanceof GitHubError
       const target = error instanceof TargetChange
@@ -433,12 +525,15 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
         if (config) await deps.store.saveCooldown(targetKey(config), until).catch(() =>
           deps.log("Kanban could not save the GitHub cooldown. The current worker will still wait."))
       }
+      // Never validate a snapshot that failed to download or reconcile,
+      // even when a settings change immediately restarts the cycle.
+      forgetSnapshot()
       if (stopped || error === STOPPED) return
       if (error === RECONFIGURE) { immediate = true; return }
       const typed = error instanceof SettingsError || error instanceof Attention || error instanceof storage.MissingReplicaIdentity ||
-        error instanceof storage.ReplicaReconciliationRequired || error instanceof IdentityError
+        error instanceof storage.ReplicaReconciliationRequired || error instanceof IdentityError || error instanceof NestedLayoutError
       const attention = typed ||
-        github && ["auth", "missing", "private", "unsafe", "schema", "rate_limit", "receipt_window_full", "receipt_epoch_invalid", "legacy_layout",
+        github && ["auth", "missing", "private", "unsafe", "oversize", "schema", "rate_limit", "receipt_window_full", "receipt_epoch_invalid", "legacy_layout",
           "not_default_branch"].includes(error.code)
       const message = github ? new GitHubError(error.code).message :
         typed ? error.message : "Kanban sync could not check the saved board."
@@ -453,16 +548,28 @@ export function startWorker(deps: WorkerDependencies, after: Promise<void> = Pro
       notify({ ...latest, state: attention ? "needs-attention" : "error", message, nextRetryAt: target ? null : retryAt })
     } finally {
       stopSpinner()
+      // A deadline cannot undo a write already sent. Hold the registry slot
+      // through settlement, including when stop() races the deadline.
+      if (expired) {
+        await request?.catch(() => {})
+        expired = false
+        verified = undefined
+        forgetSnapshot()
+      }
       if (doingNetwork) {
-        lastAttempt = deps.now()
-        nextPoll = Math.max(lastAttempt + timing(config?.intervalMs ?? DEFAULT_INTERVAL), pollFloor)
+        const finished = deps.now()
+        // Space fast probes from the last request, not the end of a large
+        // download. Never overlap checks or spin after an overrun.
+        lastAttempt = succeeded && probeStarted !== undefined ? probeStarted : finished
+        idleAfter = finished + 1_000
+        nextPoll = Math.max(lastAttempt + timing(config?.intervalMs ?? DEFAULT_INTERVAL), pollFloor, idleAfter)
       } else if (nextPoll <= deps.now()) {
         nextPoll = Math.max(deps.now() + timing(config?.intervalMs ?? DEFAULT_INTERVAL), pollFloor)
       }
     }
   }
 
-  const done = after.then(async () => {
+  const done = Promise.resolve().then(async () => {
     started = true
     while (!stopped) {
       const now = deps.now()
