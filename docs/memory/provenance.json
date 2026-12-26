@@ -271,6 +271,23 @@
       "updated": "2026-12-17",
       "verified": "2026-12-19"
     },
+    "delivery-check-cold-disk-range": {
+      "applied": "2026-12-26T01:36:45+00:00",
+      "note_sha256": "51e4f19cdc14979d214f22262584bb1666e3735b69b9f35e6d0c6d97d9a28533",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-26T01:36:45+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/DELIVERY-CHECK.md": "4ccd4e385cbe755860ec5cfbc8f111860dd69ab84f733b04a8104bb9e5e10583",
+        "src/planning/git.ts": "94b647b8c2f1dc0feac8f9b07ce1d15c64a647bd2d4845b221279b232f7b3311",
+        "test-planning/delivery-check.test.mjs": "7f56ae4cc853cd73679e52de686c94223c1fe7dd931e08efd81861b448fa33df"
+      },
+      "updated": "2026-12-25",
+      "verified": "2026-12-25"
+    },
     "delivery-check-contract": {
       "applied": "2026-12-22T05:25:24+00:00",
       "note_sha256": "92b31f34c3efcbc481297dbb8c30c95a2b71e3363d2ad8ca6d3f2f40912cec96",

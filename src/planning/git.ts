@@ -21,7 +21,11 @@ export interface GitOptions {
   enabled?: boolean
   /** A commit range (`A..B`, `A...B`) or a single commit whose own diff is added. */
   range?: string | null
-  /** Milliseconds allowed for the entire read, beginning before repository discovery. Default 1000. */
+  /**
+   * Milliseconds allowed for the entire read, beginning before repository discovery. Default 1000; with a
+   * `range` or `lookup`, whose answer the caller depends on, 10000, of which the worktree scan still gets
+   * only what is left of the first 1000.
+   */
   deadlineMs?: number
   /** Worktree entries compared before the result is marked partial. Default 20000. */
   entries?: number
@@ -122,6 +126,8 @@ interface IndexEntry {
 
 interface ReadBudget {
   deadlineAt: number
+  /** When the optional worktree scan stops; never later than `deadlineAt`. */
+  scanDeadlineAt: number
   timedOut: boolean
   partial: boolean
   reasons: string[]
@@ -155,6 +161,7 @@ const MAX_METADATA_TOTAL_BYTES = 32 * 1024 * 1024
 const MAX_ATTRIBUTE_WORK = 1_000_000
 const MAX_ATTRIBUTE_PATTERN_LENGTH = 4096
 const MAX_READ_DEADLINE_MS = 10_000
+const DEFAULT_READ_DEADLINE_MS = 1000
 const MAX_WORKTREE_ENTRIES = 100_000
 const MAX_PACK_OBJECTS = 500_000
 
@@ -175,7 +182,7 @@ function createBudget(options: GitOptions): ReadBudget {
   const startedAt = Date.now()
   const deadlineMs = Number.isFinite(options.deadlineMs) && (options.deadlineMs as number) >= 0
     ? Math.min(Number(options.deadlineMs), MAX_READ_DEADLINE_MS)
-    : 1000
+    : options.range?.trim() || options.lookup?.length ? MAX_READ_DEADLINE_MS : DEFAULT_READ_DEADLINE_MS
   const maxReadBytes = Number.isFinite(options.maxReadBytes) && (options.maxReadBytes as number) >= 0
     ? Math.min(Number(options.maxReadBytes), MAX_TOTAL_READ_BYTES)
     : MAX_TOTAL_READ_BYTES
@@ -184,6 +191,7 @@ function createBudget(options: GitOptions): ReadBudget {
     : MAX_ATTRIBUTE_WORK
   return {
     deadlineAt: startedAt + deadlineMs,
+    scanDeadlineAt: startedAt + (Number.isFinite(options.deadlineMs) ? deadlineMs : DEFAULT_READ_DEADLINE_MS),
     timedOut: false,
     partial: false,
     reasons: [],
@@ -1953,6 +1961,8 @@ function discover(store: GitStore, base: string, options: GitOptions): GitChange
 
   // 2. Dirty: compare the worktree against the index, honouring known CRLF
   // clean filters. Unreadable/over-limit comparisons are partial, never dirty.
+  // This is report-only context, so a slow disk may cost it, but never the range above.
+  store.budget.deadlineAt = Math.min(store.budget.deadlineAt, store.budget.scanDeadlineAt)
   const dirtySeen = new Set<string>()
   let compared = 0
   for (const entry of index.entries) {

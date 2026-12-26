@@ -69,6 +69,10 @@ Nothing is guessed when a read fails:
   limits, the 256 MiB total read ceiling, a fixed object cap or 20 000
   worktree entries → `partial: true`, a lower bound. The optional
   deadline can be raised only to ten seconds; worktree entries are hard-capped.
+  A requested range, and the lookup of removed files Git may never have
+  recorded, decide whether a delivery passes, so those reads get the ten
+  seconds: on a cold disk a large repository needs more than one. The
+  report-only worktree scan still stops one second after the start.
 - attribute parsing and glob matching share the read deadline and a one-million
   work-unit cap; lines and patterns are capped at 4,096 characters. Exhausted
   comparisons are partial and are not classified as changed.
@@ -275,7 +279,8 @@ would need a child process, which this contract forbids and
 Instead `src/planning/git.ts` reads the repository's own files — index, refs and objects —
 with no process at all, and the explicit `changed` input covers anything the
 reader cannot see (an untracked file, an unsupported index version). The read
-uses a one-second default deadline, a 256 MiB total read ceiling across metadata,
+uses a one-second default deadline (ten when a range or a removed file is asked
+for), a 256 MiB total read ceiling across metadata,
 loose objects, packed-object windows and worktree files, a 64 MiB index cap,
 16 MiB per metadata file / 32 MiB total metadata, bounded pack indexes and
 object inflation. Attribute parsing and glob matching also share the deadline,

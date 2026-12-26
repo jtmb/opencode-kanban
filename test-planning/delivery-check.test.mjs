@@ -2327,6 +2327,36 @@ test("changedSince accepts a shortened commit id, loose or packed, and refuses o
   }
 })
 
+test("a slow disk costs the optional worktree scan, never the requested range or lookup", (t) => {
+  const { root } = removedScratchFixture("delivery-check-slow-disk-")
+  try {
+    write(path.join(root, "src", "kept.js"), "export const kept = false\n")
+    realGit(root, "commit", "-aqm", "second")
+    write(path.join(root, "src", "kept.js"), "export const kept = 'changed again'\n")
+    // Everything after the start seems to happen two seconds later.
+    const slow = (options) => {
+      const start = Date.now()
+      let calls = 0
+      const clock = t.mock.method(Date, "now", () => (calls++ === 0 ? start : start + 2000))
+      try {
+        return gitChanges(root, options)
+      } finally {
+        clock.mock.restore()
+      }
+    }
+    const found = slow({ range: "HEAD", lookup: ["never.mjs", "src/kept.js"] })
+    assert.equal(found.rangeError, null)
+    assert.deepEqual(found.range, ["src/kept.js"])
+    assert.deepEqual(found.unrecorded, ["never.mjs"])
+    assert.deepEqual(found.dirty, [])
+    assert.equal(found.partial, true)
+    assert.equal(slow({}).available, false, "nothing depends on this answer, so it keeps the short limit")
+    assert.notEqual(slow({ range: "HEAD", deadlineMs: 1000 }).rangeError, null, "a limit the caller sets holds")
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("delivery keeps requested range paths when the optional worktree scan is partial", async () => {
   const root = componentMemoryFixture("range-before-worktree-scan")
   try {

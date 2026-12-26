@@ -73,3 +73,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [A Desktop row shrinks a child only with shrink: true, minW 0 is not enough](docs/memory/desktop-row-shrinks-only-with-shrink.md)
 - [Bun on Windows: a file made by a hard link can refuse replacement for good; move it aside](docs/memory/sync-identity-lock-window.md)
 - [delivery_check: a helper file written and removed again must not block a delivery](docs/memory/delivery-check-removed-unrecorded-files.md)
+- [delivery_check: a cold disk must not lose the requested commit range](docs/memory/delivery-check-cold-disk-range.md)
