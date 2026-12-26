@@ -2279,11 +2279,31 @@ test("a removed file Git never recorded passes when the log follows its folder's
     at(1000)
     const passed = await check([".scratch/deep/probe.mjs"])
     assert.equal(passed.ok, true, JSON.stringify(passed.failures))
+    assert.deepEqual(passed.log.freshSince, { at: fs.statSync(path.join(root, ".scratch")).mtime.toISOString(), source: "removed" })
     for (const offsetMs of [0, -1000]) {
       at(offsetMs)
       const stale = await check([".scratch/deep/probe.mjs"])
       assert.deepEqual(codes(stale), ["check-log-stale"], "the log may be older than the removal")
       assert.match(stale.failures[0].message, /probe\.mjs was removed from the worktree after the log was written/)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a removal and an edit at the same moment both need a later log, in either order", async () => {
+  const { root, at, check } = removedScratchFixture("delivery-check-removed-tie-")
+  try {
+    // Whole seconds, so both files hold exactly the same time.
+    const moment = new Date(Math.floor(Date.now() / 1000) * 1000)
+    fs.utimesSync(path.join(root, ".scratch"), moment, moment)
+    fs.utimesSync(path.join(root, "src", "kept.js"), moment, moment)
+    for (const paths of [["src/kept.js", ".scratch/deep/probe.mjs"], [".scratch/deep/probe.mjs", "src/kept.js"]]) {
+      at(0)
+      assert.deepEqual(codes(await check(paths)), ["check-log-stale"], paths.join(" then "))
+      at(1000)
+      const passed = await check(paths)
+      assert.equal(passed.ok, true, JSON.stringify(passed.failures))
     }
   } finally {
     fs.rmSync(root, { recursive: true, force: true })
@@ -2314,12 +2334,16 @@ test("changedSince accepts a shortened commit id, loose or packed, and refuses o
     write(path.join(root, "src", "kept.js"), "export const kept = false\n")
     realGit(root, "commit", "-aqm", "second")
     const short = String(realGit(root, "rev-parse", "HEAD")).trim().slice(0, 8)
-    at(5000)
     for (const packed of [false, true]) {
       if (packed) realGit(root, "gc", "-q")
+      at(5000)
       const result = await check([], { changedSince: short })
       assert.deepEqual(result.changeSource.git.range, ["src/kept.js"], packed ? "packed" : "loose")
+      assert.equal(result.ok, true, JSON.stringify(result.failures))
+      at(-5000)
+      assert.deepEqual(codes(await check([], { changedSince: short })), ["check-log-stale"], "a log from before the change")
     }
+    at(5000)
     const unknown = await check([], { changedSince: short.startsWith("0") ? "1234567" : "0123456" })
     assert.ok(codes(unknown).includes("git-range-unresolved"))
   } finally {

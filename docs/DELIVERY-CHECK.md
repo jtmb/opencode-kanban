@@ -223,7 +223,9 @@ a log the tool stats and hashes itself. The log must:
   date that removal, but it updated the nearest existing folder, so a log
   written after the folder last changed is accepted. This applies only when both
   the index and `HEAD` were read and neither holds the path in any letter case;
-  otherwise the deletion rules above apply and an undatable removal is refused;
+  otherwise the deletion rules above apply and an undatable removal is refused.
+  When a removal and an edit carry the same time, the log must be later than both,
+  and `freshSince` names the folder's time with source `removed`;
 - be no older than 30 minutes (`check-log-stale`, naming the bound). `logMaxAgeMs`
   on `checkDelivery` raises it for an unusually long run.
 

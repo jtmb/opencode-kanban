@@ -79,7 +79,7 @@ export interface CheckLogEvidence {
   modified: string
   sha256: string
   /** What the freshness rule compared the log against: a changed file, deletion commit, or age bound. */
-  freshSince: { at: string; source: "changed" | "range" | "staged" | "window" }
+  freshSince: { at: string; source: "changed" | "range" | "staged" | "removed" | "window" }
 }
 
 export interface DecisionState {
@@ -1161,6 +1161,19 @@ function removedUnrecorded(root: string, file: string): FreshnessChange {
   return { kind: "removed", file, mtimeMs: parent.mtimeMs, parentMtimeMs: parent.mtimeMs }
 }
 
+/** Whether a log must be written after this moment, not at it: a folder's time also dates the removal itself. */
+function needsLaterLog(change: FreshnessChange): boolean {
+  return change.kind === "staged" || change.kind === "removed"
+    || (change.kind === "range" && change.mtimeMs === change.parentMtimeMs)
+}
+
+/** Whether a removal decides the log's earliest time: the later one, or at the same moment the stricter one. */
+function outranks(deletion: FreshnessChange & { mtimeMs: number }, newest: FreshnessChange | null): boolean {
+  if (newest === null || !("mtimeMs" in newest) || newest.mtimeMs === null) return true
+  return deletion.mtimeMs > newest.mtimeMs
+    || (deletion.mtimeMs === newest.mtimeMs && needsLaterLog(deletion) && !needsLaterLog(newest))
+}
+
 function newestChange(
   root: string,
   changed: string[],
@@ -1192,10 +1205,8 @@ function newestChange(
       )
     if (deletion?.kind === "deletion-present" || deletion?.kind === "parent-unknown" || deletion?.kind === "missing") return deletion
     if (deletion) {
-      const deletionTimestamp = deletion.mtimeMs
-      if (deletionTimestamp === null) return deletion
-      const newestTimestamp = newest?.mtimeMs
-      if (newest === null || newestTimestamp == null || deletionTimestamp > newestTimestamp) newest = deletion
+      if (deletion.mtimeMs === null) return deletion
+      if (outranks(deletion, newest)) newest = deletion
       continue
     }
     if (!stat || !stat.isFile()) return { kind: "missing", file }
@@ -1440,8 +1451,8 @@ function corroborateLog(
       sha256: digest,
       freshSince: change?.kind === "range"
         ? { at: new Date(change.mtimeMs).toISOString(), source: "range" }
-        : change?.kind === "staged"
-          ? { at: new Date(change.mtimeMs).toISOString(), source: "staged" }
+        : change?.kind === "staged" || change?.kind === "removed"
+          ? { at: new Date(change.mtimeMs).toISOString(), source: change.kind }
           : change?.kind === "file"
             ? { at: new Date(change.mtimeMs).toISOString(), source: "changed" }
             : { at: new Date(bound).toISOString(), source: "window" },
