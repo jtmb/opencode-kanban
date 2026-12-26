@@ -33,6 +33,8 @@ export interface GitOptions {
   attributeWork?: number
   /** Re-read file contents even when the index stat appears clean. Intended for verification and tests. */
   forceWorktreeCheck?: boolean
+  /** Project-relative paths to look up in the index and in HEAD's tree; the answer is `unrecorded`. */
+  lookup?: string[]
 }
 
 export interface GitChanges {
@@ -48,6 +50,8 @@ export interface GitChanges {
   staged: string[]
   /** Paths deleted from the index relative to HEAD. */
   stagedDeletions: string[]
+  /** Paths of `lookup` that are in neither the index nor HEAD. Empty when either could not be read. */
+  unrecorded: string[]
   /** Millisecond mtime of the current index, used as the staged-deletion freshness anchor. */
   indexMtimeMs: number | null
   /** Index paths whose file on disk differs from the index: unstaged work. */
@@ -1493,7 +1497,27 @@ function splitRange(value: string): RangeRequest {
   return { kind: "single", revision: text }
 }
 
-/** Resolve `HEAD`, a full object id, a branch/tag name, or a `~N` / `^N` suffix to a commit id. */
+/** The one commit whose id starts with `prefix`; null when none or more than one object does. */
+function resolveAbbreviation(store: GitStore, prefix: string): string | null {
+  const matches = new Set<string>()
+  try {
+    const folder = path.join(store.location.commonDir, "objects", prefix.slice(0, 2))
+    for (const name of fs.readdirSync(folder)) {
+      if (/^[0-9a-f]{38}$/.test(name) && name.startsWith(prefix.slice(2))) matches.add(prefix.slice(0, 2) + name)
+    }
+  } catch {
+    /* no loose object starts this way */
+  }
+  for (const pack of packs(store)) {
+    for (const oid of pack.offsets.keys()) if (oid.startsWith(prefix)) matches.add(oid)
+  }
+  // An unread pack could hold a second match.
+  if (matches.size !== 1 || store.budget.partial) return null
+  const [oid] = matches
+  return readCommit(store, oid) ? oid : null
+}
+
+/** Resolve `HEAD`, a full or shortened object id, a branch/tag name, or a `~N` / `^N` suffix to a commit id. */
 function resolveRevision(store: GitStore, revision: string): string | null {
   if (budgetExpired(store.budget, "revision resolution")) return null
   const value = String(revision ?? "").trim()
@@ -1526,7 +1550,7 @@ function resolveRevision(store: GitStore, revision: string): string | null {
     if (resolved.state === "resolved") return resolved.oid
     if (resolved.state === "invalid") return null
   }
-  return null
+  return /^[0-9a-f]{7,39}$/i.test(value) ? resolveAbbreviation(store, value.toLowerCase()) : null
 }
 
 interface AncestorGraph {
@@ -1754,6 +1778,7 @@ function emptyChanges(
     headError: null,
     staged: [],
     stagedDeletions: [],
+    unrecorded: [],
     indexMtimeMs: null,
     dirty: [],
     range: rangeArgument ? [] : null,
@@ -1892,6 +1917,7 @@ function discover(store: GitStore, base: string, options: GitOptions): GitChange
   const notes: string[] = [...rangeResult.notes]
   let staged: string[] = []
   let stagedDeletions: string[] = []
+  let unrecorded: string[] = []
   let dirty: string[] = []
 
   // 1. Staged: index content against HEAD's tree, i.e. what a commit would record.
@@ -1920,6 +1946,9 @@ function discover(store: GitStore, base: string, options: GitOptions): GitChange
   if (headTree) {
     staged = keep(diffTree(indexMap, headTree))
     stagedDeletions = keep(Array.from(headTree.keys()).filter((name) => withinRoot(name) && !indexedNames.has(name)))
+    // Case-insensitive, so a differently written name of a recorded file never counts as unrecorded.
+    const recorded = new Set([...indexedNames, ...headTree.keys()].map((name) => name.toLowerCase()))
+    unrecorded = (options.lookup ?? []).filter((file) => !recorded.has((prefix + file).toLowerCase()))
   }
 
   // 2. Dirty: compare the worktree against the index, honouring known CRLF
@@ -1959,6 +1988,7 @@ function discover(store: GitStore, base: string, options: GitOptions): GitChange
     headError,
     staged,
     stagedDeletions,
+    unrecorded,
     indexMtimeMs,
     dirty,
     range,

@@ -214,6 +214,12 @@ a log the tool stats and hashes itself. The log must:
   older log stays stale. A missing worktree deletion with no verifiable deleting
    deleting-commit or staged-deletion timestamp fails closed with
    `check-log-stale` and names the path;
+- be newer than the folder of any file this delivery wrote and removed again
+  without Git ever recording it, such as a helper script. No commit or index can
+  date that removal, but it updated the nearest existing folder, so a log
+  written after the folder last changed is accepted. This applies only when both
+  the index and `HEAD` were read and neither holds the path in any letter case;
+  otherwise the deletion rules above apply and an undatable removal is refused;
 - be no older than 30 minutes (`check-log-stale`, naming the bound). `logMaxAgeMs`
   on `checkDelivery` raises it for an unusually long run.
 

@@ -2246,6 +2246,87 @@ test("an unstaged worktree deletion without a deleting commit time fails freshne
   }
 })
 
+/** A committed project in which this session wrote and removed a script that Git never recorded. */
+function removedScratchFixture(prefix) {
+  const root = realGitFixture(prefix)
+  write(path.join(root, ".opencode", "project.json"), `${JSON.stringify({ version: 1, docs: ["README.md", "docs"], planning: "docs/planning", artifacts: "artifacts", memory: ".", check: null }, null, 2)}\n`)
+  write(path.join(root, "src", "kept.js"), "export const kept = true\n")
+  realGit(root, "init", "-q")
+  realGit(root, "config", "user.name", "Fixture")
+  realGit(root, "config", "user.email", "fixture@example.test")
+  realGit(root, "config", "core.autocrlf", "false")
+  realGit(root, "add", "-A")
+  realGit(root, "commit", "-q", "-m", "baseline")
+  const script = path.join(root, ".scratch", "deep", "probe.mjs")
+  write(script, "console.log(1)\n")
+  fs.rmSync(path.dirname(script), { recursive: true })
+  const logPath = freshLog(root, "artifacts/temp/test-run.log", "ok 1 test\n")
+  const at = (offsetMs) => {
+    const time = new Date(fs.statSync(path.join(root, ".scratch")).mtimeMs + offsetMs)
+    fs.utimesSync(path.join(root, logPath), time, time)
+  }
+  const check = (changed, input = {}) => checks.checkDelivery({
+    root,
+    changed,
+    input: { behaviour: "used a helper script", docsReason: "the script was scratch and is gone", check: CHECK, checkStatus: 0, checkLog: logPath, decisions: [], ...input },
+  })
+  return { root, at, check }
+}
+
+test("a removed file Git never recorded passes when the log follows its folder's last change", async () => {
+  const { root, at, check } = removedScratchFixture("delivery-check-removed-scratch-")
+  try {
+    at(1000)
+    const passed = await check([".scratch/deep/probe.mjs"])
+    assert.equal(passed.ok, true, JSON.stringify(passed.failures))
+    for (const offsetMs of [0, -1000]) {
+      at(offsetMs)
+      const stale = await check([".scratch/deep/probe.mjs"])
+      assert.deepEqual(codes(stale), ["check-log-stale"], "the log may be older than the removal")
+      assert.match(stale.failures[0].message, /probe\.mjs was removed from the worktree after the log was written/)
+    }
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("a removed file is still refused when Git recorded it or Git cannot be read", async () => {
+  const { root, at, check } = removedScratchFixture("delivery-check-removed-recorded-")
+  try {
+    fs.rmSync(path.join(root, "src", "kept.js"))
+    at(5000)
+    for (const name of ["src/kept.js", "src/KEPT.js"]) {
+      const recorded = await check([name])
+      assert.deepEqual(codes(recorded), ["check-log-stale"], name)
+      assert.match(recorded.failures[0].message, /worktree deletions fail closed/)
+    }
+    fs.writeFileSync(path.join(root, ".git", "HEAD"), "ref: refs/heads/../broken\n")
+    const unreadable = await check([".scratch/deep/probe.mjs"])
+    assert.ok(codes(unreadable).includes("check-log-stale"), "without HEAD nothing says that Git never knew the file")
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
+test("changedSince accepts a shortened commit id, loose or packed, and refuses one that fits nothing", async () => {
+  const { root, at, check } = removedScratchFixture("delivery-check-short-id-")
+  try {
+    write(path.join(root, "src", "kept.js"), "export const kept = false\n")
+    realGit(root, "commit", "-aqm", "second")
+    const short = String(realGit(root, "rev-parse", "HEAD")).trim().slice(0, 8)
+    at(5000)
+    for (const packed of [false, true]) {
+      if (packed) realGit(root, "gc", "-q")
+      const result = await check([], { changedSince: short })
+      assert.deepEqual(result.changeSource.git.range, ["src/kept.js"], packed ? "packed" : "loose")
+    }
+    const unknown = await check([], { changedSince: short.startsWith("0") ? "1234567" : "0123456" })
+    assert.ok(codes(unknown).includes("git-range-unresolved"))
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("delivery keeps requested range paths when the optional worktree scan is partial", async () => {
   const root = componentMemoryFixture("range-before-worktree-scan")
   try {

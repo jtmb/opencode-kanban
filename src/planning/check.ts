@@ -1070,6 +1070,7 @@ type FreshnessChange =
   | { kind: "range"; file: string; mtimeMs: number; commitMtimeMs: number; parentMtimeMs: number }
   | { kind: "range-unknown"; file: string; mtimeMs: null }
   | { kind: "staged"; file: string; mtimeMs: number; parentMtimeMs: number }
+  | { kind: "removed"; file: string; mtimeMs: number; parentMtimeMs: number }
   | { kind: "deletion-present"; file: string; deletionSource: "range" | "range-unknown" | "staged" }
   | { kind: "parent-unknown"; file: string; reason: string; mtimeMs: null }
   | { kind: "missing"; file: string }
@@ -1149,15 +1150,28 @@ function deletionFreshnessChange(
   }
 }
 
+/**
+ * A file this delivery wrote and removed again, which Git never recorded, such as a helper script.
+ * No commit or index can date it, but removing it updated its folder, so a log written after the
+ * folder last changed was written after the removal too.
+ */
+function removedUnrecorded(root: string, file: string): FreshnessChange {
+  const parent = nearestExistingParentMtime(root, file)
+  if ("error" in parent) return { kind: "parent-unknown", file, reason: parent.error, mtimeMs: null }
+  return { kind: "removed", file, mtimeMs: parent.mtimeMs, parentMtimeMs: parent.mtimeMs }
+}
+
 function newestChange(
   root: string,
   changed: string[],
   rangeDeletions: GitChanges["rangeDeletions"],
   stagedDeletions: string[],
+  unrecorded: string[],
   indexMtimeMs: number | null,
 ): FreshnessChange | null {
   const commitTimeByPath = new Map((rangeDeletions ?? []).map(({ path: file, mtimeMs }) => [file, mtimeMs]))
   const stagedDeletionSet = new Set(stagedDeletions)
+  const unrecordedSet = new Set(unrecorded)
   let newest: FreshnessChange | null = null
   for (const file of changed) {
     let stat: any = null
@@ -1166,14 +1180,16 @@ function newestChange(
     } catch {
       stat = null
     }
-    const deletion = deletionFreshnessChange(
-      root,
-      file,
-      stat,
-      commitTimeByPath.get(file),
-      stagedDeletionSet.has(file),
-      indexMtimeMs,
-    )
+    const deletion = !stat && unrecordedSet.has(file) && !commitTimeByPath.has(file)
+      ? removedUnrecorded(root, file)
+      : deletionFreshnessChange(
+        root,
+        file,
+        stat,
+        commitTimeByPath.get(file),
+        stagedDeletionSet.has(file),
+        indexMtimeMs,
+      )
     if (deletion?.kind === "deletion-present" || deletion?.kind === "parent-unknown" || deletion?.kind === "missing") return deletion
     if (deletion) {
       const deletionTimestamp = deletion.mtimeMs
@@ -1214,6 +1230,7 @@ function corroborateLog(
   changed: string[],
   rangeDeletions: GitChanges["rangeDeletions"],
   stagedDeletions: string[],
+  unrecorded: string[],
   indexMtimeMs: number | null,
   options: { logMaxAgeMs?: number },
   required: boolean,
@@ -1308,7 +1325,7 @@ function corroborateLog(
       ],
     }
   }
-  const change = newestChange(root, changed, rangeDeletions, stagedDeletions, indexMtimeMs)
+  const change = newestChange(root, changed, rangeDeletions, stagedDeletions, unrecorded, indexMtimeMs)
   const boundMs = typeof options.logMaxAgeMs === "number" && Number.isFinite(options.logMaxAgeMs) && options.logMaxAgeMs >= 0 ? options.logMaxAgeMs : DEFAULT_LOG_MAX_AGE_MS
   if (change?.kind === "deletion-present") {
     const message = change.deletionSource === "range"
@@ -1367,7 +1384,7 @@ function corroborateLog(
       ],
     }
   }
-  const parentNotNewer = (change?.kind === "range" || change?.kind === "staged")
+  const parentNotNewer = (change?.kind === "range" || change?.kind === "staged" || change?.kind === "removed")
     && stat.mtimeMs <= change.parentMtimeMs
   if (change && change.mtimeMs !== null
     && (stat.mtimeMs < change.mtimeMs || (change.kind === "staged" && stat.mtimeMs <= change.mtimeMs) || parentNotNewer)) {
@@ -1383,6 +1400,8 @@ function corroborateLog(
         ? stat.mtimeMs <= change.parentMtimeMs
           ? `${change.file} was removed from the worktree after the log was written (parent directory ${path.dirname(change.file)} modified at ${new Date(change.parentMtimeMs).toISOString()})`
           : `${change.file} was staged for deletion`
+        : change.kind === "removed"
+          ? `${change.file} was removed from the worktree after the log was written (parent directory ${path.dirname(change.file)} modified at ${new Date(change.parentMtimeMs).toISOString()})`
         : `${change.file} was changed`
     const nextAction = parentNotNewer
       ? "rerun the command after the parent directory's current modification time, then capture fresh output"
@@ -1442,6 +1461,7 @@ export async function checkDelivery(options: CheckOptions): Promise<DeliveryResu
   const git = gitChanges(root, {
     ...(options.git ?? {}),
     range: options.git?.range ?? (typeof input.changedSince === "string" ? input.changedSince : null),
+    lookup: [...sessionChanged, ...explicitChanged].filter((file) => isProjectRelative(file) && !fs.existsSync(path.resolve(root, file))),
   })
   const requestedRange = options.git?.range ?? (typeof input.changedSince === "string" ? input.changedSince : null)
   const gitChanged = [...git.staged, ...git.dirty, ...(git.range ?? [])]
@@ -1496,6 +1516,7 @@ export async function checkDelivery(options: CheckOptions): Promise<DeliveryResu
         verifiedChanged,
         git.rangeDeletions,
         git.stagedDeletions,
+        git.unrecorded,
         git.indexMtimeMs,
         options,
         status === 0,

@@ -1,0 +1,10 @@
+---
+{"version":1,"owner":"opencode-memory","scope":"repo","id":"delivery-check-removed-unrecorded-files","title":"delivery_check: a helper file written and removed again must not block a delivery","tags":["delivery","git","freshness"],"kind":"tested-lesson","updated":"2026-12-25","verified":"2026-12-25","sources":["src/planning/check.ts","src/planning/git.ts","test-planning/delivery-check.test.mjs","docs/DELIVERY-CHECK.md"],"origin":"tested-lesson","claims":[{"id":"unrecorded-removal-dated-by-folder","type":"tested-lesson","status":"active","evidence":["src/planning/check.ts","test-planning/delivery-check.test.mjs"]},{"id":"short-commit-ids-accepted","type":"tested-lesson","status":"active","evidence":["src/planning/git.ts","test-planning/delivery-check.test.mjs"]}]}
+---
+
+# delivery_check: a helper file written and removed again must not block a delivery
+
+- **Cause** (`unrecorded-removal-dated-by-folder`): a session's own paths are never dropped, so a helper script it wrote and cleaned up stayed on the list. Git had never recorded the file, so no commit or index could date its removal, and every later call failed `check-log-stale`, whatever log it was given. Cleaning up is required, so the check could never pass again in that session.
+- **Fix**: `gitChanges` answers `unrecorded` for the paths in `lookup`: those in neither the index nor `HEAD`, in any letter case. Such a file is dated by its nearest existing folder, which its removal updated, and the log must be newer. If Git recorded the path, or the index or `HEAD` cannot be read, the check still refuses.
+- **Shortened commit ids** (`short-commit-ids-accepted`): `changedSince` took only full ids. Seven or more characters now work when exactly one object fits and it is a commit; an unread pack or a second match refuses.
+- Proof: three tests in `test-planning/delivery-check.test.mjs`, "a removed file Git never recorded...", "a removed file is still refused..." and "changedSince accepts a shortened commit id...".
