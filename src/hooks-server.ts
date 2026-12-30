@@ -1,5 +1,5 @@
 import { defaultEnv } from "./board"
-import { hookEngine, type Hook, type HookHost, type Action } from "./hooks-engine"
+import { hookEngine, runsAsMain, type Hook, type HookHost, type Action } from "./hooks-engine"
 import { boardEvents, dueEvents } from "./hooks-events"
 import { scheduleDue, advanceAgent } from "./server-store"
 import { sendWebhook, validDestination } from "./hooks-webhook"
@@ -129,7 +129,11 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
       })
       if (saved.version !== version) await changed(saved.version)
     },
-    starter: agents && ((agent, board, event) => dispatchStarter(store, project, agents, agent, board, event)),
+    starter: agents && (async (agent, board, event) => {
+      const main = (await settings()).hooks.flatMap(h =>
+        h.enabled ? h.actions.flatMap(a => a.type === "starter" && runsAsMain(a) ? [a.agent] : []) : [])
+      return dispatchStarter(store, project, agents, agent, board, event, main.includes(agent) ? main : [])
+    }),
   }, project)
   // Lazy recovery: an RPC rejected by the project identity guard must not
   // cause even a history read. Run inside the project queue, never mid-action.

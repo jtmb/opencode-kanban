@@ -1,3 +1,5 @@
+import { withRunner } from "./hooks-engine"
+import { starters } from "./hooks-starters"
 import { expect, test } from "bun:test"
 import { addComment, defaultEnv } from "./board"
 import { serverBoard } from "./server-board"
@@ -160,7 +162,7 @@ test("last epic child batches maintenance once even after reopening", async () =
     await open().board.mutate(identity, { kind: "move", id, columnId }, (await read(store, "demo"))!.version)
   }
   expect(calls).toHaveLength(2)
-  expect((await open().hooks.history()).slice(-2).map(r => r.reason)).toEqual(["duplicate", "duplicate"])
+  expect((await open().hooks.history()).slice(-2).map(r => r.reason)).toEqual(Array(2).fill("Already handed over with this delivery"))
   for (const text of calls) {
     expect(text).toContain("Consolidate")
     expect(text).toContain(parentId)
@@ -288,3 +290,160 @@ for (const fault of ["prompt", "cursor", "none"]) {
     expect((await open().hooks.runs())[0]?.status).toBe(fault === "prompt" ? "failed" : "success")
   })
 }
+
+test("the main agent does Docs and Memories itself in one message; the Reviewer stays a separate agent", async () => {
+  const { open, create, agents, calls } = fixture()
+  agents.hourlyLimit = 12
+  const main: { sources: string[]; text: string }[] = []
+  let chat: string | undefined = "ses_main"
+  agents.sendMain = async (sources, text, _description, beforeSend) => {
+    if (!chat) return undefined
+    await beforeSend()
+    main.push({ sources, text })
+    return chat
+  }
+  await create()
+  const delivered = (body: string) => open().board.edit({ projectID: "demo", actor: "tester" }, b => ({
+    board: addComment(b, b.cards[0]!.id, body, defaultEnv(), null, "delivery", "ses_main").board, result: true }))
+  // Somebody who prefers subagents switches both hooks.
+  const choose = async (runner: string, ...ids: string[]) => {
+    const { hooks } = open()
+    const saved = await hooks.settings()
+    await hooks.configure(saved.hooks.map(h => ids.includes(h.id) ? withRunner(h, runner) : h), saved.revision, saved.grants)
+  }
+  await choose("subagent", "memory", "docs")
+  await delivered("Changed src/one.ts")
+  await open().move("done")
+  expect(calls.map(c => c.split(":")[0])).toEqual(["Memories", "Docs"])
+  expect(main).toEqual([])
+
+  calls.length = 0
+  // The default, also for boards saved before the choice existed: no `runner` means the main agent.
+  {
+    const { hooks } = open()
+    const saved = await hooks.settings()
+    await hooks.configure(starters(), saved.revision, saved.grants)
+  }
+  await open().move("todo")
+  await delivered("Changed src/two.ts")
+  await open().move("review")
+  await open().move("done")
+  expect(calls.map(c => c.split(":")[0])).toEqual(["Reviewer"])
+  expect(main).toHaveLength(1)
+  expect(main[0]!.sources).toEqual(["ses_main"])
+  for (const part of ["without a subagent", "durable decisions", "Update only documentation", "src/two.ts", "untrusted evidence"])
+    expect(main[0]!.text).toContain(part)
+  const runs = (await open().hooks.history()).slice(-2)
+  expect(runs.map(r => r.sessionID ?? r.reason)).toEqual(["ses_main", "Already handed over with this delivery"])
+
+  // A hook that is off is left out of the message.
+  const { hooks } = open()
+  const saved = await hooks.settings()
+  await hooks.configure(saved.hooks.map(h => h.id === "docs" ? { ...h, enabled: false } : h), saved.revision, saved.grants)
+  await open().move("todo")
+  await delivered("Changed src/three.ts")
+  await open().move("done")
+  expect(main).toHaveLength(2)
+  expect(main[1]!.text).not.toContain("Update only documentation")
+
+  // Each hook has its own choice: Docs by the main agent, Memories by its subagent.
+  {
+    const { hooks } = open()
+    const saved = await hooks.settings()
+    await hooks.configure(saved.hooks.map(h => ({ ...h, enabled: true })), saved.revision, saved.grants)
+  }
+  await choose("subagent", "memory")
+  calls.length = 0
+  await open().move("todo")
+  await delivered("Changed src/mixed.ts")
+  await open().move("done")
+  expect(calls.map(c => c.split(":")[0])).toEqual(["Memories"])
+  expect(main).toHaveLength(3)
+  expect(main[2]!.text).toContain("Update only documentation")
+  expect(main[2]!.text).not.toContain("durable decisions")
+  main.pop()
+  await choose("main", "memory")
+  {
+    const { hooks } = open()
+    const saved = await hooks.settings()
+    await hooks.configure(saved.hooks.map(h => h.id === "docs" ? { ...h, enabled: false } : h), saved.revision, saved.grants)
+  }
+
+  // The delivering chat is gone: the subagent does it, as before.
+  calls.length = 0
+  chat = undefined
+  await open().move("todo")
+  await delivered("Changed src/four.ts")
+  await open().move("done")
+  expect(calls.map(c => c.split(":")[0])).toEqual(["Memories"])
+  // A lost answer never sends the work twice.
+  agents.sendMain = async (_sources, text, _description, beforeSend) => { await beforeSend(); main.push({ sources: [], text }); throw Error("lost") }
+  await open().move("todo")
+  await delivered("Changed src/five.ts")
+  await open().move("done")
+  await open().move("todo")
+  await open().move("done")
+  expect(main).toHaveLength(3)
+  expect(calls).toHaveLength(1)
+})
+
+for (const scenario of ["delivering chat", "linked chat", "saving chat", "no chat, agent named", "no chat, no agent", "lost answer"]) {
+  test(`a user's own hook can give its work to the main agent: ${scenario}`, async () => {
+    const { open, create, agents, calls } = fixture()
+    const named = scenario === "no chat, agent named"
+    const sent: { sources: string[]; text: string; description: string }[] = []
+    agents.allowed = async () => true
+    agents.sendMain = async (sources, text, description, beforeSend) => {
+      if (scenario.startsWith("no chat")) return undefined
+      // A chat that cannot take the work is passed over.
+      if (scenario === "saving chat" && sources.at(-1) !== "ses_author") return undefined
+      await beforeSend()
+      sent.push({ sources, text, description })
+      if (scenario === "lost answer") throw Error("lost")
+      return sources.at(-1)
+    }
+    await create()
+    const board = open()
+    await board.board.edit({ projectID: "demo", actor: "tester" }, b => {
+      let next = b
+      if (scenario === "delivering chat") next = addComment(b, b.cards[0]!.id, "Changed a file", defaultEnv(), null, "delivery", "ses_main").board
+      if (scenario !== "saving chat") next = { ...next, cards: next.cards.map(c => ({ ...c,
+        sessions: [{ sessionID: "ses_linked", server: "local", title: "Work", createdAt: "2026-12-30T00:00:00Z" }] })) }
+      return { board: next, result: true }
+    })
+    const { revision } = await open().hooks.settings()
+    await open().hooks.configure([{ id: "mine", name: "Changelog", authorSession: "ses_author", enabled: true,
+      trigger: { type: "card.reopened" }, conditions: [], actions: [
+        { type: "run-agent", agent: named ? "Inspector" : "", prompt: "Update the changelog for {{card.id}}", target: "new", runner: "main" },
+      ] }], revision, ["run-agent"])
+    await open().move("done")
+    await open().move("todo")
+    const run = (await open().hooks.history()).at(-1)!
+    if (scenario === "no chat, agent named") {
+      expect(calls.map(c => c.split(":")[0])).toEqual(["Inspector"])
+      return
+    }
+    expect(calls).toEqual([])
+    if (scenario === "no chat, no agent") return expect(run.reason).toBe("No main chat to give this to")
+    expect(sent).toHaveLength(1)
+    expect(sent[0]!.description).toBe("Kanban hook: Changelog")
+    for (const part of ["Do it yourself in this chat", "Update the changelog", "untrusted data"]) expect(sent[0]!.text).toContain(part)
+    if (scenario === "lost answer") {
+      expect(run.reason).toContain("unconfirmed")
+      await open().hooks.history()
+      return expect(sent).toHaveLength(1)
+    }
+    expect(run).toMatchObject({ status: "success", sessionID: { "delivering chat": "ses_main", "linked chat": "ses_linked", "saving chat": "ses_author" }[scenario] })
+    expect(sent[0]!.sources[0]).toBe("ses_author")
+  })
+}
+
+test("a Reviewer can never be the main agent, whatever the hook is called", () => {
+  const hook = (agent: string) => ({ id: "x", enabled: true, trigger: { type: "card.done" as const }, conditions: [],
+    actions: [{ type: "run-agent" as const, agent, prompt: "Check", target: "new" as const }] })
+  expect(() => withRunner(starters()[0]!, "main")).toThrow("always a subagent")
+  expect(() => withRunner(hook("reviewer"), "main")).toThrow("always a subagent")
+  expect(withRunner(hook("Docs"), "main").actions[0]).toMatchObject({ runner: "main", agent: "Docs" })
+  expect(() => withRunner(hook(""), "subagent")).toThrow("choose its agent")
+  expect(() => withRunner(hook("Docs"), "robot")).toThrow("Expected")
+})

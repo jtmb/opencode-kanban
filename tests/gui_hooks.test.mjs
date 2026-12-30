@@ -30,9 +30,10 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
         if (op.kind === "restore") hooks.push({ id: "review-gate", enabled: true, trigger: { type: "card.moved", to: "review" },
           conditions: [], actions: [{ type: "starter", agent: "Reviewer" }] })
         if (op.kind === "enable") hooks[0].enabled = op.enabled
-        if (op.kind === "defaults") { defaults = op.enabled; return answer({ result: JSON.stringify({ hooks, defaults, revision: 0, runs: [] }) }) }
+        if (op.kind === "runner") hooks.find(h => h.id === op.hookID).actions.forEach(a => { a.runner = op.value })
+          if (op.kind === "defaults") { defaults = op.enabled; return answer({ result: JSON.stringify({ hooks, defaults, revision: 0, runs: [] }) }) }
         if (op.kind === "save") hooks[1] = { ...op.hook, id: "custom" }
-        return answer({ result: JSON.stringify({ hooks, defaults, revision: calls.length, runs: hooks.length ?
+        return answer({ result: JSON.stringify({ hooks, defaults, runners: true, revision: calls.length, runs: hooks.length ?
           [{ hookId: "review-gate", status: "success", cardId: "demo", event: "card.moved",
             started: "2026-12-20T12:00:00Z", durationMs: 73, sessionID: "ses_review", tokens: 123 }] : [] }) })
       } },
@@ -56,6 +57,19 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
       assert.deepEqual([calls.at(-1).kind, calls.at(-1).enabled, node("defaults-switch").props.checked], ["defaults", false, false])
       calls.pop()
       await press("restore-hooks")
+      hooks.push({ id: "docs", enabled: true, trigger: { type: "card.done" }, conditions: [], actions: [{ type: "starter", agent: "Docs" }] })
+      await press("restore-hooks"); calls.pop(); hooks.splice(1); hooks.push({ id: "docs", enabled: true, trigger: { type: "card.done" }, conditions: [], actions: [{ type: "starter", agent: "Docs" }] })
+      // Main agent is the default for Docs and Memories.
+      assert.equal(node("runner:docs").props.value, "main")
+      node("runner:docs").props.onChange({ value: "subagent" }); await settle()
+      assert.match(textOf(draw()), /Run Docs/); calls.pop()
+      node("runner:docs").props.onChange({ value: "main" }); await settle()
+      assert.deepEqual([calls.at(-1).kind, calls.at(-1).hookID, calls.at(-1).value, node("runner:docs").props.value], ["runner", "docs", "main", "main"])
+      // The Reviewer is never work for the main agent.
+      assert.equal(node("runner:review-gate"), undefined)
+      assert.match(textOf(draw()), /Main agent does Docs/)
+      assert.match(textOf(draw()), /Run Reviewer/)
+      calls.pop(); hooks.pop()
       assert.match(textOf(draw()), /Reviewer/)
       assert.match(textOf(draw()), /success/)
       for (const detail of ["73 ms", "ses_review", "123 tokens", "Card moved", "2026-12-20"]) assert.ok(textOf(draw()).includes(detail), detail)
@@ -86,6 +100,21 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
       assert.equal(node("agent:0").props.editor.Text(), "Inspector")
       assert.equal(node("target:0").props.value, "linked")
       assert.equal(node("action-value:0").props.editor.Text(), "Inspect {{card.id}}")
+      // A hook somebody adds has the same choice, in its editor and on its row.
+      node("runner:0").props.onChange({ value: "main" })
+      assert.equal(node("agent:0"), undefined)
+      await press("save-hook")
+      assert.deepEqual(calls.at(-1).hook.actions[0], { type: "run-agent", prompt: "Inspect {{card.id}}", agent: "Inspector", target: "linked", runner: "main" })
+      assert.match(textOf(draw()), /Main agent follows the prompt/)
+      node("runner:custom").props.onChange({ value: "subagent" }); await settle()
+      assert.deepEqual([calls.at(-1).kind, calls.at(-1).hookID, calls.at(-1).value], ["runner", "custom", "subagent"])
+      // Switching back with no agent named opens the editor to ask for one.
+      Object.assign(hooks[1].actions[0], { agent: "", runner: "main" })
+      await press("toggle:review-gate")
+      const before = calls.length
+      node("runner:custom").props.onChange({ value: "subagent" }); await settle()
+      assert.equal(calls.length, before)
+      assert.equal(node("agent:0").props.editor.Text(), "")
     } finally { host.dispose() }
   })
 }/** Picks one entry of the header's More menu (Find card, Hooks, Board settings). */

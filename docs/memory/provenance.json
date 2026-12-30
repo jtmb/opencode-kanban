@@ -621,25 +621,25 @@
       "verified": "2026-12-20"
     },
     "goal-continuation-blocker-policy": {
-      "applied": "2026-12-22T05:54:18+00:00",
-      "note_sha256": "e863846a9c80aa581ae444b89c8c5324087ad27ccf24009360191206b8953011",
+      "applied": "2026-12-30T20:32:38+00:00",
+      "note_sha256": "03ba721da6bd48b78ece93d4de57ff974386c0f787b3dd7725f06a1490a856b2",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-22T05:54:18+00:00",
+        "recorded": "2026-12-30T20:32:38+00:00",
         "reference": "Owner decision 2026-12-05, card mxatl744-0-jlatlf: apply fixes A+B+C so models stop self-blocking goals; owner board-hygiene request 2026-12-04; card mxgsxxy7-65-z17r88 owner directions a-e (2026-12-09); owner message 2026-12-20, card mxvppo8h-8-pf6juz: do not wait on a subagent when multiple workstreams are open"
       },
       "sources": {
         "gui/lib/create-dialog.js": "bbbac650b62e7e773095b051c52014c7a8318e0193c14a21585df51238a4b62e",
-        "gui/lib/start-dialog.js": "8d904346a3771a83d54d10f9073a7c0d4b867fd2371367aad3e49f7c2b7f876e",
-        "src/goal-command.test.ts": "a3b39cc0135c06c61fd08ff7e82f004f41d1fa830773898d6ea70b8c573c3df1",
-        "src/goal-text.test.ts": "8c4b84ea1221be8ef749acaa283a205607bc9055fbec5c67c8852a3bc7317115",
-        "src/goal-text.ts": "49dcd2447d00bad203de876733517d5846cdc6530ba721957bb2b3b83e654195",
-        "tests/gui_dialogs.test.mjs": "614c5354fbc1fe0c93d593b266dccc130ce2214638ca67567ef14b6b5e75ae13",
-        "tests/gui_start.test.mjs": "82c5241c5ad7d171d18a186454951bf164734fb3b9ae3e5e1e6781430f8a9f6e"
+        "gui/lib/start-dialog.js": "4a9a1def1bc0952bbbb94bed6ff9b4bcd0be27fdf1d40a469a5e2764b2d8c574",
+        "src/goal-command.test.ts": "dcae6d8acf5d8f6df5af9584fa41560d6ad884b656dafaba00e9acc11176d097",
+        "src/goal-text.test.ts": "59fed7ea4843e7b1b47844913cc91db7ff8827fb412677d7ffa25df8592f3e5b",
+        "src/goal-text.ts": "590561fc5ea68a573de10882dceb006dd4fbd076a4ffade101a24aa60f822953",
+        "tests/gui_dialogs.test.mjs": "8a140d39c8fa93fea48340bb2cf27abb2b4abb3c66373a8ccb7db3b5d9c51293",
+        "tests/gui_start.test.mjs": "37d6da4e946336dd52f3e4d4423bb51f015625d67f787854ac7b13f9fd6232c3"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-30",
+      "verified": "2026-12-30"
     },
     "gui-2-6-4-draw-time-rules": {
       "applied": "2026-12-22T05:53:40+00:00",
@@ -802,6 +802,24 @@
       "updated": "2026-12-30",
       "verified": "2026-12-30"
     },
+    "hook-runner-per-hook": {
+      "applied": "2026-12-30T20:06:55+00:00",
+      "note_sha256": "e79904f236a42379ef2e50a608bebb5696e12c42390967cbadfcf1e0492791fd",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-30T20:06:55+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/HOOKS.md": "100db7a4d707c623d4e103b4ce47c1ae4783358e3a5b437f6bd2c1ea5a1e3294",
+        "src/hooks-agent.ts": "5d26632034691a5729ba6d7f7583ce34786a8a03282ac513e64ccea0a6cf54a4",
+        "src/hooks-engine.ts": "a23c5797d36c0271b1cc3069639e00f3ae2f0cb242f0b02cd4821d4007c344f3",
+        "src/hooks-starters.ts": "495bd8426a38c404e0883a272366fb9a97e5e5e92434b4eae2f09e6200fafe95"
+      },
+      "updated": "2026-12-30",
+      "verified": "2026-12-30"
+    },
     "kanban-2-6-gui-sole-architecture": {
       "applied": "2026-12-22T05:54:57+00:00",
       "note_sha256": "09cd5a0bb4172c3d961767c29e0416eb10c9aea404baca666e6b0f5c8d29bf73",
@@ -884,6 +902,23 @@
       },
       "updated": "2026-12-14",
       "verified": "2026-12-14"
+    },
+    "kanban-goal-calls-host-goal": {
+      "applied": "2026-12-30T19:59:49+00:00",
+      "note_sha256": "dda650eb73df1b6a8a0a2058e3e75d6b827951a9a78d9a2be78bd0a61b5acd9a",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-30T19:59:49+00:00",
+        "reference": null
+      },
+      "sources": {
+        "src/goal-command.test.ts": "d168e7d6537ff0a99bbf7e31ba8b3f52c9b5d027bdb873c9107cd7ab483b66e4",
+        "src/goal-command.ts": "94c719014636dc4eff37d441b1e732a81b788d584ec71071a9bfda694114fd97",
+        "tests/live-hooks.mjs": "23dc2c475d8d2953fd45f0f96af8e63b88de4779fcaac06d5ccb35705ca65f45"
+      },
+      "updated": "2026-12-30",
+      "verified": "2026-12-30"
     },
     "kanban-sidebar-board-up-top": {
       "applied": "2026-12-22T05:14:24+00:00",

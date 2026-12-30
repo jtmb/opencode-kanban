@@ -2,4 +2,4 @@
 // this ID zeroed). A stale process reports its own old ID; editing src/
 // without re-stamping makes the reported ID differ from the recomputed
 // fingerprint, which verifies as unverified rather than current.
-export const BUILD_ID = "veyra-build:b2a8798a889994c802b018548f3d283bcf3a9876804009adaaad38e1012c7d06".split(":")[1]
+export const BUILD_ID = "veyra-build:d9cb0469d1fd59bcfb85f5edde42faed4e10b24093ee55b7a8aaa25284da962b".split(":")[1]

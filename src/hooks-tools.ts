@@ -6,7 +6,7 @@ import { projectTool } from "./tools"
 import type { ServerBoard } from "./server-board"
 import { BoardConflict } from "./server-store"
 import { permitsHookMove, type serverHooks } from "./hooks-server"
-import type { Hook } from "./hooks-engine"
+import { runsAsMain, withRunner, type Hook } from "./hooks-engine"
 import type { BoardEvent } from "./hooks-events"
 import { starters } from "./hooks-starters"
 import { validDestination } from "./hooks-webhook"
@@ -47,6 +47,9 @@ export async function panelHooks(request: string, hooks: ReturnType<typeof serve
       if (op.kind === "enable" && typeof op.enabled === "boolean") {
         await authorize("enable")
         list[index] = { ...current, enabled: op.enabled }
+      } else if (op.kind === "runner") {
+        await authorize("update")
+        list[index] = withRunner(current, op.value)
       } else if (op.kind === "delete") {
         await authorize("delete")
         list.splice(index, 1)
@@ -60,7 +63,8 @@ export async function panelHooks(request: string, hooks: ReturnType<typeof serve
     await hooks.configure(list, config.revision, op.kind === "restore" ? [...new Set([...config.grants, "starter" as const])] : config.grants)
   }
   const saved = await hooks.settings()
-  return { result: JSON.stringify({ revision: saved.revision, hooks: saved.hooks, grants: saved.grants, defaults: await hooks.defaults(), runs: (await hooks.runs()).slice(-30).reverse() }) }
+  return { result: JSON.stringify({ revision: saved.revision, hooks: saved.hooks, grants: saved.grants, defaults: await hooks.defaults(),
+    runners: true, runs: (await hooks.runs()).slice(-30).reverse() }) }
 }
 
 const str = S.String
@@ -82,7 +86,8 @@ const definition = S.Struct({
   ])),
   actions: S.Array(S.Union([
     S.Struct({ type: S.Literal("webhook"), url: str }),
-    S.Struct({ type: S.Literal("run-agent"), agent: str, prompt: str, target: S.Literals(["new", "linked"]) }),
+    S.Struct({ type: S.Literal("run-agent"), agent: str, prompt: str, target: S.Literals(["new", "linked"]),
+      runner: opt(S.Literals(["main", "subagent"])) }),
     S.Struct({ type: S.Literal("move"), column: str }),
     S.Struct({ type: S.Literal("comment"), body: str }),
     S.Struct({ type: S.Literal("create-subtask"), title: str }),
@@ -111,7 +116,8 @@ export function validateHook(input: unknown, id: string, board: Board, authorSes
   }
   for (const a of actions) {
     if (a.type === "webhook" && !validDestination(a.url)) return invalid()
-    if (a.type === "run-agent" && (!authorSession || !a.agent.trim() || a.agent !== a.agent.trim() ||
+    if (a.type === "run-agent" && a.runner === "main" && /^reviewer$/i.test(a.agent.trim())) throw new BoardError("A Reviewer always runs as a subagent.")
+    if (a.type === "run-agent" && (!authorSession || (!a.agent.trim() && !runsAsMain(a)) || a.agent !== a.agent.trim() ||
       a.agent.length > 100 || !a.prompt.trim() || a.prompt.length > 4000)) return invalid()
     if ((a.type === "move" && !column(a.column)) || (a.type === "comment" && !a.body.trim()) ||
       (a.type === "notify" && !a.text.trim()) || (a.type === "create-subtask" && !a.title.trim()) ||
@@ -166,8 +172,9 @@ export function hookTools(host: Parameters<typeof projectTool>[0], project: stri
     const prior = kind === "create" ? undefined : find(list, id)
     if (kind === "delete") list.splice(list.indexOf(prior!), 1)
     else if (kind === "enable") {
-      if (typeof input !== "boolean") throw new BoardError("Expected a boolean.")
-      list[list.indexOf(prior!)] = { ...prior!, enabled: input }
+      const { enabled, runner } = input as { enabled: boolean; runner?: string }
+      const rule = { ...prior!, enabled }
+      list[list.indexOf(prior!)] = runner === undefined ? rule : withRunner(rule, runner)
     } else {
       if (prior?.actions.some(a => a.type === "starter")) throw new BoardError("Disable or remove a starter instead.")
       const rule = validateHook(input, id, await board.get(project), authorSession)
@@ -191,8 +198,9 @@ export function hookTools(host: Parameters<typeof projectTool>[0], project: stri
       (p, i) => change(i.projectID, p.revision, "create", randomUUID(), p.hook, i.sessionID)),
     tool("hooks_update", { ...fields, ...version, hook: definition }, "Replace a custom hook at the listed revision.",
       (p, i) => change(i.projectID, p.revision, "update", p.hookID, p.hook, i.sessionID)),
-    tool("hooks_enable", { ...fields, ...version, enabled: S.Boolean }, "Enable or disable a hook.",
-      (p, i) => change(i.projectID, p.revision, "enable", p.hookID, p.enabled)),
+    tool("hooks_enable", { ...fields, ...version, enabled: S.Boolean, runner: opt(S.Literals(["main", "subagent"])) },
+      "Enable or disable a hook, default or custom. runner chooses who does its agent work: the main agent in the card's chat, or a subagent. A Reviewer is always a subagent.",
+      (p, i) => change(i.projectID, p.revision, "enable", p.hookID, { enabled: p.enabled, runner: p.runner })),
     tool("hooks_delete", { ...fields, ...version }, "Remove a hook, including a starter, until explicitly restored.",
       (p, i) => change(i.projectID, p.revision, "delete", p.hookID)),
     tool("hooks_test", { ...fields, cardID: str, from: opt(str), to: opt(str) }, "Preview a hook against a card without performing actions.",

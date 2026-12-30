@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
-import { cardGoal, GOAL_LIMIT, PROMPT_ROOM } from "./goal-text"
+import { cardGoal, GOAL_LIMIT, kanbanGoal, PROMPT_ROOM } from "./goal-text"
 import { GOAL_COMMAND, GOAL_COMMAND_DESCRIPTION, goalPrompt, registerGoalCommand, type GoalCommandHost } from "./goal-command"
 
 type Definition = { name: string; description: string; execute: (input: never) => Effect.Effect<void, unknown> }
@@ -8,9 +8,8 @@ type Definition = { name: string; description: string; execute: (input: never) =
 describe("/kanban_goal prompt", () => {
   test("carries the request and every binding rule", () => {
     const text = goalPrompt("  ship the export  ")
-    expect(text).toContain("Goal request: ship the export\n")
+    expect(text).toStartWith("Goal request: ship the export\n")
     expect(text).toContain("todo > in progress > review > done")
-    expect(text).toContain("@Reviewer agent must check it")
     expect(text).toContain("USE THE IN-APP BROWSER BY DEFAULT")
     expect(text).toContain("Add user requests to the board as they come in")
     expect(text).toContain("`delivery_check`")
@@ -22,8 +21,8 @@ describe("/kanban_goal prompt", () => {
 
   test("an empty request tells the session to take the goal from the conversation", () => {
     const text = goalPrompt("   ")
-    expect(text).toContain("If the goal request is empty, take the goal from the current conversation")
-    expect(text).not.toContain("Goal request: ")
+    expect(text).toStartWith("Goal request: take the goal from the current conversation")
+    expect(text.length).toBeLessThanOrEqual(GOAL_LIMIT)
   })
 
   test("the text holds no machine path, username or interpreter name", () => {
@@ -37,17 +36,18 @@ describe("/kanban_goal registration", () => {
     await Effect.runPromise(Effect.scoped(registerGoalCommand({ command: {} } as never)))
   })
 
-  test("registers one command named kanban_goal and forwards typed arguments as the prompt", async () => {
+  test("registers one command named kanban_goal that sets a real goal through the host's /goal", async () => {
     const added: Definition[] = []
-    const sent: { text: string; sessionID: unknown; delivery: unknown }[] = []
+    const sent: Record<string, unknown>[] = []
+    let refusal: Error | undefined
     const host = {
       command: {
         transform: (callback: (editor: { add(d: Definition): void }) => void) =>
           Effect.sync(() => { callback({ add: (d) => { added.push(d) } }); return { dispose: Effect.void } }),
       },
       session: {
-        prompt: (input: { sessionID: unknown; text: string; delivery: unknown }) =>
-          Effect.sync(() => { sent.push({ text: input.text, sessionID: input.sessionID, delivery: input.delivery }) }),
+        prompt: (input: object) => Effect.sync(() => { sent.push({ call: "prompt", ...input }) }),
+        command: (input: object) => refusal ? Effect.fail(refusal) : Effect.sync(() => { sent.push({ call: "command", ...input }) }),
       },
     }
     await Effect.runPromise(Effect.scoped(registerGoalCommand(host as unknown as GoalCommandHost)))
@@ -56,11 +56,25 @@ describe("/kanban_goal registration", () => {
     expect(GOAL_COMMAND).toBe("kanban_goal")
     expect(added[0]!.description).toBe(GOAL_COMMAND_DESCRIPTION)
 
-    await Effect.runPromise(added[0]!.execute({ sessionID: "ses_1", prompt: { text: "close the sprint" }, delivery: "now" } as never))
-    expect(sent).toHaveLength(1)
-    expect(sent[0]!.sessionID).toBe("ses_1")
-    expect(sent[0]!.delivery).toBe("now")
-    expect(sent[0]!.text).toBe(goalPrompt("close the sprint"))
+    const run = (text: string) => {
+      sent.length = 0
+      return Effect.runPromise(added[0]!.execute({ sessionID: "ses_1", prompt: { text }, delivery: "steer" } as never))
+    }
+    await run("close the sprint")
+    expect(sent).toEqual([{ call: "command", name: "goal", sessionID: "ses_1", delivery: "steer", text: goalPrompt("close the sprint") }])
+    // The host's own control words still reach it.
+    await run(" pause ")
+    expect(sent).toMatchObject([{ call: "command", name: "goal", text: "pause" }])
+    // A request longer than /goal accepts is posted whole, without a turn, before the goal that points at it.
+    const long = "Ship every item. ".repeat(400)
+    await run(long)
+    expect(sent).toMatchObject([{ call: "prompt", text: long, resume: false }, { call: "command", name: "goal", text: kanbanGoal(long).text }])
+    expect(kanbanGoal(long).text.length).toBeLessThanOrEqual(GOAL_LIMIT)
+    expect(kanbanGoal(long).text).toContain("the full request is the message just before this goal")
+    // No silent fallback to a plain prompt: the host shows this failure to the person.
+    refusal = new Error("A goal is not available here")
+    await expect(run("close the sprint")).rejects.toThrow("A goal is not available here")
+    expect(sent).toEqual([])
   })
 })
 
@@ -80,7 +94,7 @@ describe("one card's goal", () => {
       expect(text).not.toContain("no safe, authorized step remains")
     }
   })
-  test("both goal entry points keep the board fresh, act on reviews, and cover orchestrator and single-agent layouts", () => {
+  test("both goal entry points keep the board fresh, act on reviews, and leave starting the review to the board", () => {
     for (const text of [cardGoal(card), goalPrompt("Ship it")]) {
       // Board freshness: a full sweep that also reads review comments, on start, resume and turn end.
       expect(text).toContain("Never let the board go stale, subtasks included")
@@ -92,16 +106,13 @@ describe("one card's goal", () => {
       expect(text).toContain("check whether its parent can follow")
       expect(text).toContain("Never leave a reviewed item waiting in review")
       expect(text).toContain("Before moving a card to review, run the project's check on the final files, call `delivery_check` and post a delivery comment")
-      // A self-review is never approval unless the owner explicitly allows it.
-      expect(text).toContain("a self-review never counts unless the owner explicitly allows it")
-      expect(text).toContain("leave the card in review as awaiting independent review")
-      // The two layouts follow the role, not whether a subagent was named.
-      expect(text).toContain("Orchestrator (you coordinate; you may not edit or run commands): delegate work and checks")
-      expect(text).toContain("dispatch the next step unasked")
-      expect(text).toContain("never give two running subagents the same files")
-      expect(text).toContain("If no subagent can run an item, mark it unresolved on its card and continue; never pause to ask")
-      expect(text).toContain("Single agent (you do the work yourself; delegation is optional)")
-      expect(text).toContain("Instead of waiting for a subagent, continue independent work in scope on separate files.")
+      // The Review gate hook starts the Reviewer; the goal has no launch instruction and no agent layouts (owner, 2026-12-30).
+      expect(text).toContain("The board starts the review itself when a card enters review")
+      expect(text).toContain("continue independent work in scope on separate files")
+      expect(text).toContain("If the board's Review gate hook is off, finish the card without a verdict")
+      expect(text).not.toMatch(/@Reviewer|orchestrator|single agent|self-review/i)
+      // The numbered rules have no gap.
+      expect(text.match(/^\d(?=\. )/gm)).toEqual(["1", "2"])
       expect(text).not.toContain("work through the items in order")
       // Safeguards kept through the shortening.
       expect(text).toContain("a board update or a list of next steps is not progress")
@@ -122,9 +133,8 @@ describe("one card's goal", () => {
     expect(text).not.toContain("all tasks on the board")
     expect(text).not.toContain("every card on the board")
     expect(text).not.toContain("Prompt from the owner")
-    const shared = goalPrompt("x").split("\n").filter((line) => /MANDATORY|^1\.|^2\.|delivery_check|Verify UI/.test(line))
-    expect(shared).toHaveLength(5)
-    expect(text).toContain("a self-review never counts unless the owner explicitly allows it")
+    const shared = goalPrompt("x").split("\n").filter((line) => /MANDATORY|^1\.|delivery_check|Verify UI/.test(line))
+    expect(shared).toHaveLength(4)
     for (const line of shared) expect(text).toContain(line)
   })
   test("adds an edited prompt and leaves room for it under the host limit", () => {

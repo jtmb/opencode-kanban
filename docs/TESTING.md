@@ -91,7 +91,7 @@ an inbox action followed by a comment. No wall-clock sleep is required.
 Run `node --test tests/gui_hooks.test.mjs` for the panel workflow and
 `bun test src/tools.test.ts -t "Hooks panel"` for server-side revision and
 permission checks. The off-screen runner accepts `hooks`, `hooksnarrow`,
-`hookseditor`, `hooksempty`, `hookserror` and `hooksloading` in both themes.
+`hooksmain`, `hooksmainnarrow`, `hookseditor`, `hookseditormain`, `hooksempty`, `hookserror` and `hooksloading` in both themes.
 Its transport uses synthetic responses, not a live project.
 
 `bun test src/tools.test.ts -t hook` checks all eight management tools

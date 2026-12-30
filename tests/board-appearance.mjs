@@ -32,9 +32,10 @@ const output = resolve(process.argv[2])
 const extraStates = {
   hookstest: ["hooks", "Unchecked:"], hookshistory: ["hooks", "73 ms"],
   hooksgrants: ["load-grants", "Action off, and destination not allowed."], hooksallowed: ["load-grants", "Both allowed. Hooks can send here."], hooksaddress: ["load-grants", "Action off. This destination is allowed, but nothing is sent."], hooksweb: ["hooks", "HTTPS webhook"],
+  hooksmain: ["hooks", "Main agent does Docs"], hooksmainnarrow: ["hooks", "Main agent does Docs"],
   hooks: ["hooks", "Review gate"], hooksnarrow: ["hooks", "Review gate"],
   hooksempty: ["hooks", "Add default hooks"], hookserror: ["hooks", "Offline sample"],
-  hooksloading: ["hooks", "Loading hooks"], hookseditor: ["hooks", "Hook name"],
+  hooksloading: ["hooks", "Loading hooks"], hookseditor: ["hooks", "Hook name"], hookseditormain: ["hooks", "The chat that delivered the card"],
   list: ["tab-list", "Updated"], timeline: ["tab-timeline", "No dates"],
   settings: ["settings", "Export and import"], settingsnarrow: ["settings", "Export and import"],
   inbox: ["inbox", "No notifications"],
@@ -67,6 +68,8 @@ const builds26 = [
   ["03133456be9031ada603d87f7870cfbf937683bb932ed18cd2a9184672f1469c", "f03a099f7c0edc8242440ab5b764c938c85ce4c3fea2c651c099d6eb81fd13d9"],
   // The 2.6.6 rebuild with the Voice buttons.
   ["60ef79749463a6bb61c1deefbd6e1e5544b7af9191ae92f162cf9231b76180b7", "41c1d75a16f2c2c80c319d478ac10bde4502b7ff1fd9852f75d5d7fab21c1bda"],
+  // 2.7.0.
+  ["f3d5448977841ee755cbd27a1e5d16c5f3bf53bf97bc715ff47cf3d2fa1fd18e", "76b228db013be587f07ba5fdd281984e09baec2b1c7172012bacc0cf1b8526d1"],
 ]
 if (build !== "159679557eea622fbd54879b829e5bac28a61c72bfbd029df26b20257bf9b3d8" &&
     !builds26.some(([e, d]) => build === e && fingerprint(exe.replace(/\.exe$/i, ".dll")) === d)) throw Error("Wrong build")
@@ -245,7 +248,11 @@ try {
       { id: "sample", name: "Release checklist", enabled: false, trigger: { type: "card.moved", from: "todo", to: "in_progress" },
         conditions: [{ field: "priority", value: "high" }], actions: [{ type: "create-subtask", title: "Verify the release notes" }] },
     ]
-    if (state === "hookseditor") hooks[1].actions = [{ type: "run-agent", agent: "Inspector", target: "linked", prompt: "Check {{card.title}}" }]
+    if (state.startsWith("hooksmain")) hooks[1] = { id: "docs", enabled: true, trigger: { type: "card.done" }, conditions: [], actions: [{ type: "starter", agent: "Docs" }] }
+    if (state.startsWith("hooksmain")) hooks.push({ id: "own", name: "Update the changelog", enabled: true, trigger: { type: "card.moved", to: "review" }, conditions: [],
+      actions: [{ type: "run-agent", agent: "Inspector", target: "new", prompt: "Update the changelog for {{card.id}}" }] })
+    if (state.startsWith("hookseditor")) hooks[1].actions = [{ type: "run-agent", agent: "Inspector", target: "linked", prompt: "Check {{card.title}}",
+      ...(state === "hookseditormain" && { runner: "main" }) }]
     if (state === "hooksweb") hooks[1].actions = [{ type: "webhook", url: "https://events.example.org/kanban" }]
     if (state === "hookstest") {
       hooks[1].enabled = true
@@ -256,7 +263,7 @@ try {
       durationMs: 73, started: "2026-12-20T12:00:00Z", sessionID: "ses_example", tokens: 123 }] : []
     const preview = { execution: "blocked", blockedActions: ["move"], missingGrants: [], runtimeChecks: ["kanban.run-agent"] }
     const hookResponse = state === "hookserror" ? "" : state === "hooksloading" ? 'if (method === "hooks") return new Promise(() => {});' :
-      `if (method === "hooks") return JSON.parse(input.request).kind === "test" ? ${JSON.stringify({ result: JSON.stringify({ preview }) })} : ${JSON.stringify({ result: JSON.stringify({ revision: 1, hooks, runs, defaults: state !== "hooksempty" }) })};`
+      `if (method === "hooks") return JSON.parse(input.request).kind === "test" ? ${JSON.stringify({ result: JSON.stringify({ preview }) })} : ${JSON.stringify({ result: JSON.stringify({ revision: 1, hooks, runs, defaults: state !== "hooksempty", runners: true }) })};`
     writeFileSync(rpc, transport.replace("const response = await Server.RpcAsync(id, method, input, opts)", `if (method === "read") { ${read} }\n    ${hookResponse}${sync}${choices}${launch}throw Error("Offline sample")`))
     const env = { OPENCODE_NO_LOCAL_SERVER: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", RUNE_DIRS_ROOT: profile }
     for (const k of ["SystemRoot", "WINDIR", "PATH", "COMSPEC"]) env[k] = process.env[k]
@@ -275,12 +282,12 @@ try {
     if (state === "startscrolled" || state === "startnarrow") events.unshift({ t: 0.5, type: "scroll", x: 600, y: state === "startscrolled" ? 380 : 600, dy: state === "startscrolled" ? -500 : -400 })
     const script = join(profile, "script.json")
     if (state === "hookstest") events.push({ t: 2, type: "click", key: "edit:sample" }, { t: 3, type: "click", key: "test-hook" })
-    if (state === "hookseditor" || state === "hooksweb") events.push({ t: 2, type: "click", key: "edit:sample" })
+    if (state.startsWith("hookseditor") || state === "hooksweb") events.push({ t: 2, type: "click", key: "edit:sample" })
     if (state === "startlink" || state === "startfail") events.push({ t: 3, type: "click", key: "goal-switch" }, { t: 4, type: "click", key: "submit-launch" })
     if (state.endsWith("scrolled")) events.push({ t: 3, type: "scroll", x: state === "detailscrolled" || state === "widescrolled" ? 1000 : 600, y: state === "startscrolled" ? 200 : 500, dy: -400 })
     if (state === "widescrolled") events.push({ t: 4, type: "scroll", x: 1000, y: 500, dx: -400 })
     if (events) writeFileSync(script, JSON.stringify(events))
-    const size = long ? `${long[1]}x800` : state === "startscrolled" ? "820x440" : state === "startnarrow" ? "820x800" : state === "normalscrolled" ? "1160x700" : state === "widescrolled" ? "1600x700" : state === "detailscrolled" ? "1400x700" : state.endsWith("scrolled") ? "820x700" : state === "hooksnarrow" || state === "hookstest" ? "820x1100" : state.startsWith("hooks") ? "1160x1100" :
+    const size = long ? `${long[1]}x800` : state === "startscrolled" ? "820x440" : state === "startnarrow" ? "820x800" : state === "normalscrolled" ? "1160x700" : state === "widescrolled" ? "1600x700" : state === "detailscrolled" ? "1400x700" : state.endsWith("scrolled") ? "820x700" : (state === "hooksnarrow" || state === "hooksmainnarrow") || state === "hookstest" ? "820x1100" : state.startsWith("hooks") ? "1160x1100" :
       state === "find" && findSample === "narrow" ? "820x800" :
       state === "detailnarrow" || state === "settingsnarrow" ? "820x1600" : state.startsWith("detail") ? "1400x1600"
       : state.includes("narrow") ? "820x800" : state === "wide" || state.startsWith("start") ? "1600x800" : "1160x800"

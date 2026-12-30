@@ -54,12 +54,20 @@ settings; the server name is masked. A remote server or non-owner profile shows 
 Open **Hooks** on the board to see what happens when a card moves.
 Three removable rules are on from the start: Reviewer checks deliveries
 entering Review, while Memories and Docs handle qualifying maintenance
-batches. A verdict is a reply, not a move to Done. They run as subagents of the
-chat that delivered the card and answer there.
+batches. A verdict is a reply, not a move to Done. Reviewer runs as a subagent of the
+chat that delivered the card and answers there.
 
 **Default hooks in new chats**, the switch at the top of Hooks, decides this
 for every board on this computer whose hooks you have not changed. It starts
 on. A board where you turned off, removed or added a hook keeps its own rules.
+
+Every hook that runs an agent has its own **Who does it** choice: **Main agent**
+or **Subagent**. Memories and Docs start as the main agent; a hook you add starts
+as a subagent.
+The main agent does the work in the chat that delivered the card, with no child
+chat. Without one, the card's linked chat gets it, then the chat you saved the
+hook from. If none can take it, the hook's own agent does it as a subagent.
+Reviewer is always a subagent.
 
 Reviewer, Memories and Docs come with the plugin. An agent of the same name that
 you or a project already have is used instead. To give one a model or turn it
@@ -75,15 +83,7 @@ project owner can grant permissions in **Board hook permissions**. Webhooks
 need separate approval for sending and for the exact HTTPS address.
 See [Board hooks](docs/HOOKS.md) for limits and recovery.
 
-<p align="center"><img src="assets/readme/hooks.png" width="800" alt="Review gate with Test and Disable controls and a sample run showing the card, duration and Reviewer chat"></p>
-
-### Board goal command
-
-`/kanban_goal <goal>` sends the goal to the current chat under the board's binding
-rules: todo › in progress › review › done, a `@Reviewer` check on every card entering
-review, and no stale cards or subtasks.
-
-<p align="center"><img src="assets/readme/goal-command.png" width="800" alt="A chat in acme-web showing the end of the binding rules sent by /kanban_goal and the made-up fixture model's answer Fixture complete, beside the Board panel showing Todo, In Progress and the start of Review"></p>
+<p align="center"><img src="assets/readme/hooks.png" width="800" alt="The Hooks page: the Review gate runs Reviewer, an added hook called Update the changelog has Who does it set to Subagent, and Documentation has it set to Main agent"></p>
 
 ## See it in action
 
@@ -138,8 +138,16 @@ On macOS, use `opencode service restart`. Settings → Extensions → Plugins th
 | Board header → the project's name | With Swarm: opens another project's board, or pins one |
 | `/card <title>` | Opens the new-card dialog with the title (or the composer text) filled in |
 | `/card-open <id or title>`, **Open card…** | Opens one card's detail view |
-| `/kanban_goal <goal>` | Sends the goal to the current chat under the board's binding rules: todo › in progress › review › done, a `@Reviewer` check on every card entering review, done only when every card on the board is genuinely complete, no stale cards or subtasks, prompt follow-up on review verdicts, and rules for both orchestrator and single-agent layouts (a self-review is never approval unless the owner allows it). With no goal text, the chat takes the goal from the conversation. Served by the server half, so it needs the server plugin loaded |
+| `/kanban_goal <goal>` | Sets a real OpenCode goal in the current chat (as `/goal` does), with the board's binding rules: todo › in progress › review › done, done only when every card on the board is genuinely complete, no stale cards or subtasks, and prompt follow-up on review verdicts. The Review gate hook starts the review, so the goal does not. With no goal text, the chat takes the goal from the conversation. Served by the server half, so it needs the server plugin loaded |
 | Project menu → **Add card…** | Opens the new-card dialog |
+
+`/kanban_goal <goal>` sets a real goal in the current chat, the same as OpenCode's own
+`/goal`, with the board's binding rules added: todo › in progress › review › done, and no
+stale cards or subtasks. It
+continues until it is met. `/kanban_goal pause`, `resume` and `clear` work as they do for
+`/goal`. OpenCode limits a goal to 4,000 characters, so a request that does not fit is
+posted in full first and the goal points to it. If OpenCode then refuses the goal, that
+message stays in the chat.
 
 Keyboard on a focused card: Enter opens it, Alt+Arrow moves it, and Space selects it in bulk mode.
 
@@ -279,10 +287,8 @@ Swarm, and these methods do nothing until something calls them:
   - post the delivery comment before moving a card to review, and act once, at once, on the independent verdict for
     the current delivery (the newest review after its latest delivery comment; older verdicts are history), so a
     reviewed card or subtask never sits in review;
-  - follow its role. An orchestrator, which may not edit or run commands, delegates work and checks, dispatches the
-    next step as each result arrives, and marks an item unresolved if no subagent can run it, without pausing to ask.
-    A single agent does the work itself, and may delegate. If no `@Reviewer` can run, it posts a labelled self-review
-    and leaves the card in review. A self-review never counts as approval unless the owner explicitly allows it.
+  - leave starting the review to the board's Review gate hook, and continue other work meanwhile. With that hook off,
+    the agent finishes the card without a verdict.
   For example, if no release contains a fix, the agent should trace the failure and, where authorized, build and test
   a local fix. An owner stop takes effect immediately. Otherwise, if nothing in scope can proceed, the agent must
   leave the goal open and record what failed, which alternatives it tried, and exactly what would unblock it.

@@ -6,10 +6,12 @@ import type { HookWork } from "./server-store"
 type Condition =
   | { field: "type" | "column" | "priority" | "assignee" | "label" | "parent-type"; value: string }
   | { field: "has-parent"; value: boolean }
+/** Who does a hook's agent work. Absent: the main agent for the default Docs and Memories hooks (owner, 2026-12-30), a subagent for an added one. */
+export type Runner = "main" | "subagent"
 export type Action =
   | { type: "webhook"; url: string }
-  | { type: "run-agent"; agent: string; prompt: string; target: "new" | "linked" }
-  | { type: "starter"; agent: import("./hooks-policy").StarterAgent }
+  | { type: "run-agent"; agent: string; prompt: string; target: "new" | "linked"; runner?: Runner }
+  | { type: "starter"; agent: import("./hooks-policy").StarterAgent; runner?: Runner }
   | { type: "move"; column: string }
   | { type: "set-field"; field: "assignee" | "title" | "description"; value: string }
   | { type: "set-field"; field: "priority"; value: Priority }
@@ -24,6 +26,18 @@ export interface Hook {
   trigger: { type: BoardEvent["type"]; from?: string; to?: string; includeEpicCompletion?: boolean }
   conditions: Condition[]
   actions: Action[]
+}
+/** A Reviewer checks somebody else's work, so it is never the main agent. */
+export const canRunAsMain = (a: Action): a is Extract<Action, { type: "run-agent" | "starter" }> =>
+  (a.type === "run-agent" || a.type === "starter") && !/^reviewer$/i.test(a.agent.trim())
+export const runsAsMain = (a: Action) => canRunAsMain(a) && (a.runner ?? (a.type === "starter" ? "main" : "subagent")) === "main"
+
+/** The hook with all its agent work done by the main agent, or by subagents. */
+export function withRunner(hook: Hook, runner: unknown): Hook {
+  if (runner !== "main" && runner !== "subagent") throw new BoardError("Expected main or subagent.")
+  if (!hook.actions.some(canRunAsMain)) throw new BoardError("This hook has no agent work the main agent can do. A Reviewer is always a subagent.")
+  if (runner === "subagent" && hook.actions.some(a => canRunAsMain(a) && !a.agent.trim())) throw new BoardError("Edit this hook and choose its agent first.")
+  return { ...hook, actions: hook.actions.map(a => canRunAsMain(a) ? { ...a, runner } : a) }
 }
 export interface HookHost {
   env: Env

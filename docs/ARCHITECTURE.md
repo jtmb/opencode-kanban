@@ -13,7 +13,7 @@
 - **Server half:** `src/index.ts` owns the boards and registers the `opencode-kanban.server` RPC and direct
   `kanban` agent tools. The panel uses the session's server client and needs this half to read or write a board.
   It also registers the server-side slash command `/kanban_goal` (`src/goal-command.ts`) through the host's
-  `command.transform`, which sends the goal prompt to the current session. A host without that domain skips only
+  `command.transform`, which calls the host's own `goal` command in the current session. A host without that domain skips only
   this command. It also runs the GitHub Sync settings methods (`settings*`, see the settings writer below), which
   OpenCode 2.6 needs because it has no Electron main process.
 - **Project move RPC (Swarm card 06.5):** `boardExport` and `boardImport` (`src/rpc.ts`, `serverBoard.moveExport` /

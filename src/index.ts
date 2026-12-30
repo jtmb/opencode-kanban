@@ -169,6 +169,21 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
           return true
         } catch { return false }
       },
+      async sendMain(sources, text, description, beforeSend) {
+        const sessionID = await owningChat(sources.at(-1))
+        if (!sessionID) return undefined
+        try {
+          for (const source of new Set([...sources, sessionID])) {
+            if ((await Effect.runPromise(resolve(source as SessionID))).projectID !== projectKey) return undefined
+            await Effect.runPromise(ctx.permission.assert({ sessionID: source as SessionID,
+              action: "kanban.run-agent", resources: [`project:${projectKey}`, `session:${sessionID}`] }))
+          }
+        } catch { return undefined }
+        await beforeSend()
+        // A notice, not the owner's words: it says where it came from.
+        await Effect.runPromise(ctx.session.synthetic({ sessionID, text, description }))
+        return sessionID
+      },
       reviewContext,
       async resumeReview(session, message, text) {
         const sessionID = session as SessionID

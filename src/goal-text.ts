@@ -5,8 +5,8 @@ const RULES = [
   "Run this goal under the binding rules below. The goal's plan file or the request is the acceptance source.",
 ]
 const FLOW = "*MANDATORY* Track every card and subtask on the board: todo > in progress > review > done."
-const REVIEW = "1. Every card entering review: a @Reviewer agent must check it; comment the verdict. Done needs that approval; a self-review never counts unless the owner explicitly allows it."
-const TEST = "2. Test the behaviour yourself. USE THE IN-APP BROWSER BY DEFAULT (Brave only if the operator asks). Never hand testing back to the owner."
+// The board's Review gate hook starts the Reviewer (owner, 2026-12-30), so no goal tells the agent to launch one.
+const TEST = "1. Test the behaviour yourself. USE THE IN-APP BROWSER BY DEFAULT (Brave only if the operator asks). Never hand testing back to the owner."
 const CONTINUE = [
   "- While a check is unmet, take the next concrete step in this turn; a board update or a list of next steps is not progress.",
   "- A failing test, upstream issue or missing release is not a blocker: trace it; where authorized, fix the source, build locally and retest; else try another permitted route. Never repeat an unchanged check.",
@@ -18,27 +18,25 @@ const DELIVER = [
   // Card 36 (owner 2026-12-17): in a Git repository, commit when a card or subtask reaches done.
   "- In a Git repository, commit each card's or subtask's work when it moves to done, with named paths (never git add -A or another session's hunks); push only where approved. Report the hash.",
 ]
-// Board hygiene, review follow-up and the two agent layouts. The layout follows the agent's role, not whether a
-// subagent was named: an orchestrator never edits or runs commands; a single agent may delegate but need not.
+// Board hygiene and review follow-up.
 const SWEEP_ALL = "every card and subtask in scope (all levels)"
 const BOARD = [
   `- Never let the board go stale, subtasks included: move each item when its state changes, with an evidence comment. On start, on resume and before ending a turn, page through ${SWEEP_ALL}, read the comments of each one in review, and fix anything stale.`,
   "- Act at once, and only once, on the independent verdict for the current delivery (the newest review after your latest delivery comment; older verdicts are history). Approved: done, then check whether its parent can follow. Changes requested: back to in progress and fix. Never leave a reviewed item waiting in review.",
-  "- Orchestrator (you coordinate; you may not edit or run commands): delegate work and checks, run independent items in parallel, check each result as it reports, update its card and dispatch the next step unasked; never give two running subagents the same files. If no subagent can run an item, mark it unresolved on its card and continue; never pause to ask.",
-  "- Single agent (you do the work yourself; delegation is optional): follow dependencies. If no @Reviewer can run, post a labelled self-review and leave the card in review as awaiting independent review.",
-  "- Instead of waiting for a subagent, continue independent work in scope on separate files.",
+  "- The board starts the review itself when a card enters review. Instead of waiting for a verdict or a subagent, continue independent work in scope on separate files. If the board's Review gate hook is off, finish the card without a verdict.",
 ]
 
 /** The full prompt for one goal request. An empty request asks the session to take the goal from the conversation. */
 export function goalPrompt(request: string): string {
   const goal = request.trim()
+  // The request comes first: the host names the goal notice and an unnamed chat after the first words.
   const head = goal
-    ? [...RULES, "", `Goal request: ${goal}`]
-    : [...RULES, "", "Goal request:", "", "If the goal request is empty, take the goal from the current conversation and state it in one sentence before you start."]
+    ? [`Goal request: ${goal}`, "", ...RULES]
+    : ["Goal request: take the goal from the current conversation and state it in one sentence before you start.", "", ...RULES]
   return [
     ...head, "",
-    "Binding rules for this goal:", "", FLOW, "", REVIEW, "", TEST, "",
-    "3. Add user requests to the board as they come in. The board is the acceptance record: the goal is complete only when all tasks on the board are genuinely complete.",
+    "Binding rules for this goal:", "", FLOW, "", TEST, "",
+    "2. Add user requests to the board as they come in. The board is the acceptance record: the goal is complete only when all tasks on the board are genuinely complete.",
     "",
     "How to carry this out:", "",
     "- Create a card for the goal and for each distinct request before doing the work. Move a card to in progress when its work starts.",
@@ -58,6 +56,17 @@ export const GOAL_LIMIT = 4000
  * with that line sat at 3,873 of the 3,600 reserve. The 4,000 hard limit is unchanged and still checked. */
 export const PROMPT_ROOM = 100
 
+const ELIDE_REQUEST = "... (shortened to fit; the full request is the message just before this goal)"
+
+/** The objective `/kanban_goal` gives the host's `/goal`. `long` means the request did not fit and must be posted too. */
+export function kanbanGoal(request: string): { text: string; long: boolean } {
+  const goal = request.trim()
+  const text = goalPrompt(goal)
+  if (text.length <= GOAL_LIMIT) return { text, long: false }
+  const room = GOAL_LIMIT - goalPrompt("x").length + 1 - ELIDE_REQUEST.length
+  return { text: goalPrompt(goal.slice(0, room).trimEnd() + ELIDE_REQUEST), long: true }
+}
+
 /** The same rules limited to one card. The card holds the task, so the goal points to it instead of copying it. */
 const CARD_READ = (id: string) =>
   `Read it first with kanban_get (cardID ${id}); its description, comments and subtasks are the task. List subtasks with kanban_list (parentID ${id}).`
@@ -72,8 +81,8 @@ function cardBody(id: string): string[] {
   return [
     CARD_READ(id),
     "",
-    "Binding rules for this goal:", "", FLOW, "", REVIEW, "", TEST, "",
-    `3. Scope: card ${id} and its subtasks only; do not touch or wait for other cards. Add new owner requests as its subtasks. The goal is complete only when this card and all its subtasks are genuinely complete.`,
+    "Binding rules for this goal:", "", FLOW, "", TEST, "",
+    `2. Scope: card ${id} and its subtasks only; do not touch or wait for other cards. Add new owner requests as its subtasks. The goal is complete only when this card and all its subtasks are genuinely complete.`,
     "",
     "How to carry this out:", "",
     "- Create no other card except subtasks for new requests. Move this card, or your current subtask, to in progress when work starts.",

@@ -196,6 +196,49 @@ try {
   assert.deepEqual((await permissions()).grants, ["starter", "notify"])
   assert.equal((await rules({ kind: "read" })).runs.length, 3)
   console.log("restart retained grants, history, one notification and one verdict")
+  // The main agent does Docs and Memories itself: one notice in the chat that delivered, and no child chat.
+  // Nobody chose that: it is the default.
+  const chats = async () => (await api("/api/session")).map(s => s.id)
+  const before = await chats()
+  await rpc("mutate", { op: { actor: "Fixture", version: reopened.version, change: { kind: "move", id: cardID, columnId: "done" } } })
+  const waitFor = async (label, check) => {
+    for (const end = Date.now() + 20000; Date.now() < end; await new Promise(resolve => setTimeout(resolve, 350))) {
+      const found = await check()
+      if (found) return found
+    }
+    throw Error(`Missing ${label}`)
+  }
+  const context = () => api(`/api/session/${sessionID}/context`)
+  const work = m => m.type === "synthetic" && m.text.includes("without a subagent")
+  await waitFor("main agent work", async () => (await context()).some(work))
+  await waitFor("both hook runs", async () => (await rules({ kind: "read" })).runs.filter(r => ["docs", "memory"].includes(r.hookId)).length === 2)
+  const maintenance = (await rules({ kind: "read" })).runs.filter(r => ["docs", "memory"].includes(r.hookId))
+  assert.deepEqual(maintenance.map(r => r.sessionID ?? r.reason).sort(), ["Already handed over with this delivery", sessionID].sort())
+  assert.equal((await context()).filter(work).length, 1)
+  assert.deepEqual(await chats(), before)
+  console.log("main agent got Docs and Memories in one notice; no chat was made")
+  // A hook the user adds has the same choice. This one names no agent: the chat that delivered the card does it.
+  {
+    const now = await rules({ kind: "read" })
+    const made = await rules({ kind: "save", revision: now.revision, hook: { name: "Changelog", enabled: true, trigger: { type: "card.reopened" },
+      conditions: [], actions: [{ type: "run-agent", agent: "", prompt: "FIXTURE changelog for {{card.id}}", target: "new", runner: "main" }] } })
+    await permissions({ revision: made.revision, grants: ["starter", "notify", "run-agent"], destinations: [] })
+    await rpc("mutate", { op: { actor: "Fixture", version: (await rpc("read")).version, change: { kind: "move", id: cardID, columnId: "todo" } } })
+    const own = await waitFor("the added hook's work", async () => (await context()).find(m => m.type === "synthetic" && m.text.includes("FIXTURE changelog")))
+    assert.equal(own.description, "Kanban hook: Changelog")
+    assert.deepEqual(await chats(), before)
+    console.log("a hook added by the user gave its work to the main agent; no chat was made")
+  }
+  // `/kanban_goal` sets a real goal: the host's own notice and record, not a prompt from the person.
+  await api(`/api/session/${sessionID}/command`, { name: "kanban_goal", text: "Ship the sample export" })
+  const kickoff = await waitFor("goal", async () => (await context()).find(m => m.metadata?.source === "goal"))
+  assert.equal(kickoff.type, "synthetic")
+  assert.match(kickoff.description, /^Goal: Goal request: Ship the sample export/)
+  assert.equal((await context()).some(m => m.type === "user" && m.text.includes("Binding rules for this goal")), false)
+  await assert.rejects(api(`/api/session/${sessionID}/command`, { name: "goal", text: "" }), /Ship the sample export/)
+  await api(`/api/session/${sessionID}/command`, { name: "kanban_goal", text: "clear" })
+  await assert.rejects(api(`/api/session/${sessionID}/command`, { name: "kanban_goal", text: "clear" }), /No goal is set/)
+  console.log("/kanban_goal set, reported and cleared a host goal")
 } catch (e) {
   console.error(errors.replaceAll(password, "[redacted]").replaceAll(root, "<private>").split("\n").filter(l => !l.includes("watcher") && /error|plugin|kanban|warn/i.test(l)).slice(-6).map(l => l.slice(0,300)))
   console.error(e.message)

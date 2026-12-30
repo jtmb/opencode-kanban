@@ -93,6 +93,24 @@ main chat, when a subagent wrote it), so they do not add chats to the session
 list, and OpenCode gives that chat their reply. When that chat is gone or works
 in another folder, the agent gets a chat of its own.
 
+**Who does it** belongs to each hook that runs an agent, the default ones and any a
+user adds (action field `runner`: `main` or `subagent`; absent means `main` for the default
+Docs and Memories hooks, by owner decision 2026-12-30, and `subagent` for an added one). Set
+it on the hook's row, in its editor, with `hooks_create`/`hooks_update`, or with
+`hooks_enable`, which also works on a default hook. A Reviewer refuses `main`: it
+checks somebody else's work.
+
+* **Default hooks:** the first of Docs and Memories set to `main` sends one notice
+  with the work of every enabled default hook set to `main` and reserves them all;
+  the other run is skipped with "Already handed over with this delivery".
+* **Added hooks:** the prompt goes, as a notice naming the hook, to the main chat of
+  the card's latest delivery, else its one linked chat on this machine, else the
+  chat that saved the hook. `agent` may be empty with `main`.
+
+A chat is used only when it exists in this folder and holds the `kanban.run-agent`
+permission. When none can take the work the named agent runs as a subagent; without
+one the run fails with "No main chat to give this to". An unconfirmed send is never
+repeated. A `new` agent of an added hook runs as a subagent of that same chat.
 * **Review gate** runs Reviewer only on entry into Review, using the current
   delivery comment and changed paths. Post its verdict on that delivery.
   The first line must be the verdict, with evidence below. The same verdict
@@ -137,7 +155,7 @@ permissions independently; editing a hook grants no new rights.
 
 `run-agent` requires a board grant and a fresh `kanban.run-agent` permission
 check against the session that saved the rule. A `new` target creates a
-project chat. `linked` requires exactly one local link and verifies its ID,
+subagent of the card's main chat, or a project chat when there is none. `linked` requires exactly one local link and verifies its ID,
 project, directory and active agent. There is no fallback to a new chat.
 Use `{{card.id}}`, `{{card.title}}` and `{{event}}` as references. Values
 are sent separately as untrusted JSON, not interpolated into instructions.

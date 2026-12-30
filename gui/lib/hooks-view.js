@@ -15,6 +15,11 @@ const names = { "review-gate": "Review gate", memory: "Project memory", docs: "D
 const values = { priority: ["critical", "high", "medium", "low", "none"], type: ["epic", "story", "task", "subtask"],
   "has-parent": ["true", "false"] }
 values["parent-type"] = values.type
+// A Reviewer checks somebody else's work, so it is never the main agent.
+const canRunAsMain = a => (a.type === "run-agent" || a.type === "starter") && !/^reviewer$/i.test(a.agent.trim())
+// The default Docs and Memories hooks are the main agent's until somebody chooses; an added hook runs a subagent.
+const isMain = a => canRunAsMain(a) && (a.runner || (a.type === "starter" ? "main" : "subagent")) === "main"
+const runners = { subagent: "Subagent", main: "Main agent" }
 function hookController(options, state, bump) {
   const h = { busy: false, data: null, error: "", draft: null, bump }
   const editor = text => options.createEditor(String(text == null ? "" : text))
@@ -51,13 +56,13 @@ function hookController(options, state, bump) {
     const r = rule || { enabled: true, trigger: { type: "card.created" }, conditions: [], actions: [{ type: "comment" }] }
     h.draft = { id: r.id, name: editor(r.name), enabled: r.enabled, trigger: Object.assign({}, r.trigger),
       conditions: r.conditions.map(c => ({ field: c.field, value: editor(c.value) })),
-      actions: r.actions.map(a => ({ type: a.type, field: a.field, agent: editor(a.agent), target: a.target || "new", value: editor(a[keys[a.type]]) })) }
+      actions: r.actions.map(a => ({ type: a.type, field: a.field, agent: editor(a.agent), target: a.target || "new", runner: a.runner || "subagent", value: editor(a[keys[a.type]]) })) }
     h.error = ""
     bump()
   }
   h.add = condition => {
     if (condition) h.draft.conditions.push({ field: "assignee", value: editor("") })
-    else h.draft.actions.push({ type: "comment", agent: editor(""), target: "new", value: editor("") })
+    else h.draft.actions.push({ type: "comment", agent: editor(""), target: "new", runner: "subagent", value: editor("") })
     bump()
   }
   h.version = () => h.draft ? [h.draft.name.Version()].concat(h.draft.conditions.concat(h.draft.actions).map(r => r.value.Version()),
@@ -67,7 +72,7 @@ function hookController(options, state, bump) {
     const hook = { name: d.name.Text(), enabled: d.enabled, trigger: d.trigger,
       conditions: d.conditions.map(c => ({ field: c.field, value: c.field === "has-parent" ? c.value.Text() === "true" : c.value.Text() })),
       actions: d.actions.map(a => Object.assign({ type: a.type, [keys[a.type]]: a.value.Text() },
-        a.type === "run-agent" ? { agent: a.agent.Text(), target: a.target } : a.type === "set-field" ? { field: a.field } : {})) }
+        a.type === "run-agent" ? Object.assign({ agent: a.agent.Text(), target: a.target }, a.runner === "main" ? { runner: "main" } : {}) : a.type === "set-field" ? { field: a.field } : {})) }
     return h.request({ kind: "save", hookID: d.id, hook })
   }
   h.remove = async rule => {
@@ -120,15 +125,29 @@ function hooksView(m, h) {
   }
   function stage(rule) {
     const starter = rule.actions.some(a => a.type === "starter")
+    const work = rule.actions.filter(canRunAsMain)
     const filter = rule.conditions.map(c => `${fields[c.field]}: ${c.field === "column" ? column(c.value) : c.value}`).join(" · ")
     return group(`rule:${rule.id}`, [
       row("heading", [line("name", rule.name || names[rule.id], "title", "text-strong"),
         line("status", rule.enabled ? "Enabled" : "Disabled", "meta", rule.enabled ? "status-success" : "text-weak")]),
       chip("when", transition(rule.trigger)),
       filter ? chip("if", `If ${filter}`) : null,
-      ...rule.actions.map((a, i) => chip(`then:${i}`, a.type === "starter" ? `→ Run ${a.agent}` :
-        a.type === "run-agent" ? `→ Run ${a.agent} in ${a.target === "new" ? "a new chat" : "the linked chat"}` :
+      ...rule.actions.map((a, i) => chip(`then:${i}`, a.type === "starter" ? `→ ${h.data.runners && isMain(a) ? `Main agent does ${a.agent}` : `Run ${a.agent}`}` :
+        a.type === "run-agent" ? `→ ${a.runner === "main" ? "Main agent follows the prompt" : `Run ${a.agent} ${a.target === "new" ? "as a subagent" : "in the linked chat"}`}` :
         `→ ${actions[a.type]} ${a.field ? a.field + ": " : ""}${a.type === "move" ? column(a.column) : a[keys[a.type]]}`)),
+      // A server older than this window has no such choice.
+      h.data.runners && work.length ? row("runner", [
+        line("runner-label", "Who does it", "meta", "text-weak"),
+        ui.select({ key: `runner:${rule.id}`, label: `Who does ${rule.name || names[rule.id]}`, disabled: h.busy,
+          value: work.every(isMain) ? "main" : "subagent", options: choices(runners),
+          onChange: e => {
+            if (e.value === "main" || work.every(a => a.agent)) return h.request({ kind: "runner", hookID: rule.id, value: e.value })
+            // It never named an agent, so ask which one.
+            h.edit(rule)
+            for (const a of h.draft.actions) a.runner = "subagent"
+            h.bump()
+          } }),
+      ]) : null,
       row("controls", [
         btn(`test:${rule.id}`, h.testID === rule.id ? "Hide test" : "Test", () => {
           h.testID = h.testID === rule.id ? null : rule.id
@@ -163,8 +182,10 @@ function hooksView(m, h) {
         choices({ assignee: "Assignee", priority: "Priority", title: "Title", description: "Description" }),
         value => { r.field = value; reset(value) }) : null,
       !condition && r.type === "run-agent" ? group("agent-settings", [
-        heading("agent", "Agent", inputField({ key: `agent:${i}`, editor: r.agent, label: "Agent", placeholder: "Agent name" })),
-        heading("chat", "Chat", select(`target:${i}`, "Chat", r.target, choices({ new: "New chat", linked: "Linked chat" }), v => { r.target = v })),
+        h.data.runners ? heading("who", "Who does it", select(`runner:${i}`, "Who does it", r.runner, choices(runners), v => { r.runner = v })) : null,
+        r.runner === "main" ? line("main-note", "The chat that delivered the card does it. If there is none: the card's linked chat, then the chat you saved this hook from.", "meta", "text-weak") : null,
+        r.runner !== "main" ? heading("agent", "Agent", inputField({ key: `agent:${i}`, editor: r.agent, label: "Agent", placeholder: "Agent name" })) : null,
+        r.runner !== "main" ? heading("chat", "Chat", select(`target:${i}`, "Chat", r.target, choices({ new: "New subagent", linked: "Linked chat" }), v => { r.target = v })) : null,
         line("prompt-label", "Prompt", "title"),
       ]) : null,
       r.type === "webhook" ? line("destination", "HTTPS URL without credentials or query parameters. Approve the exact address in Kanban settings.", "meta") : null,

@@ -46,7 +46,7 @@ test("the goal meter is exact at limit - 1, limit and limit + 1", () => {
 test("a normal card keeps every fixed binding rule and reports real room", () => {
   const preview = cardGoalPreview(card, "")
   expect(preview.text).toStartWith(`Complete Kanban card ${card.id}: ${card.title}`)
-  expect(preview.text).toContain("@Reviewer")
+  expect(preview.text).toContain("todo > in progress > review > done")
   expect(preview.text).toContain("kanban_list (parentID")
   expect(preview.room).toBe(GOAL_LIMIT - preview.length)
   expect(preview.shortened).toBe(0)

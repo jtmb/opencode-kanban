@@ -457,6 +457,7 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
         if (name === "experimental.idle") idle = callback
       }),
       context: () => Effect.succeed(messages),
+      synthetic: ({ sessionID, text }: { sessionID: string; text: string }) => Effect.sync(() => { dispatch.push(`notice:${sessionID}:${text}`) }),
       create: ({ agent, parentID }: { agent: string; parentID?: string }) => Effect.sync(() => {
         dispatch.push(`create:${agent}${parentID ? ` under ${parentID}` : ""}`)
         return { id: "ses_reviewer", agent, projectID, location: { directory } }
@@ -881,6 +882,31 @@ for (const scenario of ["new", "linked", "missing", "foreign", "remote", "denied
     }
   })
 }
+test("a hook made through the tools can be switched between the main agent and a subagent, from the tools and the panel", async () => {
+  const { tools, entries, dispatch, handlers, rpcContext } = await rpcFixture("one", "/repos/worktree", true)
+  const call = (name: string, input = {}) => run<any>(tools.get(name)!.execute(input, worker))
+  const panel = async (op: object) => JSON.parse((await Effect.runPromise(handlers.hooks({ ...worker, request: JSON.stringify(op) }, rpcContext)) as { result: string }).result)
+  const { cardID } = await call("create", { title: "Release notes" })
+  const rule = (runner: string, agent = "") => ({ name: "Notes", enabled: true, trigger: { type: "card.commented" }, conditions: [],
+    actions: [{ type: "run-agent", agent, prompt: "Write the notes", target: "new", runner }] })
+  let { revision } = await call("hooks_list")
+  await expect(call("hooks_create", { revision, hook: rule("main", "Reviewer") })).rejects.toThrow("always runs as a subagent")
+  await expect(call("hooks_create", { revision, hook: rule("subagent") })).rejects.toThrow("Invalid hook")
+  const made = await call("hooks_create", { revision, hook: rule("main") })
+  const config = () => entries.get("hooks:one") as unknown as { revision: number; grants: string[]; hooks: { id: string; actions: { runner?: string }[] }[] }
+  config().grants.push("run-agent")
+  await call("comment", { cardID, body: "Begin" })
+  expect(dispatch.filter(l => /^(create|notice)/.test(l))).toEqual([expect.stringContaining(`notice:${worker.sessionID}:A board hook ("Notes")`)])
+  // The default hooks have the same switch; the Reviewer refuses it.
+  const read = await panel({ kind: "read" })
+  expect(read.runners).toBe(true)
+  const docs = await panel({ kind: "runner", hookID: "docs", value: "main", revision: made.revision })
+  expect(docs.hooks.find((h: { id: string }) => h.id === "docs").actions).toEqual([{ type: "starter", agent: "Docs", runner: "main" }])
+  await expect(panel({ kind: "runner", hookID: "review-gate", value: "main", revision: docs.revision })).rejects.toThrow("always a subagent")
+  const back = await call("hooks_enable", { revision: docs.revision, hookID: "docs", enabled: true, runner: "subagent" })
+  expect(config().hooks.find(h => h.id === "docs")!.actions[0]!.runner).toBe("subagent")
+  await expect(call("hooks_enable", { revision: back.revision, hookID: "review-gate", enabled: true, runner: "main" })).rejects.toThrow("always a subagent")
+})
 test("hook settings RPC rejects foreign sessions, missing permission and stale updates", async () => {
   const { handlers, rpcContext, tools } = await rpcFixture()
   const settings = async (actor: typeof worker, change?: string) => {
