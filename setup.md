@@ -414,8 +414,8 @@ On macOS run `opencode service restart`.
 
 ## 4. Verify
 
-On a disposable new board, create the first card and open **Hooks**.
-Expect Review gate, Project memory and Documentation. No extra installer
+On a disposable new board, open **Hooks**. Expect **Default hooks in new
+chats** on, with Review gate, Project memory and Documentation. No extra installer
 step is required. Disabling or deleting a rule survives reopening; **Add
 default hooks** restores missing rules. Do not reset an existing board to
 seed defaults. Test a saved rule with a sample card: the preview must not

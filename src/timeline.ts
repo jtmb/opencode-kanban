@@ -7,7 +7,8 @@ const DAY = 86_400_000
 
 export function parseDay(value: string | null | undefined): Date | null {
   if (!value) return null
-  const date = new Date(value)
+  // Bare ISO days otherwise parse at UTC midnight, yesterday west of UTC.
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value)
   return isNaN(date.getTime()) ? null : date
 }
 

@@ -13,6 +13,7 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
     let offline = true
     const calls = []
     const hooks = []
+    let defaults = true
     const host = createHost({ root: gui, library: "es2019", theme, services: {
       Sessions: { Routed: () => ({ id: "ses_demo" }) }, Dialog: { ConfirmAsync: async () => true },
       Menu: { OpenAsync: async (spec) => (spec.label === "More" ? more.id : null) }, System: {}, Workspace: {},
@@ -29,8 +30,9 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
         if (op.kind === "restore") hooks.push({ id: "review-gate", enabled: true, trigger: { type: "card.moved", to: "review" },
           conditions: [], actions: [{ type: "starter", agent: "Reviewer" }] })
         if (op.kind === "enable") hooks[0].enabled = op.enabled
+        if (op.kind === "defaults") { defaults = op.enabled; return answer({ result: JSON.stringify({ hooks, defaults, revision: 0, runs: [] }) }) }
         if (op.kind === "save") hooks[1] = { ...op.hook, id: "custom" }
-        return answer({ result: JSON.stringify({ hooks, revision: calls.length, runs: hooks.length ?
+        return answer({ result: JSON.stringify({ hooks, defaults, revision: calls.length, runs: hooks.length ?
           [{ hookId: "review-gate", status: "success", cardId: "demo", event: "card.moved",
             started: "2026-12-20T12:00:00Z", durationMs: 73, sessionID: "ses_review", tokens: 123 }] : [] }) })
       } },
@@ -48,6 +50,11 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
       offline = false
       await press("hook-retry")
       assert.ok(node("restore-hooks"))
+      assert.match(textOf(draw()), /No hooks on this board, so nothing runs/)
+      assert.equal(node("defaults-switch").props.checked, true)
+      node("defaults-switch").props.onChange({ checked: false }); await settle()
+      assert.deepEqual([calls.at(-1).kind, calls.at(-1).enabled, node("defaults-switch").props.checked], ["defaults", false, false])
+      calls.pop()
       await press("restore-hooks")
       assert.match(textOf(draw()), /Reviewer/)
       assert.match(textOf(draw()), /success/)

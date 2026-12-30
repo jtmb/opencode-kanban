@@ -58,20 +58,40 @@
       "updated": "2026-12-20",
       "verified": "2026-12-20"
     },
+    "board-git-test-budget": {
+      "applied": "2026-12-27T08:13:28+00:00",
+      "note_sha256": "56775c12872baf9e6b16695908b22be2b88245285737d9784ca9d8a95224f6e7",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-27T08:13:28+00:00",
+        "reference": null
+      },
+      "sources": {
+        "scripts/check-slow-git.mjs": "c95fda50c4719152567e9dc9ec30de377ea77c4e6b338bd8b957e4ebe4d0cc60",
+        "src/sync/repo-local.test.ts": "8978913fc32e3067590e3135c50256e44afb725322d71c1317ac4a4ce26757e3"
+      },
+      "updated": "2026-12-27",
+      "verified": "2026-12-27"
+    },
     "board-hook-defaults": {
-      "applied": "2026-12-22T00:45:29+00:00",
-      "note_sha256": "a06f0f59c387eb5809aff08d4a54d82b6c9e73de8e158bde2782f04adf14f237",
+      "applied": "2026-12-30T05:33:44+00:00",
+      "note_sha256": "353be1a43e33fb86aff850c904a62948e79118b931ee8d70c6b064beba315cf0",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-22T00:45:29+00:00",
-        "reference": "card mxt1j7i4-as-5dratf comments mxtpf1jm-1k-06eeg8 and mxt1lti7-aw-8xws0h"
+        "recorded": "2026-12-30T05:33:44+00:00",
+        "reference": "Owner request 2026-12-29, card my9ny4lx-b-m01n85; delivery my9p3v91-b-enggon approved in comment my9p6r46-e-zvbon1; source c4430fbd"
       },
       "sources": {
-        "docs/HOOKS.md": "f6059f35bbf0001522eeab2066520a4f6e3b91d818f4db7747b786f8b3d49a87"
+        "docs/HOOKS.md": "1de2b5ca1e5abe54576c9b9f441d97c120d9c583353f8bbe2f9aa588848cb553",
+        "src/hooks-server.test.ts": "b6c5902b8b23ddd844af43a2202447454d50bfbe8e146c36eb578411b3aea532",
+        "src/hooks-server.ts": "4b00774f0789db0371649f7fe25003a3c29a0ed8fde4593fe2c17e4c606f8536",
+        "src/hooks-tools.ts": "0c29bb510e02a961eccdf401cc10fa81becdbd7b51bd2e67659a9d818ce6296d",
+        "src/tools.test.ts": "a018d16df6e101c0420cf86b29d7dd4e0e7bac195a2842e0ea1f96f4b4bad4ad"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-30",
+      "verified": "2026-12-30"
     },
     "board-migration-rehearsal": {
       "applied": "2026-12-17T20:49:02+00:00",
@@ -208,6 +228,27 @@
       },
       "updated": "2026-12-12",
       "verified": "2026-12-19"
+    },
+    "column-done-role-reclassifies-cards": {
+      "applied": "2026-12-26T23:59:49+00:00",
+      "note_sha256": "b2ebcf097c55e4e34b0d5fe111b454a1b3c50194ab3bb852301d56e4101e3b81",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-26T23:59:49+00:00",
+        "reference": null
+      },
+      "sources": {
+        "README.md": "0435b31ecda99d147683238ea4ea72d3601c892014b66910002f21ab13623d7d",
+        "docs/HOOKS.md": "c36cd52b7a67a99005e847210cf953706c6656d4ea688ebdc06f239e731b7895",
+        "src/board-ops.ts": "def057196e5d5148b363e9c19694726e410e368278247d5ba83b182fc0f6f405",
+        "src/board.test.ts": "40ff9f239174ebdf24dd88c72a377fded035cdb0f280c1d54ba080c00c535840",
+        "src/board.ts": "05ab287d059139d19ac07c99ee6e4b71624ca9c6b31a304e235da92e7e6ed7ab",
+        "src/hooks-events.test.ts": "53101d5beab72578e1b7bc2a366396340390f8a9127442dc5ac452eac670ffb7",
+        "src/hooks-events.ts": "ef51d9ac47287b16356ef22a783193957389458eee6565ea72f38ac5e829693e"
+      },
+      "updated": "2026-12-26",
+      "verified": "2026-12-26"
     },
     "commit-on-done-reminder": {
       "applied": "2026-12-22T05:24:15+00:00",
@@ -447,21 +488,23 @@
       "verified": "2026-12-24"
     },
     "due-date-calendar-day": {
-      "applied": "2026-12-22T05:11:00+00:00",
-      "note_sha256": "8739acab6fac364134dc559391badff2a5bbe11386340811810e547a0ae204cf",
+      "applied": "2026-12-27T09:48:49+00:00",
+      "note_sha256": "dad93ff1289c17d47a6e35b8a81ad1db9a0b285338635a06ebf7a7f7d1ac5a2a",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-22T05:11:00+00:00",
+        "recorded": "2026-12-27T09:48:49+00:00",
         "reference": "docs/planning/evidence/vf-13-kanban-hooks-20261220/test-ui/calendar.log (921 pass, 106 planning checks, live restart) and gui-guarded.log (182 pass; UTC and Asia/Tokyo probes agree) in the monorepo root checkout"
       },
       "sources": {
-        "src/board.ts": "31081216bf845542c9a9a42455e742cd5ce02448a3d6b45d61ee5c830b4e7b0d",
-        "src/hooks-events.ts": "931d0b12572479ba18eb126d4fe82ecbbc4f426b8c578f2f7d483e26a57255c5",
-        "tests/gui_views.test.mjs": "0b733ae9334d64d3d466078c40247b80f92563fa75179111f00a46f35b785e30"
+        "src/board.ts": "05ab287d059139d19ac07c99ee6e4b71624ca9c6b31a304e235da92e7e6ed7ab",
+        "src/hooks-events.ts": "ef51d9ac47287b16356ef22a783193957389458eee6565ea72f38ac5e829693e",
+        "src/timeline.ts": "8d897830f397e46026acedf25fc708c66bdf976ef26c85c1f4d03636afa3d4b5",
+        "tests/gui_core.test.ts": "8e547d542644e0762d75b094fcba16cc3c585a4ea3f4790db60fab4634ee6c53",
+        "tests/gui_views.test.mjs": "383164618456db6c4fe42d88ebf6ec49f420be1de32c94342d015188cde3a5d9"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-27",
+      "verified": "2026-12-27"
     },
     "filesystem-time-tests-check-order": {
       "applied": "2026-12-22T00:42:55+00:00",
@@ -477,6 +520,22 @@
       },
       "updated": "2026-11-30",
       "verified": "2026-12-17"
+    },
+    "find-radius": {
+      "applied": "2026-12-27T09:22:50+00:00",
+      "note_sha256": "70fcc2e39b1dd7d62c2953dd5cf50fc4c505afeeb76bdb47ef7931a9873ee01c",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-27T09:22:50+00:00",
+        "reference": null
+      },
+      "sources": {
+        "src/quickfind.ts": "5b088ae078d66b0ea1de15296294a0851533516cac78eeb94873bc1c12a9cf1e",
+        "tests/gui_core.test.ts": "4f907067b46f90a9e315d1363ab69fc288126e106d6391f3d8a32a98057a80a5"
+      },
+      "updated": "2026-12-27",
+      "verified": "2026-12-27"
     },
     "fresh-moved-join": {
       "applied": "2026-12-22T05:54:33+00:00",
@@ -665,6 +724,23 @@
       "updated": "2026-12-20",
       "verified": "2026-12-20"
     },
+    "hook-label-matches-labels-field": {
+      "applied": "2026-12-27T00:26:07+00:00",
+      "note_sha256": "4078a64f267d72585a5254b4e4c08d8f79b0abd4e29d7dc23bd6b92c6e4391a3",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-27T00:26:07+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/HOOKS.md": "d049c7a4296996764fbcacd32e3229effee9b811776b7b351ea0c5f6d5eb4f78",
+        "src/hooks-engine.test.ts": "f087c9658d043a7491a9304f3d6193b8c646ef8601ec573d8f273e7872551264",
+        "src/hooks-engine.ts": "6a140e8976f0102481d8791550ad4dadde6ab6a2f7204cdc747b53e802cffc1e"
+      },
+      "updated": "2026-12-27",
+      "verified": "2026-12-27"
+    },
     "hook-preview-saved-revision-no-side-effects": {
       "applied": "2026-12-22T05:16:13+00:00",
       "note_sha256": "f24e5044900a12be9fb2f2b9eb278ab0565dabe910c0a0c0732c8b6dd8b751e4",
@@ -705,24 +781,25 @@
       "verified": "2026-12-20"
     },
     "hook-reviewer-delivery-binding": {
-      "applied": "2026-12-22T05:15:30+00:00",
-      "note_sha256": "fc2de53ef6bdbe0d20468bcc693e4d08a049dfcd4e1cd018ad1a0a3c13ed7e5e",
+      "applied": "2026-12-30T05:50:18+00:00",
+      "note_sha256": "368d1bbef5fe1a6e9657966f3d3afd2cf30694d0ee10e077bf041b44a7cf65ec",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2026-12-22T05:15:30+00:00",
-        "reference": "Card mxt1j7i4-as-5dratf memory build 442703b1: npx --no-install bun test src/hooks-starters.test.ts src/sync/storage.test.ts src/tools.test.ts exit 0 (89 pass, 518 assertions); claims re-read against current source 2026-12-20; evidence docs/planning/evidence/vf-13-kanban-hooks-20261220/test-ui/memory-final.log; earlier receipt.log, verdict-suite.log"
+        "recorded": "2026-12-30T05:50:18+00:00",
+        "reference": "Card my9ny4lx-b-m01n85, delivery my9pokdc-0-wv5vgy, accepted in comment my9ppxu1-8-a1lwj2; source d416944e"
       },
       "sources": {
-        "src/hooks-server.ts": "14f839cf27dbc8244b196a8a4ba0d001b5da86fe0fb42369ed508bb8248c4428",
+        "docs/planning/evidence/default-hooks-20261229/README.md": "5b040ef28438324cead92e4b9ab1e01954f2715b5114465f2f0b75e66c0c318d",
+        "src/hooks-server.ts": "4b00774f0789db0371649f7fe25003a3c29a0ed8fde4593fe2c17e4c606f8536",
         "src/hooks-starters.test.ts": "9e45b336a73339f5797343a97162522f2bef034f8412198150cccf26e00d0093",
         "src/hooks-starters.ts": "f344dcc93716cc8828bc3d4a99ac1fc13299305e9d0dafff603d2a50bab9cbee",
-        "src/hooks-verdict.ts": "b34bdd4e8c4d9907c9e1faa194efbefdf6fe9b74fa9636d045dda5153c04f631",
-        "src/index.ts": "30556340a63d4902483d5d61f8b8d60938b21f08f02d05406781202f2ee28aaa",
-        "src/tools.test.ts": "78ae9f60625ea8be705b7a8609087fa0443e769bfc9897e32cb2ba5dc6296164"
+        "src/hooks-verdict.ts": "779ef52129c954e173b5814ba5be22ed312e7a31441a26dd98d9ccffed5c83aa",
+        "src/index.ts": "358f6e5a981a356df0914c6b6f10c44e190ff9a52315a22f548abda37b6257ec",
+        "src/tools.test.ts": "8146a9f03578b026594118618ae61dfa448eb5382ec71b14aa6b3ab223d8b98b"
       },
-      "updated": "2026-12-20",
-      "verified": "2026-12-20"
+      "updated": "2026-12-30",
+      "verified": "2026-12-30"
     },
     "kanban-2-6-gui-sole-architecture": {
       "applied": "2026-12-22T05:54:57+00:00",
@@ -903,6 +980,24 @@
       },
       "updated": "2026-12-17",
       "verified": "2026-12-17"
+    },
+    "move-hook-preview-destination": {
+      "applied": "2026-12-27T00:49:24+00:00",
+      "note_sha256": "7b8447a6bed781f6a698cebbc3af25f04515cf85bf13996a22c1966d540c167d",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-27T00:49:24+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/ARCHITECTURE.md": "4b9afb326221bb3d9597dcaa052246b94db8406e6021c38e348471b5911e11cc",
+        "docs/HOOKS.md": "a73f36891ab9d99d038d75c6bc921bf5555be99a2ba074e4267768eb79de4213",
+        "src/hooks-engine.ts": "a53c7e03f5ab8617acce2ac2e105f627f4c08127c1fa667abf1fc12b6b11598f",
+        "src/tools.test.ts": "8f697229fdc13a4e06be41d1d1f2963a19f1a1c1291ba3c45ddd29f78d80d7e2"
+      },
+      "updated": "2026-12-27",
+      "verified": "2026-12-27"
     },
     "moved-worker-arbitration": {
       "applied": "2026-12-22T00:45:07+00:00",

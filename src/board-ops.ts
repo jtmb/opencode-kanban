@@ -73,7 +73,7 @@ export function applyPanelOp(board: Board, change: Exclude<PanelOp, { kind: "und
     }
     case "linkSession": return B.linkSession(board, change.id, change.link, env)
     case "addColumn": return B.addColumn(board, change.name, change.index)
-    case "updateColumn": return B.updateColumn(board, change.id, change.patch)
+    case "updateColumn": return B.updateColumn(board, change.id, change.patch, env)
     case "moveColumn": return B.moveColumn(board, change.id, change.index)
     case "deleteColumn": return B.deleteColumn(board, change.id, change.targetId, env)
     case "addField": return B.addFieldDef(board, { ...change.def, options: change.def.options?.slice() }, env)

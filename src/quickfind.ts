@@ -39,12 +39,20 @@ export function highlight(text: string, query: string): Segment[] {
   return parts.filter((part) => part !== "").map((part) => ({ text: part, match: part.toLowerCase() === q.toLowerCase() }))
 }
 
-/** A short excerpt of the description around the first match. */
+/** A whole-code-point radius around the first literal highlight. */
 export function excerpt(text: string, query: string, radius = 40): string {
   const flat = text.replace(/\s+/g, " ").trim()
-  const at = flat.toLowerCase().indexOf(query.trim().toLowerCase())
-  if (at < 0) return flat.slice(0, radius * 2)
-  const start = Math.max(0, at - radius)
-  const body = flat.slice(start, at + query.length + radius).trim()
-  return `${start > 0 ? "…" : ""}${body}${at + query.length + radius < flat.length ? "…" : ""}`
+  const match = new RegExp(escapeRegExp(query.trim()), "i").exec(flat)
+  let start = match?.index ?? 0
+  let end = start + (match?.[0].length ?? 0)
+  for (let n = 0; n < radius && start > 0; n++) {
+    start--
+    if (start > 0 && flat.codePointAt(start - 1)! > 0xffff) start--
+  }
+  const after = match ? radius : radius * 2
+  for (let n = 0; n < after && end < flat.length; n++) {
+    end += flat.codePointAt(end)! > 0xffff ? 2 : 1
+  }
+  if (!match) return flat.slice(0, end)
+  return `${start > 0 ? "…" : ""}${flat.slice(start, end).trim()}${end < flat.length ? "…" : ""}`
 }

@@ -2279,7 +2279,8 @@ test("a removed file Git never recorded passes when the log follows its folder's
     at(1000)
     const passed = await check([".scratch/deep/probe.mjs"])
     assert.equal(passed.ok, true, JSON.stringify(passed.failures))
-    assert.deepEqual(passed.log.freshSince, { at: fs.statSync(path.join(root, ".scratch")).mtime.toISOString(), source: "removed" })
+    // Built from mtimeMs as the check does: Node rounds `mtime`, so it can be 1 ms later.
+    assert.deepEqual(passed.log.freshSince, { at: new Date(fs.statSync(path.join(root, ".scratch")).mtimeMs).toISOString(), source: "removed" })
     for (const offsetMs of [0, -1000]) {
       at(offsetMs)
       const stale = await check([".scratch/deep/probe.mjs"])

@@ -50,6 +50,28 @@ interface Run {
   reason?: string
 }
 
+/**
+ * A card's label values (card my3vjuvm-f-l5yn1t). Labels are ordinary custom fields named "Labels" or "Label", which the
+ * board editor saves under the field's generated ID: multi-select or checkboxes give a list, single-select or radio a
+ * string. The legacy `customFields.labels` key (a list, or a single string) still counts. Other multi-select fields are
+ * not labels, even when one of their values has the same text.
+ */
+export function labelValues(card: Card, board: Board): string[] {
+  const out: string[] = []
+  const add = (value: unknown) => {
+    if (Array.isArray(value)) {
+      for (const item of value) if (typeof item === "string") out.push(item)
+    } else if (typeof value === "string") out.push(value)
+  }
+  for (const def of board.customFieldDefs) {
+    if (def.formula) continue
+    const name = def.name.trim().toLowerCase()
+    if (name === "labels" || name === "label") add(card.customFields[def.id])
+  }
+  add(card.customFields.labels)
+  return out
+}
+
 function matches(filter: Condition, card: Card, board: Board) {
   switch (filter.field) {
     case "type": return card.issueType === filter.value
@@ -58,10 +80,7 @@ function matches(filter: Condition, card: Card, board: Board) {
     case "assignee": return card.assignee === filter.value
     case "has-parent": return (card.parentId !== null) === filter.value
     case "parent-type": return board.cards.find(c => c.id === card.parentId)?.issueType === filter.value
-    case "label": {
-      const labels = card.customFields.labels
-      return Array.isArray(labels) && labels.includes(filter.value)
-    }
+    case "label": return labelValues(card, board).includes(filter.value)
     default: return false
   }
 }
@@ -88,6 +107,18 @@ function mutate(board: Board, id: string, action: Exclude<Action, { type: "start
   throw new Error("Unsupported action")
 }
 
+/**
+ * The card as a preview of this event must judge it. A committed card.moved hook runs after the move and sees the card
+ * in its destination column; previewing against the card still in the source column predicted the opposite match
+ * (card my3vjx2f-h-qlolx2). Nothing is changed on the board.
+ */
+function previewCard(board: Board, card: Card, event: BoardEvent): Card {
+  if (event.type === "card.moved" && event.to && board.columns.some(column => column.id === event.to)) {
+    return { ...card, columnId: event.to }
+  }
+  return card
+}
+
 /** Keep one engine per board. Never hold a board writer lock while dispatching. */
 export function hookEngine(host: HookHost, project: string) {
   const key = `hookRuns:${project}`
@@ -112,9 +143,10 @@ export function hookEngine(host: HookHost, project: string) {
         if (prior && prior.status !== "running") continue
         const board = await host.read()
         const card = board.cards.find(c => c.id === event.cardId)
+        const seen = preview && card ? previewCard(board, card, event) : card
         const reason = !hook.enabled ? "disabled" : chain.includes(hook.id) ? "cycle" :
           chain.length >= 3 ? "depth" : !card ? "missing card" :
-          !prior && !hook.conditions.every(c => matches(c, card, board)) ? "condition" : undefined
+          !prior && !hook.conditions.every(c => matches(c, seen!, board)) ? "condition" : undefined
         const run: Run = prior ?? { ...(work && { workId: work.id }), hookId: hook.id, event: event.type, cardId: event.cardId,
           started: host.env.now(), durationMs: 0, status: reason ? "skipped" : preview ? "preview" : "running", reason }
         runs.push(run)

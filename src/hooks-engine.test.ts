@@ -2,7 +2,7 @@ import { expect, test } from "bun:test"
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
-import { createCard } from "./board"
+import { addFieldDef, createCard, moveCard, updateCard } from "./board"
 import { emptyBoard } from "./model"
 import { testEnv } from "./testkit"
 import { hookEngine, type Hook, type HookHost } from "./hooks-engine"
@@ -98,4 +98,47 @@ test("disk-backed history survives a fresh engine; storage failure prevents exec
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
+})
+
+// Card my3vjuvm-f-l5yn1t: labels are a "Labels" (or "Label") custom field saved under its generated ID; the old literal
+// customFields.labels key still counts, and other multi-select fields are not labels.
+test("a label condition matches a Labels custom field set on the card, and stops after the label is removed", async () => {
+  const env = testEnv()
+  let board = addFieldDef(emptyBoard(), { name: "Labels", type: "multi_select", options: ["release", "docs"] }, env)
+  board = addFieldDef(board, { name: "Areas", type: "multi_select", options: ["release", "api"] }, env)
+  board = addFieldDef(board, { name: "Tier", type: "single_select", options: ["gold"] }, env)
+  const labels = board.customFieldDefs.find(d => d.name === "Labels")!, areas = board.customFieldDefs.find(d => d.name === "Areas")!, tier = board.customFieldDefs.find(d => d.name === "Tier")!
+  const created = createCard(board, { title: "Build", customFields: { [labels.id]: ["release"], [areas.id]: ["api"], [tier.id]: "gold" } }, env)
+  expect(created.card.customFields).toEqual({ [labels.id]: ["release"], [areas.id]: ["api"], [tier.id]: "gold" })
+  let current = moveCard(created.board, created.card.id, "in_progress", undefined, env)
+  const moved = { type: "card.moved" as const, cardId: created.card.id, from: "todo", to: "in_progress" }
+  const db = new Map<string, string>()
+  const host: HookHost = { env, read: async () => current, commit: async (_before, after) => { current = after },
+    allow: async () => true, get: async key => JSON.parse(db.get(key) ?? "null"), set: async (key, value) => { db.set(key, JSON.stringify(value)) } }
+  const hook: Hook = { id: "labeled", enabled: true, trigger: { type: "card.moved" },
+    conditions: [{ field: "label", value: "release" }], actions: [{ type: "comment", body: "Labeled" }] }
+  const engine = hookEngine(host, "labels")
+  // Preview matches and does nothing; the real run adds the comment exactly once.
+  expect((await engine.run([hook], moved, true))[0]).toMatchObject({ status: "preview" })
+  expect(current.comments).toHaveLength(0)
+  expect((await engine.run([hook], moved))[0]).toMatchObject({ status: "success" })
+  expect(current.comments.filter(c => c.body === "Labeled")).toHaveLength(1)
+  // A different label value does not match.
+  expect((await engine.run([{ ...hook, conditions: [{ field: "label", value: "docs" }] }], moved))[0]).toMatchObject({ status: "skipped", reason: "condition" })
+  // Removing the label on the card stops the match, through a normal card edit.
+  current = updateCard(current, created.card.id, { customFields: { ...current.cards.find(c => c.id === created.card.id)!.customFields, [labels.id]: [] } }, env)
+  expect((await engine.run([hook], moved))[0]).toMatchObject({ status: "skipped", reason: "condition" })
+  expect(current.comments.filter(c => c.body === "Labeled")).toHaveLength(1)
+  // An unrelated multi-select field with the same option text is not a label, and a single-select "Label" field counts.
+  current = updateCard(current, created.card.id, { customFields: { [areas.id]: ["release"], [tier.id]: "gold" } }, env)
+  expect((await engine.run([hook], moved))[0]).toMatchObject({ status: "skipped", reason: "condition" })
+  const single = updateCard(current, created.card.id, { customFields: { [tier.id]: "gold" } }, env)
+  const singleBoard = { ...single, customFieldDefs: [...single.customFieldDefs, { id: "label_single", name: "Label", type: "single_select" as const, options: ["gold"] }] }
+  current = { ...singleBoard, cards: singleBoard.cards.map(c => c.id === created.card.id ? { ...c, customFields: { ...c.customFields, label_single: "gold" } } : c) }
+  expect((await engine.run([{ ...hook, conditions: [{ field: "label", value: "gold" }] }], moved))[0]).toMatchObject({ status: "success" })
+  // The legacy literal customFields.labels key still matches (list or single string).
+  current = updateCard(single, created.card.id, { customFields: { labels: ["release"] } }, env)
+  expect((await engine.run([hook], moved))[0]).toMatchObject({ status: "success" })
+  current = updateCard(single, created.card.id, { customFields: { labels: "release" } }, env)
+  expect((await engine.run([hook], moved))[0]).toMatchObject({ status: "success" })
 })

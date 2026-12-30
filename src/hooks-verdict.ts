@@ -11,14 +11,18 @@ type Message = {
 
 function verdict(messages: readonly Message[], prompt: string) {
   const users = messages.filter(m => m.type === "user")
-  const last = messages.at(-1)
+  // OpenCode 2.6.6 closes a finished turn with an "idle" entry after the reply.
+  const last = messages.filter(m => m.type !== "idle").at(-1)
   if (users.length !== 1 || users[0]?.id !== prompt || last?.type !== "assistant" ||
       last.agent !== "Reviewer" || last.error || last.finish !== "stop" || last.time?.completed == null) return
   const text = last.content?.filter(p => p.type === "text").map(p => p.text).join("").trim()
   if (!text || text.length > 16000) return
   const [first, ...rest] = text.split(/\r?\n/)
   if (first !== "ACCEPT" && first !== "CHANGES REQUESTED") return
-  if (!rest.join("").trim() || rest.some(line => /^(ACCEPT|CHANGES REQUESTED)$/i.test(line.trim()))) return
+  // The shipped Reviewer also ends with its verdict. Repeating it is fine; a different one makes the reply ambiguous.
+  const later = rest.map(line => line.trim()).filter(Boolean)
+  const repeats = later.filter(line => /^(ACCEPT|CHANGES REQUESTED)$/i.test(line))
+  if (repeats.length === later.length || repeats.some(line => line.toUpperCase() !== first)) return
   return text
 }
 

@@ -17,7 +17,7 @@ the writer lock and recheck permissions and the current card before acting.
 | --- | --- |
 | `card.created` | New ID |
 | `card.moved` | Column ID changed; optional from and to filters |
-| `card.done`, `card.reopened` | Crossed the Done boundary in either direction |
+| `card.done`, `card.reopened` | Crossed the Done boundary in either direction: by moving the card, or by switching its column's Done role in Board settings |
 | `card.assigned`, `card.commented` | Assignee changed or new comment ID |
 | `subtask.added` | New parent relationship, including an epic gaining a child |
 | `epic.childrenDone` | Nonempty child set first becomes entirely Done |
@@ -34,8 +34,16 @@ The scan stops when the project server unloads.
 entry. It does not send email or show a system notification.
 
 All specified filters must match: type, column, priority, assignee, label,
-parent presence and parent type. A dry run explains matches and skips without
-mutating cards, dispatching agents, consuming budget or contacting a URL.
+parent presence and parent type. A label is the value of a custom field named
+"Labels" or "Label" (added in Board settings and chosen on the card): a
+multi-select or checkboxes field contributes its chosen values, a single-select
+or radio field its chosen value. A legacy card value under
+`customFields.labels` still matches. Other multi-select fields are not labels.
+A dry run explains matches and skips without mutating cards, dispatching
+agents, consuming budget or contacting a URL. A Card moved preview is judged
+as the committed hook will see it: the sample card in its destination column,
+so a Column filter on the source column does not match and one on the
+destination column does.
 
 ## Actions and safeguards
 
@@ -55,8 +63,19 @@ Failure does not undo the original board edit.
 
 ## Starter pipeline
 
-Seed once at first board creation. Disabling or deleting survives reopening.
-An explicit **Add default hooks** restores missing starters without duplicates.
+A board nobody chose hooks for has the starters while the server-wide
+**Default hooks in new chats** setting is on (stored as `hookDefaults`; absent
+means on). They are listed at revision 0 and saved as revision 1 by the next
+board edit or hook change, so a queued job always names a saved revision.
+A board with saved hooks, even an empty list, ignores the setting. Changing it
+needs the `kanban.hooks_enable` permission. Older boards made before hooks get
+the starters the same way. Disabling or deleting survives reopening.
+An explicit **Add default hooks** restores missing starters without
+duplicates. It also grants the `starter` permission they need, on purpose even
+after the owner turned it off: pressing it is the request to run them. Boards
+it filled before 2026-12-30 lack that grant and every run failed with
+"permission denied"; it is restored on read unless the owner saved the
+permission page (which writes `destinations`).
 
 The agents these hooks call ship in `assets/agents/` and are registered by
 `src/agents.ts`. They write no file. The host applies the user's agent files
@@ -71,6 +90,9 @@ lookups, skills and `kanban.list`/`kanban.get`. A global rule cannot widen that;
 
 * **Review gate** runs Reviewer only on entry into Review, using the current
   delivery comment and changed paths. Post its verdict on that delivery.
+  The first line must be the verdict, with evidence below. The same verdict
+  may be repeated (the shipped Reviewer ends with it); a different one is
+  ambiguous and is not posted.
   Never reuse an old verdict after a new delivery or mark Done on dispatch.
   Before sending, the server records the verified Reviewer chat and the
   host-generated message ID it will use for the prompt. If that write

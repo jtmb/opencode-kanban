@@ -65,6 +65,8 @@ const builds26 = [
   ["df77aa7d5407740a09ab285287034bad9de200862e03eb45a1c9dd30e1d4631a", "81541a9878aeb6b2a0f244a54a266287e5debdfc4e44ddd99df1045053aa1246"],
   ["8a25c284c6afd9b80e91431f09e40ad6d798a314d30d32b640884476385de61e", "239194c79771b78632092d711a85d1be479f5562d0b9e0ad41a7de4186103176"],
   ["03133456be9031ada603d87f7870cfbf937683bb932ed18cd2a9184672f1469c", "f03a099f7c0edc8242440ab5b764c938c85ce4c3fea2c651c099d6eb81fd13d9"],
+  // The 2.6.6 rebuild with the Voice buttons.
+  ["60ef79749463a6bb61c1deefbd6e1e5544b7af9191ae92f162cf9231b76180b7", "41c1d75a16f2c2c80c319d478ac10bde4502b7ff1fd9852f75d5d7fab21c1bda"],
 ]
 if (build !== "159679557eea622fbd54879b829e5bac28a61c72bfbd029df26b20257bf9b3d8" &&
     !builds26.some(([e, d]) => build === e && fingerprint(exe.replace(/\.exe$/i, ".dll")) === d)) throw Error("Wrong build")
@@ -79,14 +81,18 @@ function add(title, columnId, rest = {}) {
 }
 // Due dates relative to the day of the capture, in the shape of assets/readme/board.png: three due soon, one overdue.
 const day = (offset) => { const d = new Date(); d.setDate(d.getDate() + offset); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}` }
-add("Discount codes in checkout", "todo", { assignee: "Dana", priority: "high", dueDate: day(5) })
+const timelineSample = process.env.KANBAN_TIMELINE_SAMPLE === "1"
+add("Discount codes in checkout", "todo", { assignee: "Dana", priority: "high", dueDate: day(5),
+  ...(timelineSample ? { startDate: day(2) } : {}) })
 add("Sale email draft", "todo", { assignee: "Sam", priority: "low", dueDate: day(4) })
 const parentId = add("Spring sale landing page", "in_progress", { assignee: "Dana", priority: "high", issueType: "story", dueDate: day(2) })
 add("Mobile hero image", "todo", { parentId, assignee: "Dana" })
 add("Sale grid layout", "in_progress", { parentId, assignee: "Dana" })
 add("Countdown timer", "done", { parentId, assignee: "Dana" })
 add("Cart total rounding bug", "in_progress", { assignee: "Lee", priority: "critical", issueType: "bug", dueDate: day(-1) })
-const banner = add("Sale banner copy", "review", { priority: "medium" })
+const findSample = process.env.KANBAN_FIND_SAMPLE
+const banner = add("Sale banner copy", "review", { priority: "medium",
+  ...(findSample ? { description: "Before🚀" + "new ".repeat(9) + "an Beta is" + " now".repeat(9) + "🚀after" } : {}) })
 // The Swarm states link this card to a chat on the second machine, so its status row shows.
 const swarmBoard = { ...board, cards: board.cards.map((card) => card.id !== banner ? card : { ...card, sessions: [{ sessionID: "ses_lab", server: "opencode-swarm:lab", title: "Write the banner", createdAt: "2026-12-10T10:00:00.000Z" }] }) }
 const SWARM_VALUE = {
@@ -186,6 +192,14 @@ try {
   const LIVE = "live = Contracts && typeof Contracts.Use === \"function\" ? Contracts.Use(CONTRACT_ID) : null"
   if (!swarmSource.includes(LIVE)) throw Error("lib/swarm.js changed: update the capture's Swarm stand-in")
   for (const { state, theme } of runs) {
+    if (timelineSample) {
+      const file = join(dir, "lib", "panel.js")
+      writeFileSync(file, readFileSync(file, "utf8").replace("state: controller.state,", 'state: Object.assign({}, controller.state, { view: "timeline" }),'))
+    }
+    if (state === "find" && findSample) {
+      const file = join(dir, "lib", "find-dialog.js")
+      writeFileSync(file, readFileSync(file, "utf8").replaceAll('query = ""', 'query = "  beta  "').replace('editor.SetText("")', 'editor.SetText(query)'))
+    }
     const name = `${state}-${theme}`
     // Show the actual owner section on the private renderer's panel surface.
     writeFileSync(syncView, GRANTS.includes(state) ? view + "\nmodule.exports.permissionSections = (page, p) => ui.col({ key: 'permissions', gap: 16 }, [hookSection(page, p), webhookSection(page, p)])\n" : view)
@@ -242,7 +256,7 @@ try {
       durationMs: 73, started: "2026-12-20T12:00:00Z", sessionID: "ses_example", tokens: 123 }] : []
     const preview = { execution: "blocked", blockedActions: ["move"], missingGrants: [], runtimeChecks: ["kanban.run-agent"] }
     const hookResponse = state === "hookserror" ? "" : state === "hooksloading" ? 'if (method === "hooks") return new Promise(() => {});' :
-      `if (method === "hooks") return JSON.parse(input.request).kind === "test" ? ${JSON.stringify({ result: JSON.stringify({ preview }) })} : ${JSON.stringify({ result: JSON.stringify({ revision: 1, hooks, runs }) })};`
+      `if (method === "hooks") return JSON.parse(input.request).kind === "test" ? ${JSON.stringify({ result: JSON.stringify({ preview }) })} : ${JSON.stringify({ result: JSON.stringify({ revision: 1, hooks, runs, defaults: state !== "hooksempty" }) })};`
     writeFileSync(rpc, transport.replace("const response = await Server.RpcAsync(id, method, input, opts)", `if (method === "read") { ${read} }\n    ${hookResponse}${sync}${choices}${launch}throw Error("Offline sample")`))
     const env = { OPENCODE_NO_LOCAL_SERVER: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", RUNE_DIRS_ROOT: profile }
     for (const k of ["SystemRoot", "WINDIR", "PATH", "COMSPEC"]) env[k] = process.env[k]
@@ -267,6 +281,7 @@ try {
     if (state === "widescrolled") events.push({ t: 4, type: "scroll", x: 1000, y: 500, dx: -400 })
     if (events) writeFileSync(script, JSON.stringify(events))
     const size = long ? `${long[1]}x800` : state === "startscrolled" ? "820x440" : state === "startnarrow" ? "820x800" : state === "normalscrolled" ? "1160x700" : state === "widescrolled" ? "1600x700" : state === "detailscrolled" ? "1400x700" : state.endsWith("scrolled") ? "820x700" : state === "hooksnarrow" || state === "hookstest" ? "820x1100" : state.startsWith("hooks") ? "1160x1100" :
+      state === "find" && findSample === "narrow" ? "820x800" :
       state === "detailnarrow" || state === "settingsnarrow" ? "820x1600" : state.startsWith("detail") ? "1400x1600"
       : state.includes("narrow") ? "820x800" : state === "wide" || state.startsWith("start") ? "1600x800" : "1160x800"
     const result = spawnSync(exe, ["--snap", join(output, `${name}.png`), "--theme", theme,

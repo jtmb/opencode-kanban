@@ -575,8 +575,8 @@ export function addColumn(board: Board, name: string, index?: number): Board {
   return next
 }
 
-export function updateColumn(board: Board, id: string, patch: Partial<Omit<Column, "id">>): Board {
-  const next = clone(board)
+export function updateColumn(board: Board, id: string, patch: Partial<Omit<Column, "id">>, env: Env = defaultEnv("panel")): Board {
+  let next = clone(board)
   const column = findColumn(next, id)
   if (!column) throw new BoardError("That column no longer exists.")
   if (patch.name !== undefined) {
@@ -589,7 +589,27 @@ export function updateColumn(board: Board, id: string, patch: Partial<Omit<Colum
     }
     column.wipLimit = patch.wipLimit
   }
+  const wasDone = !!column.done
   if (patch.done !== undefined) column.done = patch.done
+  // Card my3vhgfz-d-ger1hn: switching a column's Done role reclassifies the cards already in it without moving them.
+  // Into Done, they are completed now; out of Done, their completion date is cleared and any Done card above them
+  // reopens (the same rule as every other way open work can appear under a Done card).
+  if (patch.done !== undefined && wasDone !== !!patch.done) {
+    const now = env.now()
+    const cards = next.cards.filter((card) => card.columnId === id)
+    for (const card of cards) {
+      if (patch.done) {
+        if (card.completedAt !== null) continue
+        card.completedAt = now
+      } else {
+        if (card.completedAt === null) continue
+        card.completedAt = null
+      }
+      card.updatedAt = now
+      log(next, env, card.id, "edited", { fields: ["completedAt"] })
+    }
+    if (!patch.done) for (const card of cards) next = reopenAbove(next, card.id, env)
+  }
   return next
 }
 

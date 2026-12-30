@@ -52,10 +52,11 @@ export function boardEvents(before: Board, after: Board): BoardEvent[] {
     else {
       if (old.columnId !== card.columnId) {
         events.push({ type: "card.moved", cardId, from: old.columnId, to: card.columnId })
-        const done = next.done.has(card.columnId)
-        if (prev.done.has(old.columnId) !== done) {
-          events.push({ type: done ? "card.done" : "card.reopened", cardId })
-        }
+      }
+      // The Done boundary is crossed either by moving a card or by reclassifying its column (card my3vhgfz-d-ger1hn).
+      const done = next.done.has(card.columnId)
+      if (prev.done.has(old.columnId) !== done) {
+        events.push({ type: done ? "card.done" : "card.reopened", cardId })
       }
       if (old.assignee !== card.assignee) events.push({ type: "card.assigned", cardId })
     }

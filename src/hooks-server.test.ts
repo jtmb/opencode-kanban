@@ -41,6 +41,31 @@ test("only committed panel and tool edits dispatch; hook writes keep their chain
   expect(await reopened.hooks.history()).toHaveLength(4)
 })
 
+test("a board from before hooks gets the defaults at its next edit; an emptied one stays empty", async () => {
+  const { data, open, identity } = setup()
+  const { hooks, board } = open()
+  await hooks.setDefaults(false)
+  await board.mutate(identity, { kind: "create", input: { title: "Old card" } }, 0)
+  expect(data.has("hooks:demo")).toBe(false)
+  await hooks.setDefaults(true)
+  await board.mutate(identity, { kind: "create", input: { title: "New card" } }, 1)
+  expect(data.get("hooks:demo")).toMatchObject({ revision: 1, grants: ["starter"] })
+  expect((await hooks.settings()).hooks.map(h => h.id)).toEqual(["review-gate", "memory", "docs"])
+  await hooks.configure([], 1, ["starter"])
+  await board.mutate(identity, { kind: "create", input: { title: "Third" } }, 2)
+  expect((await open().hooks.settings()).hooks).toEqual([])
+})
+
+test("starters saved without their permission get it back, unless the owner turned it off", async () => {
+  const { data, open } = setup()
+  const { hooks } = open()
+  const { hooks: list } = await hooks.settings()
+  data.set("hooks:demo", { revision: 1, hooks: list, grants: [] })
+  expect((await hooks.settings()).grants).toEqual(["starter"])
+  await hooks.permissions(1, [], [], async () => true)
+  expect((await hooks.settings()).grants).toEqual([])
+})
+
 test("a move grant cannot substitute for a Review or Done gate", async () => {
   const { store, open, identity, rule } = setup()
   const { hooks, board } = open()

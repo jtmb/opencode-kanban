@@ -23,7 +23,7 @@ async function temp(prefix = "kanban-repo-local-") {
 
 async function repo({ ignore = ".kanban/\n" }: { ignore?: string | null } = {}) {
   const root = await temp()
-  execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore", windowsHide: true })
+  execFileSync("git", ["init", "-q"], { cwd: root, stdio: "ignore", windowsHide: true, timeout: 15_000 })
   if (ignore !== null) await writeFile(path.join(root, ".gitignore"), ignore)
   return root
 }
@@ -138,7 +138,15 @@ describe("git top level output", () => {
   })
 })
 
+// Real Git can take longer than Bun's default across several sequential calls.
+// Keep the default on the pure tests above, and bound each fixture Git process.
+const repositoryTest = Object.assign(
+  (name: string, run: () => Promise<void>) => test(name, run, 30_000),
+  { skipIf: (skip: boolean) => (name: string, run: () => Promise<void>) => test.skipIf(skip)(name, run, 30_000) },
+)
+
 describe("opening a repository board", () => {
+  const test = repositoryTest
   test("resolves the real top level from a nested directory with spaces and a semicolon", async () => {
     const root = await repo()
     const nested = path.join(root, "nested dir; one", "deep")
@@ -228,7 +236,7 @@ describe("opening a repository board", () => {
     }
     // Five patterns x three checkout checks run real git sequentially (~80 ms per call on
     // Windows); 6-7 s idle, so bun's default 5 s limit failed with every assertion passing.
-  }, 30_000)
+  })
 
   test("creates missing Git-local exclude only after approval and refuses existing board directories", async () => {
     const root = await repo({ ignore: null })
@@ -329,7 +337,7 @@ describe("opening a repository board", () => {
     expect(await errorCode(() => snapshot.write(withExtraColumn()))).toBe("not_ignored")
     expect(await readFile(snapshot.file, "utf8")).toBe(before)
     await writeFile(path.join(root, ".gitignore"), ".kanban/\n")
-    execFileSync("git", ["add", "-f", "--", snapshot.file], { cwd: root, windowsHide: true })
+    execFileSync("git", ["add", "-f", "--", snapshot.file], { cwd: root, windowsHide: true, timeout: 15_000 })
     expect(await errorCode(() => snapshot.write(withExtraColumn()))).toBe("not_ignored")
     expect(await readFile(snapshot.file, "utf8")).toBe(before)
     await rm(snapshot.directory, { recursive: true })
@@ -387,6 +395,7 @@ describe("opening a repository board", () => {
 })
 
 describe("reading and writing a repository board", () => {
+  const test = repositoryTest
   test("round-trips a board and leaves no temporary file", async () => {
     const root = await repo()
     const snapshot = await openRepoLocal({ cwd: root, boardKey: "project-a" })

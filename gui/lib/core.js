@@ -650,8 +650,8 @@ function addColumn(board, name, index) {
   next.columns.splice(at, 0, column);
   return next;
 }
-function updateColumn(board, id, patch) {
-  const next = clone$2(board);
+function updateColumn(board, id, patch, env = defaultEnv("panel")) {
+  let next = clone$2(board);
   const column = findColumn(next, id);
   if (!column) throw new BoardError("That column no longer exists.");
   if (patch.name !== void 0) {
@@ -664,7 +664,24 @@ function updateColumn(board, id, patch) {
     }
     column.wipLimit = patch.wipLimit;
   }
+  const wasDone = !!column.done;
   if (patch.done !== void 0) column.done = patch.done;
+  if (patch.done !== void 0 && wasDone !== !!patch.done) {
+    const now = env.now();
+    const cards = next.cards.filter((card) => card.columnId === id);
+    for (const card of cards) {
+      if (patch.done) {
+        if (card.completedAt !== null) continue;
+        card.completedAt = now;
+      } else {
+        if (card.completedAt === null) continue;
+        card.completedAt = null;
+      }
+      card.updatedAt = now;
+      log(next, env, card.id, "edited", { fields: ["completedAt"] });
+    }
+    if (!patch.done) for (const card of cards) next = reopenAbove(next, card.id, env);
+  }
   return next;
 }
 function moveColumn(board, id, toIndex) {
@@ -1138,7 +1155,7 @@ function shortDate(iso) {
 const DAY = 864e5;
 function parseDay(value) {
   if (!value) return null;
-  const date = new Date(value);
+  const date = new Date(/^\d{4}-\d{2}-\d{2}$/.test(value) ? `${value}T00:00:00` : value);
   return isNaN(date.getTime()) ? null : date;
 }
 function daysBetween(a, b) {
@@ -1231,12 +1248,21 @@ function highlight(text2, query) {
   return parts.filter((part) => part !== "").map((part) => ({ text: part, match: part.toLowerCase() === q.toLowerCase() }));
 }
 function excerpt(text2, query, radius = 40) {
+  var _a, _b;
   const flat = text2.replace(/\s+/g, " ").trim();
-  const at = flat.toLowerCase().indexOf(query.trim().toLowerCase());
-  if (at < 0) return flat.slice(0, radius * 2);
-  const start = Math.max(0, at - radius);
-  const body = flat.slice(start, at + query.length + radius).trim();
-  return `${start > 0 ? "…" : ""}${body}${at + query.length + radius < flat.length ? "…" : ""}`;
+  const match = new RegExp(escapeRegExp(query.trim()), "i").exec(flat);
+  let start = (_a = match == null ? void 0 : match.index) != null ? _a : 0;
+  let end = start + ((_b = match == null ? void 0 : match[0].length) != null ? _b : 0);
+  for (let n = 0; n < radius && start > 0; n++) {
+    start--;
+    if (start > 0 && flat.codePointAt(start - 1) > 65535) start--;
+  }
+  const after = match ? radius : radius * 2;
+  for (let n = 0; n < after && end < flat.length; n++) {
+    end += flat.codePointAt(end) > 65535 ? 2 : 1;
+  }
+  if (!match) return flat.slice(0, end);
+  return `${start > 0 ? "…" : ""}${flat.slice(start, end).trim()}${end < flat.length ? "…" : ""}`;
 }
 const MENTION = /(^|[^\w@])@([A-Za-z0-9][\w.-]*)/g;
 function parseMentions(text2) {

@@ -14,6 +14,8 @@ type Storage = Pick<HookHost, "get" | "set">
 type Settings = { revision: number; hooks: Hook[]; grants: Action["type"][]; destinations?: string[] }
 const key = Symbol.for("opencode-kanban.hook-queues.v1")
 const shared = globalThis as typeof globalThis & { [key]?: Map<string, Promise<unknown>> }
+/** Board hook settings are "hooks:<project>"; this one belongs to no board. */
+const defaultsKey = "hookDefaults"
 const queues = shared[key] ??= new Map<string, Promise<unknown>>()
 
 export function permitsHookMove(board: Board | undefined, column: string) {
@@ -33,11 +35,19 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
       if (queues.get(project) === result) queues.delete(project)
     }
   }
+  /** One choice for every board on this server. On until the owner turns it off (owner, 2026-12-29). */
+  const defaults = async () => await store.get(defaultsKey) !== false
   async function settings(): Promise<Settings> {
     const raw = await store.get(settingsKey) as Settings | undefined
-    if (raw == null) return { revision: 0, hooks: [], grants: [] }
+    // Nobody chose this board's hooks yet. Revision 0 marks that; the first change or board edit saves them.
+    if (raw == null) return await defaults() ? { revision: 0, hooks: starters(), grants: ["starter"] } : { revision: 0, hooks: [], grants: [] }
     if (!Number.isSafeInteger(raw.revision) || !Array.isArray(raw.hooks) || !Array.isArray(raw.grants)) {
       throw Error("Unreadable hook settings")
+    }
+    // "Add default hooks" used to add the starters without their permission, so none could ever run.
+    // Only the owner's permission page writes destinations: without them nobody turned this off.
+    if (!raw.destinations && !raw.grants.includes("starter") && raw.hooks.some(h => h.actions.some(a => a.type === "starter"))) {
+      return { ...raw, grants: [...raw.grants, "starter"] }
     }
     return raw
   }
@@ -46,8 +56,9 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
     if (id !== project) return undefined
     return async (existing, before, after) => {
       let config = await settings()
-      if (config.revision === 0 && !await read(store, project)) {
-        config = { revision: 1, hooks: starters(), grants: ["starter"] }
+      if (config.revision === 0 && config.hooks.length) {
+        // A queued job names a saved revision, so turning the default off later cannot strand it.
+        config = { ...config, revision: 1 }
         await store.set(settingsKey, config)
       }
       const queue = [...existing]
@@ -199,6 +210,8 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
     runs: engine.history,
     preview: (hook: Hook, event: Parameters<typeof engine.run>[1]) => engine.run([hook], event, true),
     settings,
+    defaults,
+    setDefaults: (enabled: boolean) => serial(() => store.set(defaultsKey, enabled)),
     permissions(expected: number, grants: Settings["grants"], destinations: string[], owner: () => Promise<boolean>) {
       return serial(async () => {
         if (!await owner()) throw Error("Only the project owner can change hook permissions.")

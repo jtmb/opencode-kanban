@@ -193,8 +193,19 @@ function hooksView(m, h) {
     line("hint", "Saving a hook does not grant permission to run its actions.", "meta"))
   } else if (h.data) {
     const list = h.data.hooks
+    // Absent from a server older than this window: then there is nothing to switch.
+    if (typeof h.data.defaults === "boolean") {
+      body.push(ui.row({ key: "defaults", gap: 12, align: "center", minW: 0 }, [
+        ui.col({ key: "defaults-text", gap: 2, grow: 1, minW: 0 }, [
+          line("defaults-title", "Default hooks in new chats", "title", "text-strong"),
+          line("defaults-note", "Turns on Review gate, Project memory and Documentation for every board on this computer whose hooks you have not changed.", "meta", "text-weak"),
+        ]),
+        ui.switch({ key: "defaults-switch", label: "Default hooks in new chats", checked: h.data.defaults, disabled: h.busy,
+          onChange: e => h.request({ kind: "defaults", enabled: e && typeof e.checked === "boolean" ? e.checked : !h.data.defaults }) }),
+      ]))
+    }
     body.push(row("stages", cols.map((c, i) => chip(c.value, (i ? "→ " : "") + c.label))))
-    if (!list.length) body.push(line("empty", "No hooks yet. Defaults run Reviewer on entry to Review, then Memories and Docs on completion."))
+    if (!list.length) body.push(line("empty", "No hooks on this board, so nothing runs. Add default hooks turns on Reviewer when a card enters Review, and Memories and Docs when it is done."))
     const destination = rule => rule.trigger.type === "card.moved" && cols.some(c => c.value === rule.trigger.to)
       ? rule.trigger.to : null
     for (const c of cols.concat([{ value: null, label: "Board events" }])) {

@@ -15,6 +15,43 @@ const { stripLibrary } = createRequire(import.meta.url)("./psychoscript-host.cjs
 
 const corePath = join(import.meta.dir, "..", "gui", "lib", "core.js")
 
+test("Timeline aligns local Sundays and inclusive bars across both clock changes", () => {
+  for (const api of [source, loadInSandbox("es2019").core]) {
+    for (const [startDate, dueDate, label] of [
+      ["2026-03-08", "2026-03-10", "Mar 8"],
+      ["2026-11-01", "2026-11-03", "Nov 1"],
+    ] as const) {
+      const today = new Date(`${startDate}T12:00:00`)
+      today.setDate(today.getDate() - 2)
+      const card = { startDate, dueDate } as Parameters<typeof source.timelineBar>[0]
+      const range = api.timelineRange([card], today)
+      expect(range.days).toBe(12)
+      expect(api.timelineBar(card, range)).toEqual({ offset: 2, span: 3 })
+      expect(api.dayLabels(range)).toContainEqual({ index: 2, label })
+      expect(api.shortDate(startDate)).toBe(label)
+    }
+  }
+})
+
+test("Quick find keeps whole characters at either edge and ignores query padding", () => {
+  for (const api of [source, loadInSandbox("es2019").core]) {
+    for (const radius of [40, 3]) {
+      const side = "x".repeat(radius - 1)
+      const text = `before😀${side}Beta${side}😀after`
+      const expected = `…😀${side}Beta${side}😀…`
+      for (const q of ["beta", " ".repeat(25) + "beta  "]) {
+        const found = api.excerpt(text, q, radius === 40 ? undefined : radius)
+        expect(found).toBe(expected)
+        expect(api.highlight(found, q)).toEqual(api.highlight(expected, "beta"))
+        const rows = [{ title: "Other", description: text }, { title: "Beta", description: "" }]
+        expect(api.quickFind(rows as any, q)).toEqual([rows[1], rows[0]])
+      }
+    }
+    expect(api.excerpt("abc😀z", "missing", 2)).toBe("abc😀")
+    expect(api.excerpt("İ😀Beta!", "Beta", 1)).toBe("…😀Beta!")
+  }
+})
+
 function loadInSandbox(library?: "es2019") {
   const context = vm.createContext({})
   stripLibrary(context, library)

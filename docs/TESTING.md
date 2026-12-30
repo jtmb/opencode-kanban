@@ -1,5 +1,15 @@
 # Testing
 
+## Repository board timing
+
+Run `node scripts/check-slow-git.mjs` with Bun and Git on PATH (or set
+`AUDIT_BUN` to the Bun executable). It copies the package test entry and
+its repository fixtures to temporary storage. Opening and writing must
+survive a 5.2 second delay. Two negative controls must fail: reversed
+write ordering and a timed-out Git process. The wrapper checks cleanup
+and exits successfully only when all four outcomes match. The 30 second
+test budget applies only to the repository suites, not production Git.
+
 ## Narrow panels
 
 `node tests/board-appearance.mjs <output-directory> longnames768:dark longnames820:light longnames910:dark` draws a long
@@ -11,6 +21,12 @@ the actions, the tabs or the tools overlap.
 `bun test src/board.test.ts src/tools.test.ts` covers the rule in `src/board.ts` (`reopenAbove`): creating, reparenting
 and reopening a subtask move every Done card above it back to In Progress, and the tool reply lists them in
 `reopened`. Four of these tests fail when `reopenAbove` returns the board unchanged.
+
+The "reclassifying a column's Done role" tests (`src/board.test.ts`, `src/hooks-events.test.ts`, card
+`my3vhgfz-d-ger1hn`) cover the settings switch: turning Done off clears the completion date of the cards in that
+column and reopens their finished ancestors, including a shared one, with activity and one `card.reopened` event per
+affected card; the result survives encode/decode; unrelated columns are untouched; turning Done on completes the cards
+already in the column once.
 
 ## Hook dispatch (VF-13)
 
@@ -169,6 +185,8 @@ the GUI source for numbers written to boolean-only layout props.
 | `tests/gui_views.test.mjs` | Board/list/timeline rendering, drag/drop, Alt+Arrow, card/filter menus, bulk edit, preferences, subtasks/folds, counts vs empty columns, parent-under-search, views switching; session/RPC unit tests: catch-up reads, events, optimistic move/update/bulk display and saving marks, refusal rollback/sentence, Undo, slow-catch-up/foreign-reply handling; Swarm project menu, pins, All boards, linked chat states, pinned-command routing. |
 | `tests/gui_detail.test.mjs` | Card detail: fields, validation, save with typing during save, remote changes/conflicts, comments/replies, reactions, links, mentions, subtasks, card actions. |
 | `tests/gui_dialogs.test.mjs` | Inbox, quick find, New card dialog (validation, long-title goal note, save race), request ownership between chats, Copy card ID/Copy goal and copy failures. |
+| `tests/gui_core.test.ts` Quick find | Source and rebuilt Desktop previews count whole Unicode code points on both sides of a trimmed literal match. Check default and custom radii, ellipses, ranking and highlighted segments. |
+| `tests/gui_core.test.ts` Timeline | Run with `TZ` set to UTC, America/New_York and Asia/Tokyo. Local Sunday labels line up with inclusive bars across both clock changes. The shared due hook still fires at UTC midnight. Set `KANBAN_TIMELINE_SAMPLE=1` for timeline captures in `tests/board-appearance.mjs`. |
 | `tests/gui_start.test.mjs` | Start session dialog: agents/models/efforts from server choices, defaults not sent, model/effort picks, goal option and delta derivation (long description/title, inserted/inside edits, one-letter title), failure paths, Swarm other-node starts. |
 | `tests/gui_settings.test.mjs` | Board settings: columns, WIP/done/reorder, custom fields, export/import preview/confirm/refusals, remote file reads. |
 | `tests/gui_error_screen.test.mjs` | Unreadable/failed board error screen: Diagnose, Export raw JSON, Start an empty board confirmation bound to project/version/raw, board-changed and panel-closed refusals. |

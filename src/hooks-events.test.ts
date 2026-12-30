@@ -3,6 +3,8 @@ import { addComment, createCard, moveCard } from "./board"
 import { emptyBoard } from "./model"
 import { testEnv } from "./testkit"
 import { boardEvents, dueEvents } from "./hooks-events"
+import { applyPanelOp } from "./board-ops"
+import { decodeBoard, encodeBoard, type Board } from "./model"
 
 test("due date crossing is inclusive, survives reload and does not repeat after rescheduling back", () => {
   const env = testEnv()
@@ -58,4 +60,30 @@ test("assignment is distinct from movement; no completion with unfinished siblin
   assigned.cards.find(c => c.id === b.card.id)!.assignee = "Alex"
   expect(boardEvents(next, assigned)).toEqual([{ type: "card.assigned", cardId: b.card.id }])
   expect(boardEvents(assigned, assigned)).toEqual([])
+})
+
+// Card my3vhgfz-d-ger1hn: switching a column's Done role is a Done-boundary crossing, for the cards in it and for their
+// finished ancestors, even though those cards do not move columns themselves.
+test("turning a done column off reopens the cards in it and their finished ancestors, one event each", () => {
+  const env = testEnv()
+  let board: Board = applyPanelOp(emptyBoard(), { kind: "updateColumn", id: "review", patch: { done: true } }, env)
+  const epic = createCard(board, { title: "Epic", issueType: "epic" }, env); board = epic.board
+  const story = createCard(board, { title: "Story", parentId: epic.card.id }, env); board = story.board
+  const task = createCard(board, { title: "Task", parentId: story.card.id }, env); board = task.board
+  const other = createCard(board, { title: "Other", parentId: epic.card.id }, env); board = other.board
+  board = moveCard(board, other.card.id, "done", undefined, env)
+  board = moveCard(board, task.card.id, "review", undefined, env)
+  board = moveCard(board, story.card.id, "done", undefined, env)
+  board = moveCard(board, epic.card.id, "done", undefined, env)
+  expect(boardEvents(board, board)).toEqual([])
+  const next = applyPanelOp(board, { kind: "updateColumn", id: "review", patch: { done: false } }, env)
+  const reloaded = decodeBoard(encodeBoard(next)).board
+  const events = boardEvents(board, reloaded)
+  expect(events.filter(e => e.type === "card.reopened").map(e => (e as { cardId: string }).cardId).sort()).toEqual([epic.card.id, story.card.id, task.card.id].sort())
+  expect(events.filter(e => e.type === "card.moved").map(e => (e as { cardId: string }).cardId).sort()).toEqual([epic.card.id, story.card.id].sort())
+  expect(events.some(e => (e as { cardId?: string }).cardId === other.card.id)).toBe(false)
+  // Switching the same column on again completes exactly the cards in it.
+  const back = applyPanelOp(reloaded, { kind: "updateColumn", id: "review", patch: { done: true } }, env)
+  expect(boardEvents(reloaded, back).filter(e => e.type === "card.done").map(e => (e as { cardId: string }).cardId)).toEqual([task.card.id])
+  expect(boardEvents(back, back)).toEqual([])
 })

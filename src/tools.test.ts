@@ -498,7 +498,7 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
     idle: (sessionID = "ses_reviewer") => Effect.runPromise(idle!({ sessionID, background: [] })) }
 }
 
-for (const scenario of ["accept", "changes", "stale", "edited", "wrong agent", "wrong prompt", "ambiguous", "left review", "lost receipt", "truncated", "prior note"]) {
+for (const scenario of ["accept", "changes", "stale", "edited", "wrong agent", "wrong prompt", "ambiguous", "left review", "lost receipt", "truncated", "prior note", "closing line", "no evidence", "idle entry"]) {
   test(`Reviewer reply is bound to the current delivery: ${scenario}`, async () => {
     const { tools, entries, idle, messages } = await rpcFixture("one", "/repos/project", true)
     const call = (name: string, input: {}) => run<{ cardID: string }>(tools.get(name)!.execute(input, worker))
@@ -518,7 +518,9 @@ for (const scenario of ["accept", "changes", "stale", "edited", "wrong agent", "
     messages.push({ type: "assistant", agent: scenario === "wrong agent" ? "Build" : "Reviewer",
       tokens: { input: 100, output: 23 },
       finish: scenario === "truncated" ? "length" : "stop", time: { completed: 123 }, content: [{ type: "text",
-        text: `${verdict}\nChecked src/example.ts${scenario === "ambiguous" ? "\nCHANGES REQUESTED" : ""}` }] })
+        text: scenario === "no evidence" ? "ACCEPT\n\nACCEPT" : `${verdict}\nChecked src/example.ts${
+          scenario === "ambiguous" ? "\nCHANGES REQUESTED" : scenario === "closing line" ? "\n\nACCEPT" : ""}` }] })
+    if (scenario === "idle entry") messages.push({ type: "idle", id: "msg_idle" })
     await idle("ses_other")
     if (scenario === "prior note") {
       const saved = entries.get("board.one")!
@@ -540,14 +542,14 @@ for (const scenario of ["accept", "changes", "stale", "edited", "wrong agent", "
       ])
       return
     }
-    const expected = scenario === "accept" || scenario === "changes" || scenario === "lost receipt"
+    const expected = scenario === "accept" || scenario === "changes" || scenario === "lost receipt" || scenario === "closing line" || scenario === "idle entry"
     if (scenario === "accept") expect(entries.get("hookRuns:one")).toContainEqual(expect.objectContaining({
       sessionID: "ses_reviewer", tokens: 123,
     }))
     expect(board.comments.filter((c: { author: string }) => c.author === "Reviewer")).toHaveLength(expected ? 1 : 0)
     if (expected) {
       expect(board.comments[1]).toMatchObject({ parentId: board.comments[0].id, sessionID: "ses_reviewer",
-        body: `${verdict}\nChecked src/example.ts` })
+        body: `${verdict}\nChecked src/example.ts${scenario === "closing line" ? "\n\nACCEPT" : ""}` })
       expect(board.cards[0].columnId).toBe("review")
     }
   })
@@ -650,6 +652,68 @@ test("hook tools validate edits, preserve grants and revision, preview without w
   expect(dispatch).toEqual([])
 })
 
+// Card my3vjx2f-h-qlolx2: a card.moved preview judges the card in its destination column, as the committed hook does.
+test("move hook previews on panel and tool agree with the committed move for source, destination and nonmatching transitions", async () => {
+  const { tools, handlers, rpcContext, entries, dispatch } = await rpcFixture()
+  const call = (name: string, input = {}) => run<any>(tools.get(name)!.execute(input, worker))
+  const { cardID } = await call("create", { title: "Moving" })
+  const seeded = entries.get("hooks:one")!
+  entries.set("hooks:one", Object.assign(seeded, { grants: ["comment"] }))
+  const make = async (name: string, from: string | undefined, to: string | undefined, column: string) => {
+    const { revision } = await call("hooks_list")
+    const { hookID } = await call("hooks_create", { revision, hook: {
+      name, enabled: true, trigger: { type: "card.moved", ...(from ? { from } : {}), ...(to ? { to } : {}) },
+      conditions: [{ field: "column", value: column }], actions: [{ type: "comment", body: name }],
+    } })
+    return hookID as string
+  }
+  const dest = await make("Dest", "todo", "in_progress", "in_progress")
+  const source = await make("Source", "todo", "in_progress", "todo")
+  const toDone = await make("ToDone", undefined, undefined, "done")
+  // The panel's test request carries only the saved hook and card; the tool can name a transition explicitly.
+  const panel = async (hookID: string, extra: Record<string, string> = {}) => {
+    const { revision } = await call("hooks_list")
+    const reply = await Effect.runPromise(handlers.hooks({ ...worker, request: JSON.stringify({ kind: "test", revision, hookID, cardID, ...extra }) }, rpcContext)) as { result: string }
+    return JSON.parse(reply.result).preview
+  }
+  const before = structuredClone([...entries])
+  // The sample card is still in Todo. Destination filter matches, source filter does not (on old code these were swapped).
+  for (const preview of [await panel(dest), await call("hooks_test", { hookID: dest, cardID })]) {
+    expect(preview).toMatchObject({ status: "preview", missingGrants: [], blockedActions: [], execution: "preview" })
+  }
+  for (const preview of [await panel(source), await call("hooks_test", { hookID: source, cardID })]) {
+    expect(preview).toMatchObject({ status: "skipped", reason: "condition", execution: "skipped" })
+  }
+  // Nonmatching transitions: the trigger does not match, or the destination column fails the filter.
+  expect((await panel(dest, { from: "in_progress", to: "todo" })).reason).toBe("transition")
+  expect((await call("hooks_test", { hookID: dest, cardID, from: "in_progress", to: "todo" })).reason).toBe("transition")
+  for (const preview of [await panel(toDone, { from: "todo", to: "review" }), await call("hooks_test", { hookID: toDone, cardID, from: "todo", to: "review" })]) {
+    expect(preview).toMatchObject({ status: "skipped", reason: "condition" })
+  }
+  // Previews changed no board, hook, history, grant or card, and dispatched nothing.
+  expect([...entries]).toEqual(before)
+  expect(dispatch).toEqual([])
+  // The committed move produces exactly what the destination preview predicted.
+  expect((await call("move", { cardID, column: "in_progress" })).change).toBe("moved")
+  const runs = (await call("hooks_runs", {})).runs as { hookId: string; status: string; reason?: string }[]
+  const runOf = (id: string) => runs.find(r => r.hookId === id)
+  expect(runOf(dest)).toMatchObject({ status: "success" })
+  expect(runOf(source)).toMatchObject({ status: "skipped", reason: "condition" })
+  expect(runOf(toDone)).toMatchObject({ status: "skipped", reason: "condition" })
+  expect((await call("get", { cardID })).comments.map((c: { body: string }) => c.body)).toEqual(["Dest"])
+  // The nonmatching transition previewed above (into Review) runs neither hook and adds no hook comment.
+  await call("comment", { cardID, body: "Delivery: src/tools.test.ts", kind: "delivery" })
+  expect((await call("move", { cardID, column: "review" })).change).toBe("moved")
+  const bodies = (await call("get", { cardID })).comments.map((c: { body: string }) => c.body) as string[]
+  expect(bodies.filter(body => body === "Dest")).toEqual(["Dest"])
+  expect(bodies.filter(body => body !== "Dest")).toHaveLength(1)
+  const afterMove = (await call("hooks_runs", {})).runs as { hookId: string; status: string; reason?: string }[]
+  expect(afterMove.filter(r => r.hookId === toDone).map(r => r.reason)).toEqual(["condition", "condition"])
+  // Hooks whose trigger is Todo -> In Progress are not dispatched for the move into Review at all.
+  expect(afterMove.filter(r => r.hookId === dest)).toHaveLength(1)
+  expect(afterMove.filter(r => r.hookId === source)).toHaveLength(1)
+})
+
 test("server registers the board RPC and all direct tools, sharing the same session-resolved board", async () => {
   const { tools, handlers, rpcContext, events, entries } = await rpcFixture()
   expect([...tools.keys()]).toEqual(["list", "get", "create", "update", "comment", "move", ...hookNames])
@@ -744,6 +808,32 @@ test("Hooks panel and tools share revisions, reject foreign writes and restore m
   expect(restored.hooks).toHaveLength(3)
   expect(await run(tools.get("hooks_list")!.execute({}, worker))).toMatchObject({ revision: restored.revision })
 })
+test("default hooks are one setting for every board nobody chose hooks for; a board's own choice is kept", async () => {
+  const { handlers, rpcContext, tools, entries } = await rpcFixture()
+  const panel = async (op: object, actor = worker) => JSON.parse((await Effect.runPromise(
+    handlers.hooks({ ...actor, request: JSON.stringify(op) }, rpcContext)) as { result: string }).result)
+  const fresh = await panel({ kind: "read" })
+  expect(fresh).toMatchObject({ revision: 0, defaults: true })
+  expect(fresh.hooks.map((h: { id: string }) => h.id)).toEqual(["review-gate", "memory", "docs"])
+  expect(entries.has("hooks:one")).toBe(false)
+  await expect(panel({ kind: "defaults", enabled: false }, denied)).rejects.toThrow()
+  await expect(panel({ kind: "defaults", enabled: "no" })).rejects.toThrow("boolean")
+  expect(await panel({ kind: "defaults", enabled: false })).toMatchObject({ defaults: false, hooks: [] })
+  await run(tools.get("create")!.execute({ title: "No hooks here" }, worker))
+  expect((await panel({ kind: "read" })).hooks).toEqual([])
+  const on = await panel({ kind: "defaults", enabled: true })
+  expect(on.hooks).toHaveLength(3)
+  // The owner had turned the starters' permission off; adding them again gives it back.
+  entries.set("hooks:one", { revision: 1, hooks: [], grants: [], destinations: [] } as never)
+  const added = await panel({ kind: "restore", revision: 1 })
+  expect(added.hooks).toHaveLength(3)
+  expect(added.grants).toEqual(["starter"])
+  entries.delete("hooks:one")
+  const off = await panel({ kind: "enable", hookID: "docs", enabled: false, revision: on.revision })
+  await panel({ kind: "defaults", enabled: false })
+  const kept = await panel({ kind: "defaults", enabled: true })
+  expect(kept.hooks).toEqual(off.hooks)
+})
 for (const scenario of ["new", "linked", "missing", "foreign", "remote", "denied", "no grant", "wrong agent", "ambiguous"]) {
   test(`run-agent: ${scenario}`, async () => {
     const { tools, entries, dispatch } = await rpcFixture("one", "/repos/project", scenario !== "denied")
@@ -785,7 +875,7 @@ test("hook settings RPC rejects foreign sessions, missing permission and stale u
   const change = JSON.stringify({ grants: ["webhook"], destinations: ["https://events.example.org/test"], revision: 0 })
   await expect(settings(secondProject, change)).rejects.toThrow()
   await expect(settings(denied, change)).rejects.toThrow()
-  expect((await settings(worker)).grants).toEqual([])
+  expect(await settings(worker)).toMatchObject({ revision: 0, grants: ["starter"] })
   expect((await settings(worker, change)).revision).toBe(1)
   await expect(settings(worker, change)).rejects.toThrow("changed")
   const hook = { name: "Test", enabled: false, trigger: { type: "card.created" }, conditions: [],

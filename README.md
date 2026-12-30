@@ -52,9 +52,13 @@ settings; the server name is masked. A remote server or non-owner profile shows 
 ### Board hooks
 
 Open **Hooks** on the board to see what happens when a card moves.
-The first edit on a new board installs three removable rules: Reviewer
-checks deliveries entering Review, while Memories and Docs handle qualifying
-maintenance batches. A verdict is a reply, not a move to Done.
+Three removable rules are on from the start: Reviewer checks deliveries
+entering Review, while Memories and Docs handle qualifying maintenance
+batches. A verdict is a reply, not a move to Done.
+
+**Default hooks in new chats**, the switch at the top of Hooks, decides this
+for every board on this computer whose hooks you have not changed. It starts
+on. A board where you turned off, removed or added a hook keeps its own rules.
 
 Reviewer, Memories and Docs come with the plugin. An agent of the same name that
 you or a project already have is used instead. To give one a model or turn it
@@ -166,9 +170,11 @@ full title if there is no separator) is a display name, not proof of identity. T
 Comments from another session with the same title prefix, or older comments without a session ID, do not count.
 
 **A Done card never gains open work.** Creating an open subtask under a Done card, putting an open card under one, or
-moving a subtask out of Done moves every Done card above it back to In Progress in the same save. The board itself
-enforces this, so it applies to the agent tools, the panel, bulk edits and hooks alike; the agent's reply lists the
-cards under `reopened`. A finished subtask leaves its parent in Done.
+moving a subtask out of Done moves every Done card above it back to In Progress in the same save. Switching off a
+column's Done role in Board settings is the same thing for the cards already in that column: they stay in the column,
+their completion date is cleared, and every finished card above them reopens. So it applies to the agent tools, the
+panel, bulk edits and hooks alike; the agent's reply lists the cards under `reopened`. A finished subtask leaves its
+parent in Done.
 
 **Commit on Done.** When the calling session's project is inside a Git repository, moving a card or subtask to a done
 column returns a `commit` field. It tells the agent to commit that card's finished work now: stage only the paths the

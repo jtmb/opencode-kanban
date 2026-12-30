@@ -964,7 +964,8 @@ the shared revision. Pass that revision to `hooks_create`, `hooks_update`,
 definition cannot grant an action permission or replace a starter agent.
 
 `hooks_get` returns a single definition. `hooks_test` checks a supplied
-transition and the current card, reporting missing grants without taking
-actions. It does not predict an agent's response. `hooks_runs` reads
+transition and the card in its destination column for Card moved (as the
+committed hook sees it), reporting missing grants without taking actions. It
+does not predict an agent's response. `hooks_runs` reads
 recorded history newest first (default 30, maximum 200). Neither read
 recovers interrupted runs or drains queued events.

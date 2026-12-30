@@ -20,7 +20,11 @@ export async function panelHooks(request: string, hooks: ReturnType<typeof serve
   await authorize("runs")
   const config = await hooks.settings()
   const list = [...config.hooks]
-  if (op.kind !== "read") {
+  if (op.kind === "defaults") {
+    if (typeof op.enabled !== "boolean") throw new BoardError("Expected a boolean.")
+    await authorize("enable")
+    await hooks.setDefaults(op.enabled)
+  } else if (op.kind !== "read") {
     if (op.revision !== config.revision) throw new BoardConflict()
     const index = list.findIndex(h => h.id === op.hookID)
     if (op.kind === "test") {
@@ -52,10 +56,11 @@ export async function panelHooks(request: string, hooks: ReturnType<typeof serve
       } else throw new BoardError("Unsupported hook change.")
     }
     if (list.length > 100) throw new BoardError("This board supports up to 100 hooks.")
-    await hooks.configure(list, config.revision, config.grants)
+    // The starters cannot run without their permission; asking for them gives it.
+    await hooks.configure(list, config.revision, op.kind === "restore" ? [...new Set([...config.grants, "starter" as const])] : config.grants)
   }
   const saved = await hooks.settings()
-  return { result: JSON.stringify({ revision: saved.revision, hooks: saved.hooks, grants: saved.grants, runs: (await hooks.runs()).slice(-30).reverse() }) }
+  return { result: JSON.stringify({ revision: saved.revision, hooks: saved.hooks, grants: saved.grants, defaults: await hooks.defaults(), runs: (await hooks.runs()).slice(-30).reverse() }) }
 }
 
 const str = S.String

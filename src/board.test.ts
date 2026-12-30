@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test"
 import * as B from "./board"
-import { emptyBoard, type Activity, type Board } from "./model"
+import { applyPanelOp } from "./board-ops"
+import { decodeBoard, emptyBoard, encodeBoard, type Activity, type Board } from "./model"
 import { testEnv } from "./testkit"
 
 function seeded() {
@@ -577,5 +578,68 @@ describe("a Done card never gains open work", () => {
     const { board, epic, story, env } = closed()
     const odd = { ...board, columns: board.columns.map((column) => column.id === "in_progress" ? { ...column, done: true } : column) }
     expect(columns(B.createCard(odd, { title: "New", parentId: story }, env).board, epic, story)).toEqual(["todo", "todo"])
+  })
+})
+
+// Card my3vhgfz-d-ger1hn: switching a column's Done role off reclassifies the cards in it without moving them.
+describe("reclassifying a column's Done role", () => {
+  const columns = (board: Board, ...ids: string[]) => ids.map((id) => B.getCard(board, id)!.columnId)
+  // Review counts as done. Epic > Story > Task, with a second branch (Other) making the Epic a shared ancestor.
+  function hierarchy() {
+    const env = testEnv()
+    let board = B.updateColumn(emptyBoard(), "review", { done: true }, env)
+    const epic = B.createCard(board, { title: "Epic", issueType: "epic" }, env); board = epic.board
+    const story = B.createCard(board, { title: "Story", parentId: epic.card.id }, env); board = story.board
+    const task = B.createCard(board, { title: "Task", parentId: story.card.id }, env); board = task.board
+    const other = B.createCard(board, { title: "Other", parentId: epic.card.id }, env); board = other.board
+    const piece = B.createCard(board, { title: "Piece", parentId: other.card.id }, env); board = piece.board
+    board = B.bulkMove(board, [piece.card.id, other.card.id, task.card.id, story.card.id, epic.card.id], "done", env)
+    env.tick()
+    board = B.moveCard(board, task.card.id, "review", undefined, env)
+    env.tick()
+    return { board, ids: { epic: epic.card.id, story: story.card.id, task: task.card.id, other: other.card.id, piece: piece.card.id }, env }
+  }
+  test("turning Done off clears completion and reopens every finished ancestor, sharing one, and leaves other columns alone", () => {
+    const { board, ids, env } = hierarchy()
+    for (const id of [ids.epic, ids.story, ids.task, ids.other, ids.piece]) expect(B.getCard(board, id)!.completedAt).not.toBeNull()
+    env.tick()
+    const next = applyPanelOp(board, { kind: "updateColumn", id: "review", patch: { done: false } }, env)
+    expect(columns(next, ids.task, ids.story, ids.epic, ids.other, ids.piece)).toEqual(["review", "in_progress", "in_progress", "done", "done"])
+    for (const id of [ids.task, ids.story, ids.epic]) expect(B.getCard(next, id)!.completedAt).toBeNull()
+    // Cards in the other Done column are untouched, completion dates included.
+    for (const id of [ids.other, ids.piece]) {
+      expect(B.getCard(next, id)!.completedAt).toBe(B.getCard(board, id)!.completedAt)
+      expect(B.getCard(next, id)!.updatedAt).toBe(B.getCard(board, id)!.updatedAt)
+    }
+    // Activity: the task's completion was cleared; each reopened ancestor moved out of Done.
+    expect(B.activityFor(next, ids.task)[0]).toMatchObject({ type: "edited", payload: { fields: ["completedAt"] }, at: env.now() })
+    expect(B.activityFor(next, ids.story)[0]).toMatchObject({ type: "moved", payload: { from: "done", to: "in_progress" } })
+    expect(B.activityFor(next, ids.epic)[0]).toMatchObject({ type: "moved", payload: { from: "done", to: "in_progress" } })
+    expect(B.reopenedCards(board, next, ids.task).sort()).toEqual([ids.epic, ids.story].sort())
+    // The change survives saving and reloading.
+    const reloaded = decodeBoard(encodeBoard(next)).board
+    expect(reloaded.cards).toEqual(next.cards)
+    expect(reloaded.activity).toEqual(next.activity)
+    // Nothing changed on the original board.
+    expect(B.getCard(board, ids.task)!.completedAt).not.toBeNull()
+    expect(columns(board, ids.story, ids.epic)).toEqual(["done", "done"])
+  })
+  test("turning Done on completes the cards already in the column once; an unchanged role changes nothing", () => {
+    const env = testEnv()
+    let board = B.createCard(emptyBoard(), { title: "In review", columnId: "review" }, env).board
+    board = B.createCard(board, { title: "Done", columnId: "done" }, env).board
+    const doneCard = board.cards[1]!.id
+    const same = applyPanelOp(board, { kind: "updateColumn", id: "review", patch: { done: false } }, env)
+    expect(same).toEqual(board)
+    env.tick()
+    const next = applyPanelOp(board, { kind: "updateColumn", id: "review", patch: { done: true } }, env)
+    expect(next).not.toEqual(board)
+    expect(B.getCard(next, board.cards[0]!.id)!.completedAt).toBe(env.now())
+    expect(B.getCard(next, doneCard)!.completedAt).toBe(B.getCard(board, doneCard)!.completedAt)
+    expect(B.activityFor(next, board.cards[0]!.id)[0]).toMatchObject({ type: "edited", payload: { fields: ["completedAt"] } })
+    // An explicit close of a parent stays allowed: a Done parent with only finished subtasks is not reopened.
+    env.tick()
+    const again = applyPanelOp(next, { kind: "updateColumn", id: "review", patch: { done: true } }, env)
+    expect(again).toEqual(next)
   })
 })
