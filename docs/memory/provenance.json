@@ -743,20 +743,20 @@
       "verified": "2026-12-27"
     },
     "hook-limit-wait": {
-      "applied": "2026-12-30T22:42:02+00:00",
-      "note_sha256": "3b146604789fefe3e0b85926c2ae0935288faa6e1e9e2626702463a1bbcd39ca",
+      "applied": "2026-12-30T23:05:52+00:00",
+      "note_sha256": "56bbcc08630d649148f98f44d7265b751d4bc33dfcc9bf5add1330dff07b3ed0",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-30T22:42:02+00:00",
+        "recorded": "2026-12-30T23:05:52+00:00",
         "reference": null
       },
       "sources": {
-        "docs/HOOKS.md": "8a7adf147af204582c5aea86a048b95218b22bc286f03e3d16c9b79342a76b10",
+        "docs/HOOKS.md": "39e9c0f95a913a2ad94856f3b9f5de7e21b581e7a20da23540aece4e199b2803",
         "src/hooks-policy.ts": "8401aaabc37ff9e2bf82413d1961a16b375c08fee34fdecf7b0f1cd7a378a23e",
-        "src/hooks-server.ts": "3be490f858d41afb62169f988937f258e46780c2d18c07e363cd32c1cd7ad838",
-        "src/hooks-starters.test.ts": "b3f0112388805563ab8af4f8747ad0fb679852b6d9766355968ee6cab5fddad6",
-        "src/hooks-waiting.ts": "a734eb50fcb56d230ce261876f3b156f230b889034133d28c1efe33e8a07ea71",
+        "src/hooks-server.ts": "a6689ca5cb0ec911736755ded037df85be66c73ad19b1fb631b2a64a1502579c",
+        "src/hooks-starters.test.ts": "a2dc472c7e2b54b994b43cb141c6c6134541a75f76c81717ceed01b0b886e8ee",
+        "src/hooks-waiting.ts": "da47c3bb866a21ca86c4afc5927f415cb7e9be4b62327fff4e9e178919f58728",
         "tests/live-hooks.mjs": "e1d11a8adc439540750153a5aa9ada99753de4ce181ea341cb35a0ca87d89f6a"
       },
       "updated": "2026-12-30",

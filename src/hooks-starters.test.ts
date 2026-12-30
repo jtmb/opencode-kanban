@@ -588,3 +588,43 @@ test("a crash while the note is written leaves one note and one review", async (
   await f.tick(61)
   expect(f.calls.filter(c => c.includes("src/crash.ts"))).toHaveLength(1)
 })
+
+// Card myaqp51d-7-5ub2hr: the right advice when it cannot start, and no longer wait than the limit needs.
+test("a waiting review that cannot start gives one piece of advice, and never sends the owner into a second review", async () => {
+  const unreachable = await limited()
+  unreachable.agents.send = async () => { throw Error("offline") }
+  await unreachable.tick(60)
+  expect(await unreachable.notes(unreachable.second)).toEqual([
+    "The waiting review did not start: the Reviewer could not be reached. Move the card out of Review and back to try again."])
+
+  const uncertain = await limited()
+  uncertain.agents.send = async (_agent, _text, _linked, bind) => {
+    await bind?.({ sessionID: "ses_fixture", messageID: "msg_test" })
+    throw Error("no answer")
+  }
+  await uncertain.tick(60)
+  expect(await uncertain.notes(uncertain.second)).toEqual([
+    "The waiting review may have started: OpenCode did not confirm it. If no verdict appears here, check the Reviewer chat before you try again."])
+})
+
+test("when a waiting card leaves Review the one behind it moves up, and the limit still holds", async () => {
+  const { calls, notes, tick, move, deliver, first, second, store } = await limited()
+  await move(first, "todo")
+  await deliver(first, "Changed src/three.ts")
+  await move(first, "review")
+  expect((await notes(first)).at(-1)).toContain("at about 2026-12-30 13:10 UTC")
+  await tick(21)
+  expect((await notes(first)).at(-1)).toContain("at about 2026-12-30 13:10 UTC")
+  await move(second, "in_progress")
+  await tick(22)
+  expect(await notes(second)).toEqual(["The waiting review did not start: the card was no longer in Review."])
+  expect(await notes(first)).toEqual([expect.stringContaining("at about 2026-12-30 13:00 UTC")])
+  await tick(59)
+  expect(calls).toHaveLength(2)
+  await tick(60)
+  expect(calls).toHaveLength(3)
+  expect(calls[2]).toContain("src/three.ts")
+  expect(await store.get("hookWaiting:demo")).toEqual([])
+  await tick(61)
+  expect(calls).toHaveLength(3)
+})

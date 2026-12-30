@@ -153,7 +153,10 @@ still in Review and the Review gate is on. The wait is saved with the board
 (`hookWaiting:<project>`), so it survives a restart. The same comment is
 edited when the time moves, when the review starts, or when it will not start
 and why. Moving the card again starts no second review: a delivery is reviewed
-once, and a newer delivery replaces the waiting one. Docs and Memories runs
+once, and a newer delivery replaces the waiting one. When a waiting card leaves
+Review, the ones behind it move up and their comments show the earlier time. If
+OpenCode did not confirm that a review started, the comment says to check the
+Reviewer chat first, because a second try could mean two reviews. Docs and Memories runs
 stopped by the limit stay skipped, with the reason in History.
 
 ## Controls

@@ -12,4 +12,8 @@
 - **Order matters:** the record is saved before the card comment, with the comment's ID in it, so a crash in between
   rewrites the same comment and never adds a second one.
 - **One comment, edited:** a new comment for every change would be noise on the card.
+- **A place in the line, not a fixed time:** each scan drops cards that left Review first, then moves the rest up. A fixed time
+  made later cards wait longer than the limit needs.
+- **An unconfirmed start is not a failed one:** the reservation stays, so the note says to check the Reviewer chat, not to
+  move the card again.
 - Docs and Memories runs stopped by the limit are still skipped. Only a review blocks a card.

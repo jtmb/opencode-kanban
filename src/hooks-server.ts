@@ -174,24 +174,25 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
   }
   /** Starts the reviews the hourly limit stopped, through the queue like any other run: same checks, same history. */
   async function startWaiting(now: number) {
+    // First drop what no longer waits, so the reviews behind it can move up.
     for (const row of await waiting.list()) {
-      if (row.until > now) continue
       const current = await read(store, project)
       if (!current || current.error) return
-      const { hooks, grants, revision } = await settings()
-      const gate = hooks.find(h => h.id === "review-gate" && h.enabled)
+      const { hooks, grants } = await settings()
       if (current.board.cards.find(c => c.id === row.cardId)?.columnId !== "review") {
         await waiting.finish(row, "The waiting review did not start: the card was no longer in Review.")
-        continue
-      }
-      if (!gate || !grants.includes("starter")) {
+      } else if (!hooks.some(h => h.id === "review-gate" && h.enabled) || !grants.includes("starter")) {
         await waiting.finish(row, "The waiting review did not start: the Review gate hook is off.")
-        continue
       }
+    }
+    if (agents) await waiting.moveUp(agents.hourlyLimit, now)
+    for (const row of await waiting.list()) {
+      if (row.until > now) continue
+      const { revision } = await settings()
       let queued = false
       await scheduleDue(store, project, (_, seen) => {
         queued = true
-        return { seen, jobs: [{ id: randomUUID(), revision, hookId: gate.id, chain: [], cursor: 0,
+        return { seen, jobs: [{ id: randomUUID(), revision, hookId: "review-gate", chain: [], cursor: 0,
           event: { type: "card.moved", cardId: row.cardId, from: row.from, to: "review" } }] }
       })
       await drain()

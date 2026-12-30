@@ -10,6 +10,15 @@ export type WaitingReview = { cardId: string; from: string; delivery: string; co
 
 const clock = (time: number) => `${new Date(Math.ceil(time / 60000) * 60000).toISOString().slice(0, 16).replace("T", " ")} UTC`
 
+/** One piece of advice, and the right one: after an unconfirmed prompt a second try could mean two reviews. */
+function failure(reason = "unknown reason") {
+  if (reason.startsWith("Dispatch unconfirmed")) {
+    return "The waiting review may have started: OpenCode did not confirm it. If no verdict appears here, check the Reviewer chat before you try again."
+  }
+  const why = reason.startsWith("Reviewer prompt not sent") ? "the Reviewer could not be reached" : reason.replace(/\.+$/, "")
+  return `The waiting review did not start: ${why}. Move the card out of Review and back to try again.`
+}
+
 /** Called under the project hook queue. Each review keeps one note on its card, edited as things change. */
 export function waitingReviews(store: Pick<HookHost, "get" | "set">, project: string, enqueue: QueueEdit,
   changed: (version: number) => Promise<void>) {
@@ -41,6 +50,10 @@ export function waitingReviews(store: Pick<HookHost, "get" | "set">, project: st
     await note(row, body)
     await store.set(key, (await list()).filter(r => r.commentId !== row.commentId))
   }
+  const waitingText = (limit: number, until: number) => `Review waiting. This board has started ${limit} agents in the last hour, which is its limit. ` +
+    `The review starts by itself at about ${clock(until)} if the card is still in Review. Nobody needs to move the card.`
+  const lifts = async (limit: number, now: number, ahead: number) =>
+    limitLiftsAt((await store.get(`hookReservations:${project}`) ?? []) as Reservation[], limit, now, ahead)
   return {
     list,
     finish,
@@ -55,23 +68,32 @@ export function waitingReviews(store: Pick<HookHost, "get" | "set">, project: st
         rows = await list()
       }
       const index = rows.findIndex(r => r.cardId === cardId)
-      const reservations = (await store.get(`hookReservations:${project}`) ?? []) as Reservation[]
-      const until = limitLiftsAt(reservations, limit, Date.now(), index < 0 ? rows.length : index)
+      const until = await lifts(limit, Date.now(), index < 0 ? rows.length : index)
       if (until === undefined) return
       const row = { cardId, from, delivery: delivery.id, commentId: rows[index]?.commentId ?? env.id(), until }
       // The record comes first: after a crash the same job writes the same note, never a second one.
       await store.set(key, index < 0 ? [...rows, row] : rows.map(r => r.cardId === cardId ? row : r))
-      const at = clock(until)
-      await note(row, `Review waiting. This board has started ${limit} agents in the last hour, which is its limit. ` +
-        `The review starts by itself at about ${at} if the card is still in Review. Nobody needs to move the card.`, true)
-      return at
+      await note(row, waitingText(limit, until), true)
+      return clock(until)
+    },
+    /** A review that no longer waits leaves its place to the ones behind it, so they start earlier. Never later: a run that finds no room does that. */
+    async moveUp(limit: number, now: number) {
+      const rows = await list()
+      for (const [index, row] of rows.entries()) {
+        const until = await lifts(limit, now, index)
+        if (until === undefined || until >= row.until) continue
+        const moved = { ...row, until }
+        await store.set(key, (await list()).map(r => r.commentId === row.commentId ? moved : r))
+        // Due now: the start itself edits the note.
+        if (until > now) await note(moved, waitingText(limit, until))
+      }
     },
     /** The gate reached another outcome for this card, so nothing waits any more. */
     async settle(cardId: string, result: { sessionID?: string; reason?: string }) {
       const row = (await list()).find(r => r.cardId === cardId)
       if (row) await finish(row, result.sessionID ? `The review waited for the hourly limit and started at ${clock(Date.now())}.`
         : result.reason === "duplicate" ? "This delivery's review had already started, so it was not started again."
-        : `The waiting review did not start: ${result.reason ?? "unknown reason"}. Move the card out of Review and back to try again.`)
+        : failure(result.reason))
     },
   }
 }
