@@ -54,6 +54,9 @@ one tool call and a scripted verdict. Check that the actual Reviewer
 session ID matches the threaded reply and that the restart preserves
 grants, history and exactly one reply. This checks host wiring, not the
 quality of a review or independent approval. It opens no Desktop window.
+Its last part (about two minutes) uses up the hourly limit, checks the
+waiting note, restarts the server with an hour taken off the saved times
+and waits for the real timer to start that review, once.
 
 `node tests/live-panel-save.mjs` (same `OPENCODE_CLI` setting; needs `git`
 on PATH for the synthetic project) starts a

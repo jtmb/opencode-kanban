@@ -32,3 +32,11 @@ export function starterDecision(agent: StarterAgent, input: DeliveryContext) {
     (input.trimThreshold > 0 && input.indexBytes > input.trimThreshold))) return "consolidate"
   return "dispatch"
 }
+
+/** When the rolling hour has room again, with `ahead` other starts waiting first. Undefined: the limit itself is invalid. */
+export function limitLiftsAt(reservations: readonly { time: number }[], limit: number, now: number, ahead = 0) {
+  if (!Number.isSafeInteger(limit) || limit < 1) return
+  const times = reservations.map(row => row.time).filter(time => time > now - 3_600_000).sort((a, b) => a - b)
+  const last = times[Math.min(times.length - 1, times.length - limit + ahead)]
+  return last === undefined ? now : last + 3_600_000
+}

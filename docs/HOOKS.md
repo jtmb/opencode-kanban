@@ -146,6 +146,16 @@ potentially prompting. An unchecked action is not an approval.
   Batch consolidation and trimming at `epic.childrenDone` or an index-size
   threshold, not on each subtask. Log budget skips separately from failures.
 
+A review the hourly limit stops is not lost. The card gets one comment from
+"Kanban hooks" under its delivery: the review is waiting, and about when it
+starts. The scanner, which runs each minute, then starts it if the card is
+still in Review and the Review gate is on. The wait is saved with the board
+(`hookWaiting:<project>`), so it survives a restart. The same comment is
+edited when the time moves, when the review starts, or when it will not start
+and why. Moving the card again starts no second review: a delivery is reviewed
+once, and a newer delivery replaces the waiting one. Docs and Memories runs
+stopped by the limit stay skipped, with the reason in History.
+
 ## Controls
 
 The Kanban tools `hooks_list`, `hooks_get`, `hooks_create`, `hooks_update`,

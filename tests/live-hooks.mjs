@@ -8,6 +8,7 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { fileURLToPath } from "node:url"
 import assert from "node:assert/strict"
+import { DatabaseSync } from "node:sqlite"
 
 const root = mkdtempSync(join(tmpdir(), "kanban-hooks-"))
 const directory = join(root, "demo")
@@ -29,7 +30,7 @@ env.OPENCODE_CONFIG = join(env.OPENCODE_CONFIG_DIR, "opencode.jsonc")
 mkdirSync(directory)
 let child, base, sessionID, errors = ""
 const host = "127.0.0.1"
-let cardID, reviewerCalls = 0, toolCalls = 0
+let cardID, reviewerCalls = 0, toolCalls = 0, deliveries = 1
 const fixture = createServer(async (req, res) => {
   let raw = ""
   for await (const chunk of req) raw += chunk
@@ -37,7 +38,7 @@ const fixture = createServer(async (req, res) => {
   const tools = (body.tools ?? []).map(t => t.function?.name)
   const review = raw.includes("Independently review this delivery")
   const name = tools.find(t => t?.endsWith("kanban_comment"))
-  const call = !review && name && raw.includes("FIXTURE_DELIVERY") && toolCalls === 0
+  const call = !review && name && raw.includes("FIXTURE_DELIVERY") && toolCalls < deliveries
   if (review) reviewerCalls++
   if (call) toolCalls++
   const delta = call ? { tool_calls: [{ index: 0, id: "call_demo", type: "function", function: { name,
@@ -107,6 +108,25 @@ async function ready() {
 async function rpc(method, input = {}) {
   const result = await api(`/api/rpc/opencode-kanban.server/${method}`, { input: { sessionID, ...input } })
   return result.output ?? result
+}
+/** Edits saved plugin values while the server is stopped, so an hour can pass at once. */
+function editStorage(edit) {
+  const db = new DatabaseSync(env.OPENCODE_DB)
+  try {
+    let found = 0
+    for (const { name } of db.prepare("select name from sqlite_master where type = 'table'").all()) {
+      const columns = db.prepare(`pragma table_info("${name}")`).all().map(c => c.name)
+      if (!columns.includes("key") || !columns.includes("value")) continue
+      for (const row of db.prepare(`select rowid as id, key, value from "${name}"`).all()) {
+        if (!/hook(Reservations|Waiting):/.test(String(row.key))) continue
+        const next = edit(String(row.key), JSON.parse(row.value))
+        if (next === undefined) continue
+        db.prepare(`update "${name}" set value = ? where rowid = ?`).run(JSON.stringify(next), row.id)
+        found++
+      }
+    }
+    return found
+  } finally { db.close() }
 }
 const rules = async request => JSON.parse((await rpc("hooks", { request: JSON.stringify(request) })).result)
 const bytes = folder => readdirSync(folder, { withFileTypes: true }).reduce((sum, f) => {
@@ -239,6 +259,49 @@ try {
   await api(`/api/session/${sessionID}/command`, { name: "kanban_goal", text: "clear" })
   await assert.rejects(api(`/api/session/${sessionID}/command`, { name: "kanban_goal", text: "clear" }), /No goal is set/)
   console.log("/kanban_goal set, reported and cleared a host goal")
+  // The hourly limit: the review waits, says so on its card, survives a restart and starts by itself on the real timer.
+  {
+    await stop()
+    const now = Date.now()
+    assert.equal(editStorage((key, value) => key.includes("hookReservations:") ? [...value,
+      ...Array.from({ length: 12 }, (_, i) => ({ agent: "Docs", delivery: `job:fixture-${i}:0`, time: now }))] : undefined), 1)
+    await start()
+    await ready()
+    await create("Waits for its review", (await rpc("read")).version)
+    cardID = JSON.parse((await rpc("read")).doc).cards.find(c => c.title === "Waits for its review").id
+    deliveries++
+    const mine = b => b.comments.filter(c => c.cardId === cardID)
+    await api(`/api/session/${sessionID}/prompt`, { text: "FIXTURE_DELIVERY again" })
+    const ready2 = await until("second delivery", b => mine(b).some(c => c.kind === "delivery"))
+    await rpc("mutate", { op: { actor: "Fixture", version: ready2.version, change: { kind: "move", id: cardID, columnId: "review" } } })
+    const held = mine(JSON.parse((await until("waiting note", b => mine(b).some(c => c.body.startsWith("Review waiting.")))).doc))
+    assert.equal(held.length, 2)
+    assert.equal(reviewerCalls, 1)
+    console.log("limit reached:", held[1].author + ":", held[1].body)
+    console.log("history:", (await rules({ kind: "read" })).runs.find(r => r.cardId === cardID && r.hookId === "review-gate").reason)
+    await stop()
+    const hour = 3_600_000
+    assert.equal(editStorage((key, value) => key.includes("hookReservations:") ? value.map(r => ({ ...r, time: r.time - hour }))
+      : key.includes("hookWaiting:") ? value.map(r => ({ ...r, until: r.until - hour })) : undefined), 2)
+    await start()
+    await ready()
+    const from = Date.now()
+    let done
+    while (!done && Date.now() - from < 90_000) {
+      await new Promise(resolve => setTimeout(resolve, 1000))
+      const comments = mine(JSON.parse((await rpc("read")).doc))
+      if (comments.some(c => c.author === "Reviewer")) done = comments
+    }
+    assert.ok(done, "the waiting review never started")
+    assert.equal(done.length, 3)
+    assert.match(done.find(c => c.id === held[1].id).body, /^The review waited for the hourly limit and started at /)
+    assert.equal(reviewerCalls, 2)
+    console.log(`after a restart and an hour: started by itself in ${Math.round((Date.now() - from) / 1000)} s; note: ${done.find(c => c.id === held[1].id).body}`)
+    await new Promise(resolve => setTimeout(resolve, 65_000))
+    assert.equal(reviewerCalls, 2)
+    assert.equal(mine(JSON.parse((await rpc("read")).doc)).length, 3)
+    console.log("another timer round started no second review")
+  }
 } catch (e) {
   console.error(errors.replaceAll(password, "[redacted]").replaceAll(root, "<private>").split("\n").filter(l => !l.includes("watcher") && /error|plugin|kanban|warn/i.test(l)).slice(-6).map(l => l.slice(0,300)))
   console.error(e.message)

@@ -81,3 +81,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Find radius](docs/memory/find-radius.md)
 - [Each hook chooses main agent or subagent](docs/memory/hook-runner-per-hook.md)
 - [/kanban_goal must call the host goal command](docs/memory/kanban-goal-calls-host-goal.md)
+- [A review stopped by the hourly limit waits](docs/memory/hook-limit-wait.md)

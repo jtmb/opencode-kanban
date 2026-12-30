@@ -1,6 +1,6 @@
 import { withRunner } from "./hooks-engine"
 import { starters } from "./hooks-starters"
-import { expect, test } from "bun:test"
+import { afterEach, expect, setSystemTime, test } from "bun:test"
 import { addComment, defaultEnv } from "./board"
 import { serverBoard } from "./server-board"
 import { serverHooks } from "./hooks-server"
@@ -446,4 +446,145 @@ test("a Reviewer can never be the main agent, whatever the hook is called", () =
   expect(withRunner(hook("Docs"), "main").actions[0]).toMatchObject({ runner: "main", agent: "Docs" })
   expect(() => withRunner(hook(""), "subagent")).toThrow("choose its agent")
   expect(() => withRunner(hook("Docs"), "robot")).toThrow("Expected")
+})
+
+// The hourly limit: a review it stops waits, says so on the card and starts by itself (card myaogodq-l-bhtxg1).
+const NOON = Date.parse("2026-12-30T12:00:00Z")
+const minutes = (n: number) => NOON + n * 60_000
+afterEach(() => { setSystemTime() })
+
+/** Two cards; the first one's two reviews (12:00 and 12:10) use up the limit of 2. */
+async function limited() {
+  const f = fixture()
+  setSystemTime(NOON)
+  await f.create()
+  await f.open().board.mutate(f.identity, { kind: "create", input: { title: "Second" } }, 1)
+  const current = async () => (await read(f.store, "demo"))!
+  const ids = (await current()).board.cards.map(c => c.id)
+  const move = async (id: string, columnId: string) =>
+    f.open().board.mutate(f.identity, { kind: "move", id, columnId }, (await current()).version)
+  const deliver = (id: string, body: string) => f.open().board.edit(f.identity, b => ({
+    board: addComment(b, id, body, defaultEnv(), null, "delivery").board, result: true }))
+  const notes = async (id: string) => (await current()).board.comments.filter(c => c.cardId === id && c.author === "Kanban hooks").map(c => c.body)
+  const tick = async (n: number) => { setSystemTime(minutes(n)); await f.open().hooks.tick(minutes(n)) }
+  const [first, second] = ids as [string, string]
+  await deliver(first, "Changed src/one.ts")
+  await move(first, "review")
+  setSystemTime(minutes(10))
+  await move(first, "todo")
+  await deliver(first, "Changed src/two.ts")
+  await move(first, "review")
+  expect(f.calls).toHaveLength(2)
+  setSystemTime(minutes(20))
+  await deliver(second, "Changed src/late.ts")
+  await move(second, "review")
+  expect(f.calls).toHaveLength(2)
+  return { ...f, current, move, deliver, notes, tick, first, second }
+}
+
+test("a review the hourly limit stops is noted on its card and starts by itself, once", async () => {
+  const { calls, notes, tick, second, open, current } = await limited()
+  expect(await notes(second)).toHaveLength(1)
+  expect((await notes(second))[0]).toMatch(/^Review waiting\. .*started 2 agents.*at about 2026-12-30 13:00 UTC if the card is still in Review/)
+  const delivery = (await current()).board.comments.find(c => c.body.includes("late.ts"))!
+  expect((await current()).board.comments.at(-1)!.parentId).toBe(delivery.id)
+  expect((await open().hooks.history()).at(-1)).toMatchObject({ hookId: "review-gate", status: "skipped",
+    reason: "hourly limit; starts by itself at about 2026-12-30 13:00 UTC" })
+  await tick(59)
+  expect(calls).toHaveLength(2)
+  await tick(60)
+  expect(calls).toHaveLength(3)
+  expect(calls[2]).toContain("src/late.ts")
+  expect(await notes(second)).toEqual(["The review waited for the hourly limit and started at 2026-12-30 13:00 UTC."])
+  expect((await open().hooks.history()).at(-1)).toMatchObject({ hookId: "review-gate", status: "success", sessionID: "ses_fixture" })
+  await tick(61)
+  await tick(200)
+  expect(calls).toHaveLength(3)
+})
+
+test("a waiting review is never doubled when the card moves again, before or after the limit lifts", async () => {
+  const { calls, notes, tick, move, second } = await limited()
+  await move(second, "todo")
+  await move(second, "review")
+  expect(await notes(second)).toHaveLength(1)
+  setSystemTime(minutes(60))
+  await move(second, "todo")
+  await move(second, "review")
+  expect(calls).toHaveLength(3)
+  await tick(61)
+  await tick(130)
+  expect(calls).toHaveLength(3)
+  expect(await notes(second)).toEqual(["The review waited for the hourly limit and started at 2026-12-30 13:00 UTC."])
+})
+
+test("a waiting review does not start for a card that left Review, or once the gate is off", async () => {
+  const left = await limited()
+  await left.move(left.second, "in_progress")
+  await left.tick(60)
+  expect(left.calls).toHaveLength(2)
+  expect(await left.notes(left.second)).toEqual(["The waiting review did not start: the card was no longer in Review."])
+
+  const off = await limited()
+  const { hooks } = off.open()
+  const saved = await hooks.settings()
+  await hooks.configure(saved.hooks.map(h => ({ ...h, enabled: false })), saved.revision, saved.grants)
+  await off.tick(60)
+  expect(off.calls).toHaveLength(2)
+  expect(await off.notes(off.second)).toEqual(["The waiting review did not start: the Review gate hook is off."])
+})
+
+test("a waiting review uses the newest delivery, and two waiting cards each get their own time", async () => {
+  const { calls, notes, tick, move, deliver, second, first } = await limited()
+  await move(first, "todo")
+  await deliver(first, "Changed src/three.ts")
+  await move(first, "review")
+  expect((await notes(first)).at(-1)).toContain("at about 2026-12-30 13:10 UTC")
+  await move(second, "todo")
+  await deliver(second, "Changed src/newer.ts")
+  await move(second, "review")
+  expect(await notes(second)).toEqual(["This review did not start: a newer delivery replaced this one.", expect.stringContaining("Review waiting.")])
+  await tick(60)
+  await tick(70)
+  expect(calls).toHaveLength(4)
+  expect(calls.slice(2).join()).toContain("src/three.ts")
+  expect(calls.slice(2).join()).toContain("src/newer.ts")
+  expect(calls.join()).not.toContain("src/late.ts")
+})
+
+test("a slot taken meanwhile moves the time in the same note; a refusal says what to do", async () => {
+  const { calls, notes, tick, store, agents, second } = await limited()
+  const key = "hookReservations:demo"
+  await store.set(key, [...await store.get(key) as object[], { agent: "Docs", delivery: "other", time: minutes(30) }])
+  await tick(60)
+  expect(calls).toHaveLength(2)
+  expect(await notes(second)).toEqual([expect.stringContaining("at about 2026-12-30 13:10 UTC")])
+  agents.allowed = async () => false
+  await tick(70)
+  await tick(71)
+  expect(calls).toHaveLength(2)
+  expect(await notes(second)).toEqual(["The waiting review did not start: permission denied. Move the card out of Review and back to try again."])
+})
+
+test("a crash while the note is written leaves one note and one review", async () => {
+  const f = await limited()
+  await f.move(f.second, "todo")
+  await f.deliver(f.second, "Changed src/crash.ts")
+  const set = f.store.set
+  let broken = true
+  f.store.set = async (key, value) => {
+    // The board write that carries the new note fails; the waiting record is already saved.
+    if (broken && key === "board.demo" && JSON.stringify(value).match(/Review waiting/g)?.length === 1 && JSON.stringify(value).includes("src/crash.ts") &&
+      ((await f.store.get("hookWaiting:demo")) as { delivery: string }[])[0]?.delivery !== undefined && JSON.stringify(value).includes("replaced this one")) {
+      broken = false
+      throw Error("storage unavailable")
+    }
+    await set(key, value)
+  }
+  await f.move(f.second, "review").catch(() => {})
+  expect(broken).toBe(false)
+  await f.tick(21)
+  expect((await f.notes(f.second)).filter(n => n.startsWith("Review waiting."))).toHaveLength(1)
+  await f.tick(60)
+  await f.tick(61)
+  expect(f.calls.filter(c => c.includes("src/crash.ts"))).toHaveLength(1)
 })

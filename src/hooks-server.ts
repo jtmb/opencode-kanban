@@ -8,6 +8,7 @@ import { acknowledgeHook, BoardConflict, read, saveHookSettings, write, type Que
 import { randomUUID } from "node:crypto"
 import { starters, dispatchStarter, retainReservations, type StarterHost, type Reservation } from "./hooks-starters"
 import { collectVerdict } from "./hooks-verdict"
+import { waitingReviews } from "./hooks-waiting"
 import { agentDispatcher } from "./hooks-agent"
 
 type Storage = Pick<HookHost, "get" | "set">
@@ -77,6 +78,7 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
       return queue
     }
   }
+  const waiting = waitingReviews(store, project, enqueue(project)!, changed)
   const engine = hookEngine({
     get: k => store.get(k), set: (k, v) => store.set(k, v),
     env: defaultEnv("Kanban hooks"),
@@ -132,7 +134,14 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
     starter: agents && (async (agent, board, event) => {
       const main = (await settings()).hooks.flatMap(h =>
         h.enabled ? h.actions.flatMap(a => a.type === "starter" && runsAsMain(a) ? [a.agent] : []) : [])
-      return dispatchStarter(store, project, agents, agent, board, event, main.includes(agent) ? main : [])
+      const result = await dispatchStarter(store, project, agents, agent, board, event, main.includes(agent) ? main : [])
+      if (agent !== "Reviewer") return result
+      if (result.reason === "hourly limit") {
+        const at = await waiting.hold(board, event.cardId, "from" in event ? event.from : "", agents.hourlyLimit)
+        return at ? { reason: `hourly limit; starts by itself at about ${at}` } : result
+      }
+      await waiting.settle(event.cardId, result)
+      return result
     }),
   }, project)
   // Lazy recovery: an RPC rejected by the project identity guard must not
@@ -163,6 +172,34 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
       processed = true
     }
   }
+  /** Starts the reviews the hourly limit stopped, through the queue like any other run: same checks, same history. */
+  async function startWaiting(now: number) {
+    for (const row of await waiting.list()) {
+      if (row.until > now) continue
+      const current = await read(store, project)
+      if (!current || current.error) return
+      const { hooks, grants, revision } = await settings()
+      const gate = hooks.find(h => h.id === "review-gate" && h.enabled)
+      if (current.board.cards.find(c => c.id === row.cardId)?.columnId !== "review") {
+        await waiting.finish(row, "The waiting review did not start: the card was no longer in Review.")
+        continue
+      }
+      if (!gate || !grants.includes("starter")) {
+        await waiting.finish(row, "The waiting review did not start: the Review gate hook is off.")
+        continue
+      }
+      let queued = false
+      await scheduleDue(store, project, (_, seen) => {
+        queued = true
+        return { seen, jobs: [{ id: randomUUID(), revision, hookId: gate.id, chain: [], cursor: 0,
+          event: { type: "card.moved", cardId: row.cardId, from: row.from, to: "review" } }] }
+      })
+      await drain()
+      // Still due means the run ended before the gate itself, so trying again each minute would not help.
+      const left = queued && (await waiting.list()).find(r => r.commentId === row.commentId && r.until <= now)
+      if (left) await waiting.settle(row.cardId, { reason: (await engine.history()).at(-1)?.reason })
+    }
+  }
   return {
     enqueue,
     tick: (now: number) => serial(async () => {
@@ -175,6 +212,7 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
         const kept = retainReservations(rows, current.board, now)
         if (kept.length !== rows.length) await store.set(key, kept)
       }
+      if (agents) await startWaiting(now)
       // The host may have finished while this location was unloaded. Never resend.
       const context = agents?.reviewContext
       if (context) {

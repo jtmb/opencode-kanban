@@ -18,6 +18,7 @@
 //   line) and with the search open. moremenu | viewmenu | filtermenu (and each with "narrow" after it): that menu open.
 //   hooksgrants | hooksallowed | hooksaddress: hook permissions before and after the webhook action is allowed, and with only the address allowed. Each scroll state fails unless the panel really moved (owner report, 2026-12-21).
 //   longnames<width>: a Swarm with a long project and machine name in a window that wide (for example longnames820).
+//   hookswaiting | detailwaiting: a review the hourly limit stopped, in the hook history and as the note on its card.
 //   Every capture fails when two things in the header row, or the tabs and the tools beside them, overlap.
 // KANBAN_TREE_DIR, when set, keeps each capture's drawn tree there.
 // Writes <state>-<theme>.png and fails unless the tree shows the state's expected text and no "Stopped drawing".
@@ -30,7 +31,7 @@ import { createRequire } from "node:module"
 const core = createRequire(import.meta.url)("../gui/lib/core.js")
 const output = resolve(process.argv[2])
 const extraStates = {
-  hookstest: ["hooks", "Unchecked:"], hookshistory: ["hooks", "73 ms"],
+  hookstest: ["hooks", "Unchecked:"], hookshistory: ["hooks", "73 ms"], hookswaiting: ["hooks", "starts by itself"],
   hooksgrants: ["load-grants", "Action off, and destination not allowed."], hooksallowed: ["load-grants", "Both allowed. Hooks can send here."], hooksaddress: ["load-grants", "Action off. This destination is allowed, but nothing is sent."], hooksweb: ["hooks", "HTTPS webhook"],
   hooksmain: ["hooks", "Main agent does Docs"], hooksmainnarrow: ["hooks", "Main agent does Docs"],
   hooks: ["hooks", "Review gate"], hooksnarrow: ["hooks", "Review gate"],
@@ -40,7 +41,7 @@ const extraStates = {
   settings: ["settings", "Export and import"], settingsnarrow: ["settings", "Export and import"],
   inbox: ["inbox", "No notifications"],
   create: ["new-card", "Estimate (minutes)"], find: ["find", "Search tasks"],
-  detail: [null, "Use the short headline"], detailnarrow: [null, "Use the short headline"],
+  detail: [null, "Use the short headline"], detailnarrow: [null, "Use the short headline"], detailwaiting: [null, "Review waiting."],
   detailscrolled: [null, "Comments"], settingsscrolled: ["settings", "Export and import"],
   detailerror: [null, "Could not load history"],
   detailloading: [null, "Loading comments and activity"],
@@ -229,8 +230,8 @@ try {
     let history = ""
     if (state.startsWith("detail")) {
       payload.commentCounts = JSON.stringify([[banner, 1]])
-      const discussion = core.addComment(board, banner, "Use the short headline", {
-        id: () => `sample-${++serial}`, now: () => "2026-12-10T10:05:00.000Z", actor: "Dana",
+      const discussion = core.addComment(board, banner, state === "detailwaiting" ? "Review waiting. This board has started 12 agents in the last hour, which is its limit. The review starts by itself at about 2026-12-10 11:05 UTC if the card is still in Review. Nobody needs to move the card." : "Use the short headline", {
+        id: () => `sample-${++serial}`, now: () => "2026-12-10T10:05:00.000Z", actor: state === "detailwaiting" ? "Kanban hooks" : "Dana",
       }).board
       const response = { version: 1, projectID: "demo", doc: JSON.stringify({ comments: discussion.comments, activity: [] }) }
       const result = state === "detailerror" ? "throw Error('Offline')" : state === "detailloading" ? "return new Promise(() => {})" : `return ${JSON.stringify(response)}`
@@ -258,9 +259,10 @@ try {
       hooks[1].enabled = true
       hooks[1].actions = [{ type: "move", column: "review" }, { type: "run-agent", agent: "Inspector", target: "new", prompt: "Check" }]
     }
-    if (state === "hookshistory") hooks.splice(1)
+    if (state === "hookshistory" || state === "hookswaiting") hooks.splice(1)
     const runs = hooks.length ? [{ hookId: "review-gate", status: "success", cardId: "sample-42", event: "card.moved",
       durationMs: 73, started: "2026-12-20T12:00:00Z", sessionID: "ses_example", tokens: 123 }] : []
+    if (state === "hookswaiting") Object.assign(runs[0], { status: "skipped", sessionID: undefined, tokens: undefined, reason: "hourly limit; starts by itself at about 2026-12-20 12:40 UTC" })
     const preview = { execution: "blocked", blockedActions: ["move"], missingGrants: [], runtimeChecks: ["kanban.run-agent"] }
     const hookResponse = state === "hookserror" ? "" : state === "hooksloading" ? 'if (method === "hooks") return new Promise(() => {});' :
       `if (method === "hooks") return JSON.parse(input.request).kind === "test" ? ${JSON.stringify({ result: JSON.stringify({ preview }) })} : ${JSON.stringify({ result: JSON.stringify({ revision: 1, hooks, runs, defaults: state !== "hooksempty", runners: true }) })};`
