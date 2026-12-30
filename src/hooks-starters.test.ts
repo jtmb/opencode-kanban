@@ -628,3 +628,30 @@ test("when a waiting card leaves Review the one behind it moves up, and the limi
   await tick(61)
   expect(calls).toHaveLength(3)
 })
+
+test("an added hook's new agent follows the Subagents settings, and a refusal costs no hourly slot", async () => {
+  const { open, create, agents, store } = fixture()
+  agents.hourlyLimit = 12
+  const sent: unknown[] = []
+  agents.send = async (agent, _text, linked, _bind, _parent, model) => {
+    sent.push([agent, linked, model])
+    return { sessionID: linked ?? "ses_new", messageID: "msg_new" }
+  }
+  let answer: Awaited<ReturnType<NonNullable<StarterHost["decide"]>>> = { ok: false, message: "Subagents are turned off for this chat." }
+  const asked: unknown[] = []
+  agents.decide = async (agent, parent) => { asked.push([agent, parent]); return answer }
+  await create()
+  const { hooks } = open()
+  await hooks.configure([{ id: "check", authorSession: "ses_author", enabled: true, trigger: { type: "card.moved", to: "review" },
+    conditions: [], actions: [{ type: "run-agent", agent: "Inspector", prompt: "Check", target: "new" }] }],
+    (await hooks.settings()).revision, ["run-agent"])
+  await open().move("review")
+  expect(sent).toEqual([])
+  expect((await open().hooks.history()).at(-1)?.reason).toBe("Subagents are turned off for this chat.")
+  expect(await store.get("hookReservations:demo") ?? []).toEqual([])
+  answer = { ok: true, model: { providerID: "p", id: "m", variant: "high" } }
+  await open().move("todo")
+  await open().move("review")
+  expect(sent).toEqual([["Inspector", undefined, { providerID: "p", id: "m", variant: "high" }]])
+  expect(asked).toEqual([["Inspector", "ses_author"], ["Inspector", "ses_author"]])
+})

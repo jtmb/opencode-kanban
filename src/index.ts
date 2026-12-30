@@ -22,6 +22,7 @@ import { readConfigFile } from "./sync/settings-store"
 import { OFF_STATUS } from "./sync/status"
 import { wakeProjectWorker } from "./sync/registry"
 import { serverHooks } from "./hooks-server"
+import { launchDecision } from "./launch-policy"
 import { hookTools, panelHooks } from "./hooks-tools"
 import { resolveRepoLocalRemote, startRepoLocalRuntime } from "./sync/repo-local-runtime"
 import { settingsHandlers, SettingsRefusal, type Approve, type SettingsPaths } from "./settings/handlers"
@@ -74,8 +75,8 @@ async function startPersistent(
   }
 }
 
-/** Test seams only: where the GitHub Sync settings live and how a checkout approval runs. */
-export type ServerOptions = { settings?: { paths?: SettingsPaths; approve?: Approve } }
+/** Test seams only: where the GitHub Sync settings live, how a checkout approval runs, how long to wait for a sibling plugin. */
+export type ServerOptions = { settings?: { paths?: SettingsPaths; approve?: Approve }; siblingWait?: number }
 
 export const defineServerPlugin = (activate = setupProjectSync, options: ServerOptions = {}) => Plugin.define({
   id: "opencode-kanban",
@@ -143,6 +144,8 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
         }
       } catch { /* the chat is gone */ }
     }
+    // Long enough for a sibling plugin to finish loading; after that an absent one is simply not installed.
+    const siblingsReadyBy = Date.now() + (options.siblingWait ?? 10_000)
     const hooks = serverHooks({
       get: store.get,
       set: (key, value) => Effect.runPromise(ctx.storage.set(key, JSON.parse(JSON.stringify(value)))),
@@ -192,13 +195,15 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
         const receipt = await Effect.runPromise(ctx.session.prompt({ sessionID, id, text }))
         if (receipt.sessionID !== sessionID || receipt.id !== id) throw new BoardError("Reviewer prompt ID mismatch.")
       },
-      async send(agent, text, linked, beforePrompt, source) {
+      decide: async (agent, source) =>
+        launchDecision(ctx.location.directory, agent, await owningChat(source), siblingsReadyBy),
+      async send(agent, text, linked, beforePrompt, source, model) {
         const parentID = linked ? undefined : await owningChat(source)
         const created = linked ? await Effect.runPromise(ctx.session.get({ sessionID: linked as SessionID }))
           : await Effect.runPromise(ctx.session.create({
           title: `Kanban | ${agent}`, location: { directory: ctx.location.directory }, ...(parentID && { parentID }),
-          agent: agent as NonNullable<Parameters<typeof ctx.session.create>[0]>["agent"],
-        }))
+          agent, ...(model && { model }),
+        } as Parameters<typeof ctx.session.create>[0]))
         if ((linked && created.id !== linked) || created.agent !== agent ||
           boardProjectKey(created.projectID, created.location.directory) !== projectKey ||
           !sameDirectory(created.location.directory, ctx.location.directory)) {

@@ -88,12 +88,22 @@ export function waitingReviews(store: Pick<HookHost, "get" | "set">, project: st
         if (until > now) await note(moved, waitingText(limit, until))
       }
     },
+    /** The Subagents settings refused this review: say so on the card, once per delivery, and correct it when it does start. */
+    async refusal(board: Board, cardId: string, result: { sessionID?: string; reason?: string; refused?: boolean }) {
+      const delivery = board.comments.filter(c => c.cardId === cardId && c.kind === "delivery").at(-1)
+      if (!delivery || !(result.refused || result.sessionID)) return
+      const row = { cardId, from: "", delivery: delivery.id, commentId: `${delivery.id}-refused`, until: 0 }
+      await note(row, result.refused
+        ? `The review did not start. ${result.reason} Change that under Subagents in the chat, or in Settings, Subagent defaults, then move the card out of Review and back.`
+        : `The review was refused by the Subagents settings at first and started at ${clock(Date.now())}.`, !!result.refused)
+    },
     /** The gate reached another outcome for this card, so nothing waits any more. */
     async settle(cardId: string, result: { sessionID?: string; reason?: string }) {
       const row = (await list()).find(r => r.cardId === cardId)
       if (row) await finish(row, result.sessionID ? `The review waited for the hourly limit and started at ${clock(Date.now())}.`
         : result.reason === "duplicate" ? "This delivery's review had already started, so it was not started again."
         : failure(result.reason))
+      return !!row
     },
   }
 }

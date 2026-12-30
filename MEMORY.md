@@ -82,3 +82,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Each hook chooses main agent or subagent](docs/memory/hook-runner-per-hook.md)
 - [/kanban_goal must call the host goal command](docs/memory/kanban-goal-calls-host-goal.md)
 - [A review stopped by the hourly limit waits](docs/memory/hook-limit-wait.md)
+- [Agents the board starts follow the Subagents settings](docs/memory/board-agents-follow-subagents-panel.md)

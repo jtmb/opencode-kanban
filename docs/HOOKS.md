@@ -93,6 +93,19 @@ main chat, when a subagent wrote it), so they do not add chats to the session
 list, and OpenCode gives that chat their reply. When that chat is gone or works
 in another folder, the agent gets a chat of its own.
 
+**Which model they use** is the owner's choice in the Subagents plugin
+(`orchestration-plugin`), when it is installed: this chat's agent choice, its
+Override all, then the project and server defaults, exactly as for the
+`subagent` tool. The board asks before it starts a new agent
+(`src/launch-policy.ts`), through an entry that plugin leaves in the server
+process for the same folder. Neither plugin needs the other: without an entry the
+host chooses the model. If the agent or all subagents are **off**, or a saved
+choice cannot be read or used, the agent is not started, no hourly slot is spent,
+and the reason is in History. For a review it is also in one comment on the card.
+Plugins of a folder load side by side, so in the first ten seconds the board waits
+for that entry before it concludes there is none. A `linked` chat keeps its own
+model, and **Max running** limits only what a chat starts itself.
+
 **Who does it** belongs to each hook that runs an agent, the default ones and any a
 user adds (action field `runner`: `main` or `subagent`; absent means `main` for the default
 Docs and Memories hooks, by owner decision 2026-12-30, and `subagent` for an added one). Set

@@ -9,6 +9,7 @@ import { emptyBoard, encodeBoard } from "./model"
 import { exportBoard } from "./board-transfer"
 import { boardIdentity, authorSlug, serverBoard, type BoardChanged } from "./server-board"
 import { KanbanRpc } from "./rpc"
+import { launchDecision } from "./launch-policy"
 import { applyRemote, read, setConfig, type ServerStore, type StoredBoard } from "./server-store"
 import { bindingKey, type SyncConfig } from "./sync/config"
 import { projectBoard } from "./sync/projection"
@@ -23,7 +24,7 @@ const plugin = defineServerPlugin((() => ({
   status: () => OFF_STATUS, now() {}, reload() {}, release() {},
   info: async () => ({}), preview: async () => ({ config: null, connected: false }),
   bind: async () => {}, disconnect: async () => {},
-})) as unknown as Parameters<typeof defineServerPlugin>[0])
+})) as unknown as Parameters<typeof defineServerPlugin>[0], { siblingWait: 0 })
 
 const worker = { sessionID: "ses_worker" as SessionID }
 const other = { sessionID: "ses_other" as SessionID }
@@ -431,6 +432,7 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
   const dispatch: string[] = []
   let idle: ((input: { sessionID: string; background: unknown[] }) => Effect.Effect<void>) | undefined
   const messages: unknown[] = []
+  const models: unknown[] = []
   type Context = Parameters<typeof plugin.effect>[0]
   const entries = new Map<string, StoredBoard>()
   const rpcContext = { error: (_name: string, message: string) => new Error(message) }
@@ -458,7 +460,8 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
       }),
       context: () => Effect.succeed(messages),
       synthetic: ({ sessionID, text }: { sessionID: string; text: string }) => Effect.sync(() => { dispatch.push(`notice:${sessionID}:${text}`) }),
-      create: ({ agent, parentID }: { agent: string; parentID?: string }) => Effect.sync(() => {
+      create: ({ agent, parentID, model }: { agent: string; parentID?: string; model?: unknown }) => Effect.sync(() => {
+        models.push(model)
         dispatch.push(`create:${agent}${parentID ? ` under ${parentID}` : ""}`)
         return { id: "ses_reviewer", agent, projectID, location: { directory } }
       }),
@@ -496,9 +499,83 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
     })) },
   } as unknown as Context
   await Effect.runPromise(Effect.scoped(plugin.effect(ctx)))
-  return { handlers, rpcContext, tools, entries, events, accesses, dispatch, messages,
+  return { handlers, rpcContext, tools, entries, events, accesses, dispatch, messages, models,
     idle: (sessionID = "ses_reviewer") => Effect.runPromise(idle!({ sessionID, background: [] })) }
 }
+
+// Owner, 2026-12-30: the panel said deepseek for Reviewer, the board started it on the chat's model.
+test("an agent the board starts uses the Subagents settings, and a refusal is on the card", async () => {
+  const key = Symbol.for("opencode-orchestration.launch-policies.v1")
+  const shared = globalThis as unknown as Record<symbol, Set<unknown> | undefined>
+  const model = { providerID: "opencode-go", id: "deepseek-v4.1-flash", variant: "high" }
+  const asked: unknown[] = []
+  let answer: unknown = { ok: false, message: "The Reviewer subagent is turned off for this chat." }
+  const entry = (directory: string, decide: (request: unknown) => Promise<unknown>) => ({ directory, decide })
+  shared[key] = new Set([
+    entry("/repos/project", async () => { throw Error("an older mount must not be asked") }),
+    entry("/repos/project", async (request) => { asked.push(request); return answer }),
+    entry("/repos/other", async () => { throw Error("another folder must not be asked") }),
+  ])
+  try {
+    const { tools, entries, models, dispatch } = await rpcFixture("one", "/repos/project", true)
+    const call = (name: string, input: {}) => run<{ cardID: string }>(tools.get(name)!.execute(input, worker))
+    const comments = () => JSON.parse(entries.get("board.one")!.doc).comments as { id: string; author: string; body: string }[]
+    const { cardID } = await call("create", { title: "Fixture" })
+    await call("comment", { cardID, body: "Changed src/example.ts", kind: "delivery" })
+    await call("move", { cardID, column: "Review" })
+    expect(dispatch.filter(d => /^(create|prompt)/.test(d))).toEqual([])
+    expect(comments()).toHaveLength(2)
+    expect(comments()[1]).toMatchObject({ author: "Kanban hooks" })
+    expect(comments()[1]!.body).toStartWith("The review did not start. The Reviewer subagent is turned off for this chat. Change that under Subagents")
+    // Refused again: still one note. A policy that breaks also refuses instead of using another model.
+    answer = Promise.reject(Error("storage unavailable"))
+    await call("move", { cardID, column: "Todo" })
+    await call("move", { cardID, column: "Review" })
+    expect(models).toEqual([])
+    expect(comments()).toHaveLength(2)
+    expect(comments()[1]!.body).toContain("storage unavailable")
+    // The refusals reserved nothing, so the same delivery starts once the owner allows it.
+    answer = { ok: true, model }
+    await call("move", { cardID, column: "Todo" })
+    await call("move", { cardID, column: "Review" })
+    expect(models).toEqual([model])
+    expect(asked.at(-1)).toMatchObject({ agent: "Reviewer" })
+    expect(comments()).toHaveLength(2)
+    expect(comments()[1]!.body).toContain("and started at")
+  } finally { delete shared[key] }
+})
+
+test("the owning chat is what the Subagents settings are asked about, and no settings plugin means no model", async () => {
+  const key = Symbol.for("opencode-orchestration.launch-policies.v1")
+  const shared = globalThis as unknown as Record<symbol, Set<unknown> | undefined>
+  const review = async () => {
+    const { tools, models, dispatch } = await rpcFixture("one", "/repos/worktree", true)
+    const call = (name: string, input: {}) => run<{ cardID: string }>(tools.get(name)!.execute(input, { sessionID: "ses_helper" as SessionID }))
+    const { cardID } = await call("create", { title: "Fixture" })
+    await call("comment", { cardID, body: "Changed src/example.ts", kind: "delivery" })
+    await call("move", { cardID, column: "Review" })
+    return { models, created: dispatch.filter(d => d.startsWith("create")) }
+  }
+  expect(await review()).toEqual({ models: [undefined], created: ["create:Reviewer under ses_worker"] })
+  const asked: unknown[] = []
+  shared[key] = new Set([{ directory: "/repos/worktree", decide: async (request: unknown) => { asked.push(request); return { ok: true } } }])
+  try {
+    expect((await review()).models).toEqual([undefined])
+    expect(asked).toEqual([{ agent: "Reviewer", sessionID: "ses_worker" }])
+  } finally { delete shared[key] }
+})
+
+test("work queued before a restart waits for the Subagents settings to load, not longer than the limit", async () => {
+  const key = Symbol.for("opencode-orchestration.launch-policies.v1")
+  const shared = globalThis as unknown as Record<symbol, Set<unknown> | undefined>
+  const model = { providerID: "p", id: "m" }
+  try {
+    setTimeout(() => { shared[key] = new Set([{ directory: "/late", decide: async () => ({ ok: true, model }) }]) }, 30)
+    expect(await launchDecision("/late", "Reviewer", undefined, Date.now() + 5000, 5)).toEqual({ ok: true, model })
+    delete shared[key]
+    expect(await launchDecision("/late", "Reviewer", undefined, Date.now() + 20, 5)).toEqual({ ok: true })
+  } finally { delete shared[key] }
+})
 
 for (const scenario of ["accept", "changes", "stale", "edited", "wrong agent", "wrong prompt", "ambiguous", "left review", "lost receipt", "truncated", "prior note", "closing line", "no evidence", "idle entry"]) {
   test(`Reviewer reply is bound to the current delivery: ${scenario}`, async () => {

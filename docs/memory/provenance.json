@@ -17,6 +17,27 @@
       "updated": "2026-12-02",
       "verified": "2026-12-19"
     },
+    "board-agents-follow-subagents-panel": {
+      "applied": "2026-12-30T23:35:30+00:00",
+      "note_sha256": "85bc1ecc680fb2633eaba83151dd50a6fcbd58687a95a4eabef56e2ea1df4fff",
+      "origin": "unknown",
+      "review": {
+        "basis": "unknown",
+        "recorded": "2026-12-30T23:35:30+00:00",
+        "reference": null
+      },
+      "sources": {
+        "docs/HOOKS.md": "fa9c09c83769fbd12fd099a16aac7cf965a8ec9c313846480dff2f9a66098d64",
+        "src/hooks-agent.ts": "7242143c3e72fb279569cd734d26622089d108338e2e5a709b2062d0e38cb563",
+        "src/hooks-starters.ts": "90150e5c6959972109bd86978672e00d07fef063367783804708a247b6ab6012",
+        "src/hooks-waiting.ts": "87abbe2a7440fedddfd09f4396abaa0e38af1ec2c78304c52ff0e0380edd466a",
+        "src/index.ts": "04de16c1937e6df9931c236c45e04a6d98a864866508aef8fa6366c77abd33eb",
+        "src/launch-policy.ts": "244145e8077c943d48844f4999d508dfa3f06c17812da6775a81925a4a4b116b",
+        "src/tools.test.ts": "393b33b368a09b7510c4b83863a1c8ad5a56e38154e91b966af4f5344455b6a8"
+      },
+      "updated": "2026-12-30",
+      "verified": "2026-12-30"
+    },
     "board-controls-two-rows": {
       "applied": "2026-12-23T01:41:38+00:00",
       "note_sha256": "22caecfd6fa2751b98b8ca12825679b226639799a09cfc8858c87ccc8a621dad",

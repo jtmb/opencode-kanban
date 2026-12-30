@@ -1,15 +1,18 @@
 import type { Hook, HookHost } from "./hooks-engine"
 import type { BoardEvent } from "./hooks-events"
 import type { Board, Comment } from "./model"
+import type { AgentModel, LaunchDecision } from "./launch-policy"
 import { createHash } from "node:crypto"
 import { starterDecision, type DeliveryContext, type StarterAgent } from "./hooks-policy"
 
 export interface StarterHost {
   allowed(agent: string, sessionID?: string, linked?: string): Promise<boolean>
+  /** What the owner's Subagents settings say about this agent under that chat. Absent: nothing to respect. */
+  decide?(agent: string, parent?: string): Promise<LaunchDecision>
   send(agent: string, text: string, linked?: string,
     beforePrompt?: (receipt: { sessionID: string; messageID: string }) => Promise<void>,
     /** The chat whose delivery started this agent: it runs as that chat's subagent. */
-    parent?: string): Promise<{ sessionID: string; messageID: string }>
+    parent?: string, model?: AgentModel): Promise<{ sessionID: string; messageID: string }>
   /** Gives the work to the main chat that owns the last of `sources`. Undefined, before anything is sent, when it cannot. */
   sendMain?(sources: string[], text: string, description: string, beforeSend: () => Promise<void>): Promise<string | undefined>
   reviewContext?(sessionID: string): ReturnType<Parameters<typeof import("./hooks-verdict").collectVerdict>[3]>
@@ -123,6 +126,9 @@ export async function dispatchStarter(store: Pick<HookHost, "get" | "set">, proj
   for (const source of sources) {
     if (!await host.allowed(agent, source)) return { reason: "permission denied" }
   }
+  // Before any reservation: a refusal costs no hourly slot, and the same delivery can start once the owner changes it.
+  const launch = await host.decide?.(agent, delivery.sessionID)
+  if (launch && !launch.ok) return { reason: launch.message, refused: true }
   const reservation: Reservation = { time: now, agent, delivery: identity }
   // A Reviewer has no side effects until beforePrompt succeeds. Persist
   // its dedupe key and binding together, never an unbound placeholder.
@@ -145,7 +151,7 @@ export async function dispatchStarter(store: Pick<HookHost, "get" | "set">, proj
       reservation.review = { ...binding, cardID: card.id }
       await store.set(key, [...reservations, reservation])
       bound = true
-    }, delivery.sessionID)
+    }, delivery.sessionID, launch?.model)
     return { sessionID: receipt.sessionID }
   } catch {
     if (agent === "Reviewer" && !bound) {

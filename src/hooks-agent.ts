@@ -54,9 +54,12 @@ export function agentDispatcher(store: Pick<HookHost, "get" | "set">, project: s
     // No main chat could take it: the named agent does it, when there is one.
     if (!action.agent.trim()) return { reason: "No main chat to give this to" }
     if (!await host.allowed(action.agent, hook.authorSession, linked?.sessionID)) return { reason: "permission denied" }
+    // A linked chat is the user's own and keeps its model; a new agent follows the Subagents settings.
+    const launch = linked ? undefined : await host.decide?.(action.agent, chats[0])
+    if (launch && !launch.ok) return { reason: launch.message }
     await store.set(key, [...rows, { ...row, agent: action.agent }])
     try {
-      const receipt = await host.send(action.agent, text, linked?.sessionID, undefined, linked ? undefined : chats[0])
+      const receipt = await host.send(action.agent, text, linked?.sessionID, undefined, linked ? undefined : chats[0], launch?.model)
       if (!receipt.sessionID || !receipt.messageID || (linked && linked.sessionID !== receipt.sessionID)) return uncertain
       await store.set(key, [...rows, { ...row, agent: action.agent, receipt: receipt.sessionID }])
       sessionID = receipt.sessionID

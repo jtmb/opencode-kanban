@@ -140,7 +140,8 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
         const at = await waiting.hold(board, event.cardId, "from" in event ? event.from : "", agents.hourlyLimit)
         return at ? { reason: `hourly limit; starts by itself at about ${at}` } : result
       }
-      await waiting.settle(event.cardId, result)
+      const told = await waiting.settle(event.cardId, result)
+      if (!(told && "refused" in result)) await waiting.refusal(board, event.cardId, result)
       return result
     }),
   }, project)
