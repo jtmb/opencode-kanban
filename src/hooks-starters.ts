@@ -7,7 +7,9 @@ import { starterDecision, type DeliveryContext, type StarterAgent } from "./hook
 export interface StarterHost {
   allowed(agent: string, sessionID?: string, linked?: string): Promise<boolean>
   send(agent: string, text: string, linked?: string,
-    beforePrompt?: (receipt: { sessionID: string; messageID: string }) => Promise<void>): Promise<{ sessionID: string; messageID: string }>
+    beforePrompt?: (receipt: { sessionID: string; messageID: string }) => Promise<void>,
+    /** The chat whose delivery started this agent: it runs as that chat's subagent. */
+    parent?: string): Promise<{ sessionID: string; messageID: string }>
   reviewContext?(sessionID: string): ReturnType<Parameters<typeof import("./hooks-verdict").collectVerdict>[3]>
   resumeReview?(sessionID: string, messageID: string, text: string): Promise<void>
   hourlyLimit: number
@@ -122,7 +124,7 @@ export async function dispatchStarter(store: Pick<HookHost, "get" | "set">, proj
       reservation.review = { ...binding, cardID: card.id }
       await store.set(key, [...reservations, reservation])
       bound = true
-    })
+    }, delivery.sessionID)
     return { sessionID: receipt.sessionID }
   } catch {
     if (agent === "Reviewer" && !bound) {

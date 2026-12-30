@@ -457,8 +457,8 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
         if (name === "experimental.idle") idle = callback
       }),
       context: () => Effect.succeed(messages),
-      create: ({ agent }: { agent: string }) => Effect.sync(() => {
-        dispatch.push(`create:${agent}`)
+      create: ({ agent, parentID }: { agent: string; parentID?: string }) => Effect.sync(() => {
+        dispatch.push(`create:${agent}${parentID ? ` under ${parentID}` : ""}`)
         return { id: "ses_reviewer", agent, projectID, location: { directory } }
       }),
       prompt: ({ sessionID, text, id = "msg_review" }: { sessionID: string; text: string; id?: string }) => Effect.sync(() => {
@@ -468,6 +468,7 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
       }),
       get: ({ sessionID }: { sessionID: string }) => Effect.succeed(sessionID === "ses_missing" ? undefined : {
       id: sessionID, ...(sessionID === "ses_reviewer" && { agent: "Reviewer" }),
+      ...(sessionID === "ses_helper" && { parentID: worker.sessionID }),
       projectID: sessionID.startsWith("ses_global_") ? "global" : sessionID === "ses_second" ? "two" : "one",
       title: "kanban | test", location: { directory:
         sessionID === "ses_reviewer" ? directory : sessionID === "ses_global_same" ? "D:\\Work\\One\\" :
@@ -568,6 +569,20 @@ for (const allowed of [true, false]) test(`Review starter respects host permissi
     expect(dispatch[2]).toContain("src/example.ts")
     expect(dispatch).toHaveLength(3)
   }
+})
+
+for (const [from, directory, parent] of [
+  ["the main chat", "/repos/worktree", worker.sessionID],
+  ["a subagent of it", "/repos/worktree", worker.sessionID],
+  ["a chat in another folder", "/repos/project", undefined],
+] as const) test(`A default hook's agent runs as a subagent of the delivering chat: ${from}`, async () => {
+  const { tools, dispatch } = await rpcFixture("one", directory, true)
+  const caller = from === "a subagent of it" ? { ...worker, sessionID: "ses_helper" as typeof worker.sessionID } : worker
+  const call = (name: string, input: {}) => run<{ cardID: string }>(tools.get(name)!.execute(input, caller))
+  const { cardID } = await call("create", { title: "Fixture" })
+  await call("comment", { cardID, body: "Changed src/example.ts", kind: "delivery" })
+  await call("move", { cardID, column: "Review" })
+  expect(dispatch.filter(line => line.startsWith("create:"))).toEqual([`create:Reviewer${parent ? ` under ${parent}` : ""}`])
 })
 
 test("boardImport keeps only authors whose session lookup returns the requested chat", async () => {

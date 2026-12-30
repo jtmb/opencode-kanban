@@ -131,6 +131,18 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
         boardProjectKey(session.projectID, session.location.directory) !== projectKey) throw new BoardError("Reviewer session mismatch.")
       return Effect.runPromise(ctx.session.context({ sessionID }))
     }
+    /** The main chat that owns a delivery, when a subagent can be placed under it: same project folder, still there. */
+    async function owningChat(source: string | undefined) {
+      try {
+        let id = source as SessionID | undefined
+        for (let depth = 0; id && depth < 8; depth++) {
+          const session = await Effect.runPromise(ctx.session.get({ sessionID: id }))
+          if (!session || !sameDirectory(session.location.directory, ctx.location.directory)) return
+          if (!session.parentID) return session.id
+          id = session.parentID
+        }
+      } catch { /* the chat is gone */ }
+    }
     const hooks = serverHooks({
       get: store.get,
       set: (key, value) => Effect.runPromise(ctx.storage.set(key, JSON.parse(JSON.stringify(value)))),
@@ -165,10 +177,11 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
         const receipt = await Effect.runPromise(ctx.session.prompt({ sessionID, id, text }))
         if (receipt.sessionID !== sessionID || receipt.id !== id) throw new BoardError("Reviewer prompt ID mismatch.")
       },
-      async send(agent, text, linked, beforePrompt) {
+      async send(agent, text, linked, beforePrompt, source) {
+        const parentID = linked ? undefined : await owningChat(source)
         const created = linked ? await Effect.runPromise(ctx.session.get({ sessionID: linked as SessionID }))
           : await Effect.runPromise(ctx.session.create({
-          title: `Kanban | ${agent}`, location: { directory: ctx.location.directory },
+          title: `Kanban | ${agent}`, location: { directory: ctx.location.directory }, ...(parentID && { parentID }),
           agent: agent as NonNullable<Parameters<typeof ctx.session.create>[0]>["agent"],
         }))
         if ((linked && created.id !== linked) || created.agent !== agent ||

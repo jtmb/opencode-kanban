@@ -54,7 +54,8 @@ settings; the server name is masked. A remote server or non-owner profile shows 
 Open **Hooks** on the board to see what happens when a card moves.
 Three removable rules are on from the start: Reviewer checks deliveries
 entering Review, while Memories and Docs handle qualifying maintenance
-batches. A verdict is a reply, not a move to Done.
+batches. A verdict is a reply, not a move to Done. They run as subagents of the
+chat that delivered the card and answer there.
 
 **Default hooks in new chats**, the switch at the top of Hooks, decides this
 for every board on this computer whose hooks you have not changed. It starts

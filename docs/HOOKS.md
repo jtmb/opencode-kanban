@@ -88,6 +88,11 @@ for the real agent, not as an agent that replaces it. Reviewer denies every tool
 lookups, skills and `kanban.list`/`kanban.get`. A global rule cannot widen that; a rule under
 `agents.Reviewer.permissions` can, because it is the user's explicit choice.
 
+These agents run as subagents of the chat that wrote the delivery comment (its
+main chat, when a subagent wrote it), so they do not add chats to the session
+list, and OpenCode gives that chat their reply. When that chat is gone or works
+in another folder, the agent gets a chat of its own.
+
 * **Review gate** runs Reviewer only on entry into Review, using the current
   delivery comment and changed paths. Post its verdict on that delivery.
   The first line must be the verdict, with evidence below. The same verdict

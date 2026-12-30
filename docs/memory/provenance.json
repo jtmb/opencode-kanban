@@ -75,20 +75,21 @@
       "verified": "2026-12-27"
     },
     "board-hook-defaults": {
-      "applied": "2026-12-30T05:33:44+00:00",
-      "note_sha256": "353be1a43e33fb86aff850c904a62948e79118b931ee8d70c6b064beba315cf0",
+      "applied": "2026-12-30T13:55:05+00:00",
+      "note_sha256": "d1743e8633b7a564d539b22fbfe30e22dfd34ecb4b0bb274177b1a1054533b59",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-30T05:33:44+00:00",
+        "recorded": "2026-12-30T13:55:05+00:00",
         "reference": "Owner request 2026-12-29, card my9ny4lx-b-m01n85; delivery my9p3v91-b-enggon approved in comment my9p6r46-e-zvbon1; source c4430fbd"
       },
       "sources": {
-        "docs/HOOKS.md": "1de2b5ca1e5abe54576c9b9f441d97c120d9c583353f8bbe2f9aa588848cb553",
+        "docs/HOOKS.md": "00cef058bd41a26d345538a88e392c470778bd5c9d2edd0c231fac43407cf226",
         "src/hooks-server.test.ts": "b6c5902b8b23ddd844af43a2202447454d50bfbe8e146c36eb578411b3aea532",
         "src/hooks-server.ts": "4b00774f0789db0371649f7fe25003a3c29a0ed8fde4593fe2c17e4c606f8536",
         "src/hooks-tools.ts": "0c29bb510e02a961eccdf401cc10fa81becdbd7b51bd2e67659a9d818ce6296d",
-        "src/tools.test.ts": "a018d16df6e101c0420cf86b29d7dd4e0e7bac195a2842e0ea1f96f4b4bad4ad"
+        "src/index.ts": "07667ea9c42e4e0ae92b28bae91d19201008a1156cdb44a874e08d0ffb70d72f",
+        "src/tools.test.ts": "e0bfb1ed31e5fe5495cc01ed3839fcb6669677fcffb4f5797a79e93ac30068e5"
       },
       "updated": "2026-12-30",
       "verified": "2026-12-30"
