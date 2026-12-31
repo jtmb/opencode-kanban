@@ -278,7 +278,10 @@
   one project that may take that board. An empty board takes the old one whole, with its hook settings, runs, queue and webhook receipt (these come along from an old board without cards too);
   a board with cards gets the missing ones through `applyImport(…, "merge")`. `carried:<id>` lists the earlier IDs, so
   a deleted card never returns, and a chat in this folder that still has an earlier ID is served by the current board.
-  The source is never written. A target with a GitHub Sync connection is skipped, and a connection is not copied.
+  The source is never written, and its
+  GitHub Sync connection is not copied. A board that cannot be taken yet (one of the two is unreadable, or the target is
+  connected to GitHub Sync) waits in `place:` and is tried at every start. The first commit is claimed only after its
+  board was taken.
 - **Migration.** On open, an absent or unmarked server board triggers a read of the old `{ server, directory }`
   Desktop store. If the old board has cards, `upload` installs the whole document only when the server key is
   absent. Otherwise, `importLegacy` adds only cards with new IDs and returns `{ imported, doc, version }`.

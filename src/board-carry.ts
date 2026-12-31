@@ -11,8 +11,11 @@ import type { GitRunner } from "./sync/repo-local"
 type ServerStore = { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void> }
 /** Everything besides the board that belongs to a project id. */
 const HOOK_KEYS = ["hooks", "hookRuns", "hookReservations", "hookWaiting", "hookWebhook"]
-/** The last project id a folder had, and the repository's first commit then (null outside a repository). */
-type Place = { id: string; root: string | null }
+/**
+ * The last project id a folder had, and the repository's first commit then (null outside a repository). `waiting` holds
+ * earlier ids whose board could not be taken yet; each start tries them again.
+ */
+type Place = { id: string; root: string | null; waiting?: string[] }
 
 /** The ids OpenCode makes from a repository address: 2.7.0 and later in lowercase, earlier as it is written. */
 export function addressIds(remote: string): string[] {
@@ -50,12 +53,22 @@ const carried = async (store: ServerStore, projectID: string) => {
  * this project, so its chats belong here even when it had no board.
  */
 export async function carryBoard(store: ServerStore, from: string, to: string, last: boolean, sure = true) {
-  const done = await exclusive(to, async () => {
+  // One lock for the board and its hook settings: another window of this project can save either meanwhile.
+  return exclusive(to, async () => {
+    if (!await takeBoard()) return false
+    for (const key of HOOK_KEYS) {
+      const saved = await store.get(`${key}:${from}`)
+      if (saved != null && await store.get(`${key}:${to}`) == null) await store.set(`${key}:${to}`, saved)
+    }
+    return true
+  })
+
+  async function takeBoard() {
     const [old, current, before] = [await read(store, from), await read(store, to), await carried(store, to)]
-    const related = before.includes(from) || (await carried(store, from)).includes(to)
+    const related = last && (before.includes(from) || (await carried(store, from)).includes(to))
     if (old?.error || current?.error || current?.sync?.config) return false
     // Taken at an earlier start: only what belongs to the hooks can still be missing.
-    if (related && !last) return before.includes(from)
+    if (!last && before.includes(from)) return true
     if (!old || (current && !old.board.cards.length)) {
       if ((old || sure) && !before.includes(from)) await store.set(carriedKey(to), [...before, from])
       return true
@@ -79,13 +92,7 @@ export async function carryBoard(store: ServerStore, from: string, to: string, l
     }
     if (!before.includes(from)) await store.set(carriedKey(to), [...before, from])
     return true
-  })
-  if (!done) return false
-  for (const key of HOOK_KEYS) {
-    const saved = await store.get(`${key}:${from}`)
-    if (saved != null && await store.get(`${key}:${to}`) == null) await store.set(`${key}:${to}`, saved)
   }
-  return true
 }
 
 /** Run once when a folder's board starts. Returns the earlier ids whose chats now belong to this board. */
@@ -99,22 +106,30 @@ export async function bringBoard(store: ServerStore, projectID: string, director
     const placeKey = `place:${pathKey(directory)}`
     const place = await store.get(placeKey) as Place | undefined
     // Another repository put in the same folder is another project.
-    const last = place && place.id !== projectID && (place.root === null || place.root === root) ? place.id : undefined
-    if (last) await carryBoard(store, last, projectID, true)
+    const same = place && (place.root === null || place.root === root) ? place : undefined
+    const last = same && same.id !== projectID ? same.id : undefined
+    const tried = new Map<string, boolean>()
+    if (last) tried.set(last, await carryBoard(store, last, projectID, true))
+    for (const id of same?.waiting ?? []) {
+      if (id !== projectID && !tried.has(id)) tried.set(id, await carryBoard(store, id, projectID, false))
+    }
     for (const id of addressIds(await ask("remote", "get-url", "origin"))) {
-      if (id !== projectID && id !== last) await carryBoard(store, id, projectID, false)
+      if (id !== projectID && !tried.has(id)) await carryBoard(store, id, projectID, false)
     }
     // Before the repository had a remote, its id was the first commit. A copy of the repository has the same one, so
     // the first project that uses or takes that board keeps it.
     if (root) {
       await exclusive(`firstCommit:${root}`, async () => {
         if (await store.get(`firstCommit:${root}`) != null) return
-        if (root === projectID || root === last || await carryBoard(store, root, projectID, false, false)) {
+        if (root === projectID || (tried.get(root) ?? await carryBoard(store, root, projectID, false, false))) {
           await store.set(`firstCommit:${root}`, projectID)
         }
       })
     }
-    if (place?.id !== projectID || place.root !== root) await store.set(placeKey, { id: projectID, root })
+    const waiting = [...tried].filter(([, taken]) => !taken).map(([id]) => id)
+    if (place?.id !== projectID || place.root !== root || (place.waiting ?? []).join() !== waiting.join()) {
+      await store.set(placeKey, { id: projectID, root, ...(waiting.length && { waiting }) })
+    }
   } catch {
     // No Git, or a folder that is gone: the board opens as before, and the next start tries again.
   }

@@ -18,3 +18,5 @@
   board never replaces it.
 - **An empty old board still counts:** its hook settings and receipt come along even without cards. A first-commit board is
   claimed only after it was really taken.
+- **A refusal is remembered:** an earlier ID whose board could not be taken waits in the folder's `place:` record and is tried
+  at every start. Moving on without that note would lose the only pointer to it.

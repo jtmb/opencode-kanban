@@ -3,7 +3,7 @@ import { createHash } from "node:crypto"
 import { addressIds, bringBoard } from "./board-carry"
 import { createCard, defaultEnv } from "./board"
 import { emptyBoard, encodeBoard } from "./model"
-import { read } from "./server-store"
+import { exclusive, read } from "./server-store"
 
 const sha = (value: string) => createHash("sha1").update(value).digest("hex")
 const ROOT = "a".repeat(40), OTHER_ROOT = "b".repeat(40), DIR = "/work/62R3D"
@@ -199,4 +199,55 @@ test("a project that could not take the first-commit board does not claim it", a
   await bringBoard(store, LOWER, DIR, repo(remote))
   expect(await titles(LOWER)).toEqual(["first"])
   expect(data.get(`firstCommit:${ROOT}`)).toBe(LOWER)
+})
+
+test("a refused board is tried again later, whichever id it is under, also after another id change", async () => {
+  const unknown = "c".repeat(40), renamed = sha("git-remote:github.com/jtmb/renamed")
+  for (const from of [ROOT, unknown]) for (const again of [LOWER, renamed]) {
+    const { store, data, board, titles } = setup()
+    board(from, "first")
+    data.set(`place:${DIR}`, { id: from, root: ROOT })
+    data.set(`board.${LOWER}`, { doc: "broken", version: 2 })
+    await bringBoard(store, LOWER, DIR, repo(remote))
+    expect(data.has(`firstCommit:${ROOT}`)).toBe(false)
+    board(LOWER, "since")
+    await bringBoard(store, again, DIR, repo(again === LOWER ? remote : "https://github.com/jtmb/renamed"))
+    expect(await titles(again)).toEqual(["first", "since"])
+    if (from === ROOT) expect(data.get(`firstCommit:${ROOT}`)).toBe(again)
+    // Taken now, so nothing waits and a deleted card stays deleted.
+    expect(data.get(`place:${DIR}`)).toEqual({ id: again, root: ROOT })
+  }
+})
+
+test("going back to an earlier id while the newer board is unreadable gets its cards once it can be read", async () => {
+  const { store, data, board, titles } = setup()
+  const renamed = sha("git-remote:github.com/jtmb/renamed"), other = repo("https://github.com/jtmb/renamed")
+  board(LOWER, "one")
+  await bringBoard(store, LOWER, DIR, repo(remote))
+  await bringBoard(store, renamed, DIR, other)
+  const saved = (await read(store, renamed))!
+  const more = createCard(saved.board, { title: "two", columnId: "todo" }, defaultEnv()).board
+  data.set(`board.${renamed}`, { doc: "broken", version: 20 })
+  await bringBoard(store, LOWER, DIR, repo(remote))
+  expect(await titles(LOWER)).toEqual(["one"])
+  data.set(`board.${renamed}`, { doc: encodeBoard(more), version: 21 })
+  await bringBoard(store, LOWER, DIR, repo(remote))
+  expect(await titles(LOWER)).toEqual(["one", "two"])
+})
+
+test("hook settings saved while the old ones are copied win", async () => {
+  const { store, data } = setup()
+  data.set(`hooks:${UPPER}`, { revision: 3 })
+  let save: Promise<unknown> | undefined
+  const get = async (key: string) => {
+    const value = await store.get(key)
+    if (key === `hooks:${LOWER}` && !save) {
+      save = exclusive(LOWER, () => store.set(key, { revision: 9 }))
+      await new Promise((resolve) => setTimeout(resolve, 5))
+    }
+    return value
+  }
+  await bringBoard({ ...store, get }, LOWER, DIR, repo(remote))
+  await save
+  expect(data.get(`hooks:${LOWER}`)).toEqual({ revision: 9 })
 })
