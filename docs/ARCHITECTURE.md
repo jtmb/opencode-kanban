@@ -275,13 +275,13 @@
   in lowercase since 2.7.0. The earlier ID comes from three places: `place:<directory>`, which holds the ID and first
   commit the folder had last time (used only while the first commit is the same); the `origin` address in both
   spellings; and the first commit. Copies of a repository share the first commit, so `firstCommit:<commit>` names the
-  one project that may take that board. An empty board takes the old one whole, with its hook settings, runs, queue and webhook receipt (these come along from an old board without cards too);
-  a board with cards gets the missing ones through `applyImport(…, "merge")`. `carried:<id>` lists the earlier IDs, so
-  a deleted card never returns, and a chat in this folder that still has an earlier ID is served by the current board.
-  The source is never written, and its
-  GitHub Sync connection is not copied. A board that cannot be taken yet (one of the two is unreadable, or the target is
-  connected to GitHub Sync) waits in `place:` and is tried at every start. The first commit is claimed only after its
-  board was taken.
+  one project that may take that board; it is written only when nothing was refused. An empty board takes the old one
+  whole, hook queue included; a board with cards gets the missing ones through `applyImport(…, "merge")`. Hook settings,
+  runs and webhook receipt come along too, also from an old board without cards. `carried:<id>` lists the earlier IDs, so a
+  deleted card never returns, and a chat in this folder that still has an earlier ID is served by the current board.
+  The source is never written, and its GitHub Sync connection is not copied. A board cannot be taken while one of the
+  two is unreadable or the target is connected to GitHub Sync. Every start tries again: the folder's last ID waits in
+  `place:` for that, and the other two are derived anew.
 - **Migration.** On open, an absent or unmarked server board triggers a read of the old `{ server, directory }`
   Desktop store. If the old board has cards, `upload` installs the whole document only when the server key is
   absent. Otherwise, `importLegacy` adds only cards with new IDs and returns `{ imported, doc, version }`.

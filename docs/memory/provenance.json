@@ -1292,12 +1292,12 @@
       "verified": "2026-12-08"
     },
     "project-id-change-carries-board": {
-      "applied": "2026-12-31T01:24:54+00:00",
-      "note_sha256": "497ff34df967466ab4a77c9bcb3a973b3c2a5ce074f28f8c3b91c3d89434203b",
+      "applied": "2026-12-31T01:34:37+00:00",
+      "note_sha256": "cdd8f3cbac21b9a7014c47604bff166556c503b96bf77b5fb9c140692c91e4e8",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-31T01:24:54+00:00",
+        "recorded": "2026-12-31T01:34:37+00:00",
         "reference": null
       },
       "sources": {
