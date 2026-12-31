@@ -13,3 +13,6 @@
   one project may take a first-commit board, because copies of a repository share that commit.
 - **Both boards have cards:** the old cards are added once and nothing present changes. The old copy is never written.
 - **An empty board is a warning, not proof of loss:** look for other `board.*` keys before any write.
+- **Everything keyed by the ID comes along:** hook settings, runs, reservations, waiting reviews and the webhook receipt, and chats
+  that still report the earlier ID, Reviewer chats included. Carrying raises the board's version, so an equal or older earlier
+  board never replaces it.

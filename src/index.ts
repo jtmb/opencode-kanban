@@ -137,7 +137,7 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
       const session = await Effect.runPromise(ctx.session.get({ sessionID }))
       if (session.id !== sessionID || session.agent !== "Reviewer" ||
         !sameDirectory(session.location.directory, ctx.location.directory) ||
-        boardProjectKey(session.projectID, session.location.directory) !== projectKey) throw new BoardError("Reviewer session mismatch.")
+        currentKey(boardProjectKey(session.projectID, session.location.directory), session.location.directory) !== projectKey) throw new BoardError("Reviewer session mismatch.")
       return Effect.runPromise(ctx.session.context({ sessionID }))
     }
     /** The main chat that owns a delivery, when a subagent can be placed under it: same project folder, still there. */
@@ -213,7 +213,7 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
           agent, ...(model && { model }),
         } as Parameters<typeof ctx.session.create>[0]))
         if ((linked && created.id !== linked) || created.agent !== agent ||
-          boardProjectKey(created.projectID, created.location.directory) !== projectKey ||
+          currentKey(boardProjectKey(created.projectID, created.location.directory), created.location.directory) !== projectKey ||
           !sameDirectory(created.location.directory, ctx.location.directory)) {
           throw new BoardError("The hook session did not match the requested agent and project.")
         }

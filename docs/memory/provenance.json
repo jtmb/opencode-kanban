@@ -1292,19 +1292,19 @@
       "verified": "2026-12-08"
     },
     "project-id-change-carries-board": {
-      "applied": "2026-12-31T00:23:50+00:00",
-      "note_sha256": "acbb45c6f1686e2813ca2526b55149a1f369093870bedb5af94619877a7d3857",
+      "applied": "2026-12-31T01:00:24+00:00",
+      "note_sha256": "6e18c6d8a045010c929ce856b1285e9b1e87e0d12d53948b24d10ead48c79132",
       "origin": "unknown",
       "review": {
         "basis": "unknown",
-        "recorded": "2026-12-31T00:23:50+00:00",
+        "recorded": "2026-12-31T01:00:24+00:00",
         "reference": null
       },
       "sources": {
-        "docs/ARCHITECTURE.md": "08d6f120ab638870ee574f74eacb8f4a50248e28d8f889e7c46c3d5ed928b082",
-        "src/board-carry.test.ts": "17bb4f0b588788b09d6edb14d07995a9dd0b76f67697a4573ee32ae3dbb65e31",
-        "src/board-carry.ts": "7f6411e20c982566a9cd42e0f9c56dcc43819422ce47006745848bbe998e0580",
-        "src/index.ts": "d526b31ba799c9674cd4898802d91e7f6480f653624efa34c12f2294aa4ce3a5",
+        "docs/ARCHITECTURE.md": "05c8c1dd314fd3ad814ec3fa1b8b0539546187ec9efa3096304f365d29ab0a11",
+        "src/board-carry.test.ts": "b7dae53416bdbd73185bbce39ca046997652402596945fba665a8bb4dae98d18",
+        "src/board-carry.ts": "794d379ab6e3c770ebc58dcec4e54f62b2353e2ddd051820874888ab3f3db734",
+        "src/index.ts": "bd27a1bb9d540afd6f39ac22733aabf38a7d799a6dcf93571df7a27107db7b3a",
         "src/tools.ts": "6e212701a4b15193a1acc1d7ee04faa53b0ed22ed154c48d129eee17d539613a"
       },
       "updated": "2026-12-30",

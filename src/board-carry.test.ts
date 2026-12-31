@@ -68,7 +68,7 @@ test("cards made on the new board stay, the old ones join once, and a deleted ca
 test("a board from before the remote was added joins, but only one project takes it", async () => {
   const { store, board, titles } = setup()
   board(ROOT, "first")
-  expect(await bringBoard(store, LOWER, DIR, repo(remote))).toEqual([ROOT])
+  expect(await bringBoard(store, LOWER, DIR, repo(remote))).toEqual([UPPER, ROOT])
   expect(await titles(LOWER)).toEqual(["first"])
   const fork = sha("git-remote:github.com/else/fork")
   expect(await bringBoard(store, fork, "/work/fork", repo("https://github.com/else/fork"))).toEqual([])
@@ -124,4 +124,40 @@ test("a board shared through GitHub Sync, an unreadable one and a missing Git ch
   data.delete(`board.${LOWER}`)
   expect(await bringBoard(store, LOWER, DIR, async () => { throw Error("no git") })).toEqual([])
   expect(data.has(`board.${LOWER}`)).toBe(false)
+})
+
+test("boards that share some cards: the missing old cards still join", async () => {
+  const { store, data, board, titles } = setup()
+  board(UPPER, "shared", "only old")
+  const old = (await read(store, UPPER))!.board
+  const partial = createCard({ ...old, cards: old.cards.filter((card) => card.title === "shared") }, { title: "new", columnId: "todo" }, defaultEnv()).board
+  data.set(`board.${LOWER}`, { doc: encodeBoard(partial), version: 3 })
+  await bringBoard(store, LOWER, DIR, repo(remote))
+  expect(await titles(LOWER)).toEqual(["new", "only old", "shared"])
+})
+
+test("a webhook already sent for the old board is not sent again: its receipt comes along", async () => {
+  const { store, data, board } = setup()
+  board(UPPER, "one")
+  data.set(`hookWebhook:${UPPER}`, { id: "job", outcome: "sent" })
+  await bringBoard(store, LOWER, DIR, repo(remote))
+  expect(data.get(`hookWebhook:${LOWER}`)).toEqual({ id: "job", outcome: "sent" })
+})
+
+test("a start that stopped before it noted the folder's new id does not undo edits made since", async () => {
+  const { store, data, board, titles } = setup()
+  board(UPPER, "one")
+  data.set(`place:${DIR}`, { id: UPPER, root: ROOT })
+  await bringBoard(store, LOWER, DIR, repo(remote))
+  const saved = (await read(store, LOWER))!
+  const more = createCard(saved.board, { title: "two", columnId: "todo" }, defaultEnv()).board
+  data.set(`board.${LOWER}`, { doc: encodeBoard(more), version: saved.version + 1 })
+  data.set(`place:${DIR}`, { id: UPPER, root: ROOT })
+  await bringBoard(store, LOWER, DIR, repo(remote))
+  expect(await titles(LOWER)).toEqual(["one", "two"])
+})
+
+test("a chat with the earlier id belongs to this board also when there was no board yet", async () => {
+  const { store } = setup()
+  expect(await bringBoard(store, LOWER, DIR, repo(remote))).toEqual([UPPER])
 })

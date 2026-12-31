@@ -275,7 +275,7 @@
   in lowercase since 2.7.0. The earlier ID comes from three places: `place:<directory>`, which holds the ID and first
   commit the folder had last time (used only while the first commit is the same); the `origin` address in both
   spellings; and the first commit. Copies of a repository share the first commit, so `firstCommit:<commit>` names the
-  one project that may take that board. An empty board takes the old one whole, with its hook settings, runs and queue;
+  one project that may take that board. An empty board takes the old one whole, with its hook settings, runs, queue and webhook receipt;
   a board with cards gets the missing ones through `applyImport(…, "merge")`. `carried:<id>` lists the earlier IDs, so
   a deleted card never returns, and a chat in this folder that still has an earlier ID is served by the current board.
   The source is never written. A target with a GitHub Sync connection is skipped, and a connection is not copied.

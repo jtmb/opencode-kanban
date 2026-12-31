@@ -522,6 +522,22 @@ test("a project whose id changed opens with its board, also for a chat that stil
   expect(await Effect.runPromise(handlers.read({ sessionID: worker.sessionID }, rpcContext))).toMatchObject({ projectID: "new" })
 })
 
+test("a Reviewer chat that still has the earlier project id gives its verdict on the current board", async () => {
+  const entries = new Map<string, StoredBoard>()
+  entries.set("place:/repos/worktree", { id: "one", root: null } as never)
+  entries.set("board.one", { doc: encodeBoard(createCard(emptyBoard(), { title: "Old", columnId: "todo" }, defaultEnv()).board), version: 1 })
+  const moved = defineServerPlugin(inert, { siblingWait: 0, git: async () => ({ code: 128, stdout: "", stderr: "" }) })
+  const { tools, idle, messages } = await rpcFixture("new", "/repos/worktree", true, moved, entries)
+  const call = (name: string, input: {}) => run<{ cardID: string }>(tools.get(name)!.execute(input, worker))
+  const { cardID } = await call("create", { title: "Fixture" })
+  await call("comment", { cardID, body: "Changed src/example.ts", kind: "delivery" })
+  await call("move", { cardID, column: "Review" })
+  messages.push({ type: "assistant", agent: "Reviewer", finish: "stop", time: { completed: 123 }, content: [{ type: "text", text: "ACCEPT\nChecked src/example.ts" }] })
+  await idle() // the host still reports this chat under project "one"
+  const comments = JSON.parse(entries.get("board.new")!.doc).comments as { body: string }[]
+  expect(comments.map((comment) => comment.body)).toContain("ACCEPT\nChecked src/example.ts")
+})
+
 // Owner, 2026-12-30: the panel said deepseek for Reviewer, the board started it on the chat's model.
 test("an agent the board starts uses the Subagents settings, and a refusal is on the card", async () => {
   const key = Symbol.for("opencode-orchestration.launch-policies.v1")

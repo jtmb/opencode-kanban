@@ -10,7 +10,7 @@ import type { GitRunner } from "./sync/repo-local"
 
 type ServerStore = { get(key: string): Promise<unknown>; set(key: string, value: unknown): Promise<void> }
 /** Everything besides the board that belongs to a project id. */
-const HOOK_KEYS = ["hooks", "hookRuns", "hookReservations", "hookWaiting"]
+const HOOK_KEYS = ["hooks", "hookRuns", "hookReservations", "hookWaiting", "hookWebhook"]
 /** The last project id a folder had, and the repository's first commit then (null outside a repository). */
 type Place = { id: string; root: string | null }
 
@@ -44,20 +44,27 @@ const carried = async (store: ServerStore, projectID: string) => {
 /**
  * Brings the board saved under `from` to `to`. An empty or absent board takes it whole; a board that already has other
  * cards gets the missing ones, once. `last` says `from` was this folder's id until now, so after a switch back and
- * forth the board used last wins. A board connected to GitHub Sync is never changed.
+ * forth the board used last wins. A board connected to GitHub Sync is never changed. `sure` says `from` can only be
+ * this project, so its chats belong here even when it had no board.
  */
-export async function carryBoard(store: ServerStore, from: string, to: string, last: boolean) {
+export async function carryBoard(store: ServerStore, from: string, to: string, last: boolean, sure = true) {
   const done = await exclusive(to, async () => {
     const [old, current, before] = [await read(store, from), await read(store, to), await carried(store, to)]
     const related = before.includes(from) || (await carried(store, from)).includes(to)
-    if (!old || old.error || !old.board.cards.length || current?.error || current?.sync?.config || (related && !last)) return false
+    if (old?.error || current?.error || current?.sync?.config || (related && !last)) return false
+    if (!old?.board.cards.length) {
+      if (sure && !before.includes(from)) await store.set(carriedKey(to), [...before, from])
+      return false
+    }
+    // Carrying raises the version, so an older one here means an earlier start already did it.
+    if (related && current && old.version <= current.version) return true
     const have = new Set(current?.board.cards.map((card) => card.id))
     const whole = related || !have.size
-    if (whole || !old.board.cards.some((card) => have.has(card.id))) {
+    if (whole || old.board.cards.some((card) => !have.has(card.id))) {
       const hooksHere = await store.get(`hooks:${to}`) != null
       const next: StoredBoard = {
         doc: whole ? old.doc : encodeBoard(applyImport(current!.board, old.board, "merge")),
-        version: current ? Math.max(current.version, old.version) + 1 : old.version,
+        version: Math.max(current?.version ?? 0, old.version) + 1,
         ...((whole ? old : current!).legacyImported && { legacyImported: true }),
         ...(whole ? old.hookDue && { hookDue: old.hookDue } : current!.hookDue && { hookDue: current!.hookDue }),
         // A queued job names a revision of the hook settings, so it only comes with them.
@@ -97,7 +104,7 @@ export async function bringBoard(store: ServerStore, projectID: string, director
     if (root) {
       const owner = await store.get(`firstCommit:${root}`)
       if (owner == null) await store.set(`firstCommit:${root}`, projectID)
-      if (owner == null && root !== projectID && root !== last) await carryBoard(store, root, projectID, false)
+      if (owner == null && root !== projectID && root !== last) await carryBoard(store, root, projectID, false, false)
     }
     if (place?.id !== projectID || place.root !== root) await store.set(placeKey, { id: projectID, root })
   } catch {
