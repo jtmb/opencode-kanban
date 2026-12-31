@@ -16,3 +16,5 @@
 - **Everything keyed by the ID comes along:** hook settings, runs, reservations, waiting reviews and the webhook receipt, and chats
   that still report the earlier ID, Reviewer chats included. Carrying raises the board's version, so an equal or older earlier
   board never replaces it.
+- **An empty old board still counts:** its hook settings and receipt come along even without cards. A first-commit board is
+  claimed only after it was really taken.

@@ -161,3 +161,42 @@ test("a chat with the earlier id belongs to this board also when there was no bo
   const { store } = setup()
   expect(await bringBoard(store, LOWER, DIR, repo(remote))).toEqual([UPPER])
 })
+
+test("an old board without cards still brings its hook settings and webhook receipt, also after a second start", async () => {
+  for (const there of [false, true]) {
+    const { store, data, board, titles } = setup()
+    board(UPPER)
+    if (there) board(LOWER, "new")
+    const hooks = { revision: 3, hooks: [], grants: [], destinations: ["https://example.org/hook"] }
+    data.set(`hooks:${UPPER}`, hooks)
+    data.set(`hookWebhook:${UPPER}`, { id: "job", outcome: "sent" })
+    for (let start = 0; start < 2; start++) {
+      await bringBoard(store, LOWER, DIR, repo(remote))
+      expect(data.get(`hooks:${LOWER}`)).toEqual(hooks)
+      expect(data.get(`hookWebhook:${LOWER}`)).toEqual({ id: "job", outcome: "sent" })
+      expect(await titles(LOWER)).toEqual(there ? ["new"] : [])
+    }
+  }
+})
+
+test("hook settings come along when there was never a board, and never replace newer ones", async () => {
+  const { store, data } = setup()
+  data.set(`hooks:${UPPER}`, { revision: 3 })
+  await bringBoard(store, LOWER, DIR, repo(remote))
+  expect(data.get(`hooks:${LOWER}`)).toEqual({ revision: 3 })
+  data.set(`hooks:${LOWER}`, { revision: 4 })
+  await bringBoard(store, LOWER, DIR, repo(remote))
+  expect(data.get(`hooks:${LOWER}`)).toEqual({ revision: 4 })
+})
+
+test("a project that could not take the first-commit board does not claim it", async () => {
+  const { store, data, board, titles } = setup()
+  board(ROOT, "first")
+  data.set(`board.${LOWER}`, { doc: "broken", version: 2 })
+  await bringBoard(store, LOWER, DIR, repo(remote))
+  expect(data.has(`firstCommit:${ROOT}`)).toBe(false)
+  data.delete(`board.${LOWER}`)
+  await bringBoard(store, LOWER, DIR, repo(remote))
+  expect(await titles(LOWER)).toEqual(["first"])
+  expect(data.get(`firstCommit:${ROOT}`)).toBe(LOWER)
+})

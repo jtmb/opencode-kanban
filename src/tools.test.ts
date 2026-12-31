@@ -464,7 +464,7 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
       create: ({ agent, parentID, model }: { agent: string; parentID?: string; model?: unknown }) => Effect.sync(() => {
         models.push(model)
         dispatch.push(`create:${agent}${parentID ? ` under ${parentID}` : ""}`)
-        return { id: "ses_reviewer", agent, projectID, location: { directory } }
+        return { id: "ses_reviewer", agent, projectID: "one", location: { directory } }
       }),
       prompt: ({ sessionID, text, id = "msg_review" }: { sessionID: string; text: string; id?: string }) => Effect.sync(() => {
         dispatch.push(`prompt:${sessionID}:${text}`)

@@ -42,6 +42,8 @@ const carried = async (store: ServerStore, projectID: string) => {
 }
 
 /**
+ * Returns false when nothing could be taken: an unreadable board, or a target connected to GitHub Sync.
+ *
  * Brings the board saved under `from` to `to`. An empty or absent board takes it whole; a board that already has other
  * cards gets the missing ones, once. `last` says `from` was this folder's id until now, so after a switch back and
  * forth the board used last wins. A board connected to GitHub Sync is never changed. `sure` says `from` can only be
@@ -51,10 +53,12 @@ export async function carryBoard(store: ServerStore, from: string, to: string, l
   const done = await exclusive(to, async () => {
     const [old, current, before] = [await read(store, from), await read(store, to), await carried(store, to)]
     const related = before.includes(from) || (await carried(store, from)).includes(to)
-    if (old?.error || current?.error || current?.sync?.config || (related && !last)) return false
-    if (!old?.board.cards.length) {
-      if (sure && !before.includes(from)) await store.set(carriedKey(to), [...before, from])
-      return false
+    if (old?.error || current?.error || current?.sync?.config) return false
+    // Taken at an earlier start: only what belongs to the hooks can still be missing.
+    if (related && !last) return before.includes(from)
+    if (!old || (current && !old.board.cards.length)) {
+      if ((old || sure) && !before.includes(from)) await store.set(carriedKey(to), [...before, from])
+      return true
     }
     // Carrying raises the version, so an older one here means an earlier start already did it.
     if (related && current && old.version <= current.version) return true
@@ -76,11 +80,12 @@ export async function carryBoard(store: ServerStore, from: string, to: string, l
     if (!before.includes(from)) await store.set(carriedKey(to), [...before, from])
     return true
   })
-  if (!done) return
+  if (!done) return false
   for (const key of HOOK_KEYS) {
     const saved = await store.get(`${key}:${from}`)
     if (saved != null && await store.get(`${key}:${to}`) == null) await store.set(`${key}:${to}`, saved)
   }
+  return true
 }
 
 /** Run once when a folder's board starts. Returns the earlier ids whose chats now belong to this board. */
@@ -102,9 +107,12 @@ export async function bringBoard(store: ServerStore, projectID: string, director
     // Before the repository had a remote, its id was the first commit. A copy of the repository has the same one, so
     // the first project that uses or takes that board keeps it.
     if (root) {
-      const owner = await store.get(`firstCommit:${root}`)
-      if (owner == null) await store.set(`firstCommit:${root}`, projectID)
-      if (owner == null && root !== projectID && root !== last) await carryBoard(store, root, projectID, false, false)
+      await exclusive(`firstCommit:${root}`, async () => {
+        if (await store.get(`firstCommit:${root}`) != null) return
+        if (root === projectID || root === last || await carryBoard(store, root, projectID, false, false)) {
+          await store.set(`firstCommit:${root}`, projectID)
+        }
+      })
     }
     if (place?.id !== projectID || place.root !== root) await store.set(placeKey, { id: projectID, root })
   } catch {
