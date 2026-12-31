@@ -13,7 +13,11 @@ import { boardIdentity, type BoardIdentity, type ServerBoard } from "./server-bo
 
 type Host = Pick<Parameters<Plugin.Plugin["effect"]>[0], "session" | "permission">
 export type SessionID = Parameters<Host["session"]["get"]>[0]["sessionID"]
-type ToolHost = { session: Pick<Host["session"], "get">; permission: Pick<Host["permission"], "assert"> }
+type ToolHost = {
+  session: Pick<Host["session"], "get">; permission: Pick<Host["permission"], "assert">
+  /** The board key now, for a chat that still carries its project's earlier id (board-carry.ts). */
+  currentKey?: (key: string, directory: string) => string
+}
 type ToolIdentity = BoardIdentity & { sessionID: SessionID; directory?: string }
 
 /**
@@ -177,7 +181,10 @@ export function projectTool(host: ToolHost) {
       execute(input: S.Struct<F>["Type"], { sessionID }: { sessionID: SessionID }) {
         return host.session.get({ sessionID }).pipe(
           Effect.mapError((error) => new Tool.Error({ message: message(error) })),
-          Effect.flatMap((session) => promise(async () => ({ ...boardIdentity(session, sessionID), directory: session.location?.directory }))),
+          Effect.flatMap((session) => promise(async () => {
+            const identity = boardIdentity(session, sessionID), directory = session.location?.directory
+            return { ...identity, projectID: host.currentKey?.(identity.projectID, directory) ?? identity.projectID, directory }
+          })),
           Effect.flatMap((identity) => host.permission.assert({
             sessionID, action, resources: [`project:${identity.projectID}`],
           }).pipe(Effect.flatMap(() => promise(() => run(input, { ...identity, sessionID }))))),

@@ -20,11 +20,12 @@ import { boardTools, gitRoot, hasDeliveryReference, type SessionID } from "./too
 // These fixtures test the board RPC and tools, not sync. Boot with an inert activator so a default-location
 // setup (the global sentinel) can never start a real sync worker against the fixture store: a live worker
 // would read this machine's OPENCODE_KANBAN_HOME and touch the board of an actually configured project.
-const plugin = defineServerPlugin((() => ({
+const inert = (() => ({
   status: () => OFF_STATUS, now() {}, reload() {}, release() {},
   info: async () => ({}), preview: async () => ({ config: null, connected: false }),
   bind: async () => {}, disconnect: async () => {},
-})) as unknown as Parameters<typeof defineServerPlugin>[0], { siblingWait: 0 })
+})) as unknown as Parameters<typeof defineServerPlugin>[0]
+const plugin = defineServerPlugin(inert, { siblingWait: 0 })
 
 const worker = { sessionID: "ses_worker" as SessionID }
 const other = { sessionID: "ses_other" as SessionID }
@@ -428,13 +429,13 @@ test("bound board queues agent writes and remote delivery comments cannot grant 
   expect((await board.get(project)).cards[0]?.columnId).toBe("todo")
 })
 
-async function rpcFixture(projectID = "one", directory = "/repos/project", allowDispatch = false) {
+async function rpcFixture(projectID = "one", directory = "/repos/project", allowDispatch = false, mounted = plugin,
+  entries = new Map<string, StoredBoard>()) {
   const dispatch: string[] = []
   let idle: ((input: { sessionID: string; background: unknown[] }) => Effect.Effect<void>) | undefined
   const messages: unknown[] = []
   const models: unknown[] = []
   type Context = Parameters<typeof plugin.effect>[0]
-  const entries = new Map<string, StoredBoard>()
   const rpcContext = { error: (_name: string, message: string) => new Error(message) }
   const events: unknown[] = []
   const accesses: unknown[] = []
@@ -498,10 +499,28 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
       add: (tool: NonNullable<ReturnType<typeof tools.get>>) => { tools.set(tool.name, tool) },
     })) },
   } as unknown as Context
-  await Effect.runPromise(Effect.scoped(plugin.effect(ctx)))
+  await Effect.runPromise(Effect.scoped(mounted.effect(ctx)))
+  accesses.length = 0 // The start looks for an earlier board; these count what a request touches.
   return { handlers, rpcContext, tools, entries, events, accesses, dispatch, messages, models,
     idle: (sessionID = "ses_reviewer") => Effect.runPromise(idle!({ sessionID, background: [] })) }
 }
+
+// Owner, 2026-12-30: OpenCode gave a project a new id and its 129-card board opened empty.
+test("a project whose id changed opens with its board, also for a chat that still has the old id", async () => {
+  const entries = new Map<string, StoredBoard>()
+  const old = createCard(emptyBoard(), { title: "Still here", columnId: "todo" }, defaultEnv()).board
+  entries.set("board.one", { doc: encodeBoard(old), version: 4 })
+  entries.set("place:/repos/worktree", { id: "one", root: null } as never)
+  const moved = defineServerPlugin(inert, { siblingWait: 0, git: async () => ({ code: 128, stdout: "", stderr: "" }) })
+  const { tools, handlers, rpcContext } = await rpcFixture("new", "/repos/worktree", false, moved, entries)
+  expect(JSON.parse(entries.get("board.new")!.doc).cards).toHaveLength(1)
+  const listed = await run<{ cards: { title: string }[] }>(tools.get("list")!.execute({}, worker))
+  expect(listed.cards.map((card) => card.title)).toEqual(["Still here"])
+  await run(tools.get("create")!.execute({ title: "Added by an older chat" }, worker))
+  expect(JSON.parse(entries.get("board.new")!.doc).cards).toHaveLength(2)
+  expect(JSON.parse(entries.get("board.one")!.doc).cards).toHaveLength(1)
+  expect(await Effect.runPromise(handlers.read({ sessionID: worker.sessionID }, rpcContext))).toMatchObject({ projectID: "new" })
+})
 
 // Owner, 2026-12-30: the panel said deepseek for Reviewer, the board started it on the chat's model.
 test("an agent the board starts uses the Subagents settings, and a refusal is on the card", async () => {

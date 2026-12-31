@@ -83,3 +83,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [/kanban_goal must call the host goal command](docs/memory/kanban-goal-calls-host-goal.md)
 - [A review stopped by the hourly limit waits](docs/memory/hook-limit-wait.md)
 - [Agents the board starts follow the Subagents settings](docs/memory/board-agents-follow-subagents-panel.md)
+- [A project ID can change; the board follows](docs/memory/project-id-change-carries-board.md)

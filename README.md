@@ -211,6 +211,20 @@ overwrite or delete existing cards, mark `legacyImported` once, and check that t
 the destination project. Panel and agent changes reach open panels through server events.
 See [storage and migration](docs/ARCHITECTURE.md#storage).
 
+### When a project's ID changes
+
+OpenCode gives every project an ID, and a board is saved under it. The ID can change while the folder stays the same:
+when you add a Git remote, when the repository is renamed, and when OpenCode itself changes how it makes the ID
+(OpenCode 2.7.0 did, for addresses with capital letters). Kanban then brings the board along when the folder opens:
+
+- An empty new board takes over the old one, with its hooks.
+- If the new board already has cards, the old cards are added once. Nothing already there is changed.
+- The old copy stays saved and is not changed.
+- A board connected to GitHub Sync is left alone. If the old board was connected, connect the new one again in Kanban
+  settings.
+
+See [how it finds the earlier board](docs/ARCHITECTURE.md#storage).
+
 ### Export and import a board
 
 **Board settings → Export and import** moves a board between projects or machines:

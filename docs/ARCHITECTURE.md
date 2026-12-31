@@ -270,6 +270,15 @@
   keyspaces. A different directory is never accepted through this path. A same-id session in a different directory
   remains the documented worktree rule: one project, several directories, one board. The diagnostic lists the host's
   project rows so a duplicate id is named as the host data problem it is, not as a comparison guess.
+- **A changed project ID.** `src/board-carry.ts` runs once per folder at plugin start, before anything reads the board.
+  OpenCode's ID is the repository's first commit until it has a remote, then the SHA-1 of `git-remote:<host>/<path>`,
+  in lowercase since 2.7.0. The earlier ID comes from three places: `place:<directory>`, which holds the ID and first
+  commit the folder had last time (used only while the first commit is the same); the `origin` address in both
+  spellings; and the first commit. Copies of a repository share the first commit, so `firstCommit:<commit>` names the
+  one project that may take that board. An empty board takes the old one whole, with its hook settings, runs and queue;
+  a board with cards gets the missing ones through `applyImport(…, "merge")`. `carried:<id>` lists the earlier IDs, so
+  a deleted card never returns, and a chat in this folder that still has an earlier ID is served by the current board.
+  The source is never written. A target with a GitHub Sync connection is skipped, and a connection is not copied.
 - **Migration.** On open, an absent or unmarked server board triggers a read of the old `{ server, directory }`
   Desktop store. If the old board has cards, `upload` installs the whole document only when the server key is
   absent. Otherwise, `importLegacy` adds only cards with new IDs and returns `{ imported, doc, version }`.

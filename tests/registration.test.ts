@@ -123,6 +123,7 @@ describe("a project-config registration binds that project's chats", () => {
 
   test("a cross-project chat is refused with the exact entries and target file, and the store stays untouched", async () => {
     const s = await host({ id: projectID, directory: projectDir })
+    const started = s.writes.length // the start notes which project ID this folder has
     try {
       // Negative control: without the guard this read would return the other project's board (and create its key).
       // The assertion is on the refusal and on the absence of `board.other-project`, so deleting the guard fails here.
@@ -138,13 +139,13 @@ describe("a project-config registration binds that project's chats", () => {
       expect(text).toContain("reload OpenCode")
       expect(text).not.toContain("Reopen this chat")
       expect(s.records.has(`board.${otherID}`)).toBe(false)
-      expect(s.writes).toEqual([])
+      expect(s.writes.slice(started)).toEqual([])
 
       await expect(s.rpc("mutate", {
         sessionID: "ses_foreign",
         op: { version: 0, actor: "me", change: { kind: "create", input: { title: "Leak" } } },
       })).rejects.toThrow("does not belong")
-      expect(s.writes).toEqual([])
+      expect(s.writes.slice(started)).toEqual([])
 
       // The diagnostic is the one call that answers for a cross-project chat: it reports the exact failed fields.
       const report = await s.rpc("diagnose", { sessionID: "ses_foreign" })

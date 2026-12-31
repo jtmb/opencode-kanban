@@ -13,6 +13,8 @@ import { readBoardFileAt } from "./board-file"
 import { sessionChoices } from "./session-start"
 import { boardIdentity, boardProjectKey, serverBoard, type BoardChanged } from "./server-board"
 import { read as readSavedBoard } from "./server-store"
+import { bringBoard } from "./board-carry"
+import { runGit, type GitRunner } from "./sync/repo-local"
 import { boardTools, message, promise, type SessionID } from "./tools"
 import { registerGoalCommand } from "./goal-command"
 import { registerAgents } from "./agents"
@@ -75,8 +77,8 @@ async function startPersistent(
   }
 }
 
-/** Test seams only: where the GitHub Sync settings live, how a checkout approval runs, how long to wait for a sibling plugin. */
-export type ServerOptions = { settings?: { paths?: SettingsPaths; approve?: Approve }; siblingWait?: number }
+/** Test seams only: where the GitHub Sync settings live, how a checkout approval runs, how long to wait for a sibling plugin, Git. */
+export type ServerOptions = { settings?: { paths?: SettingsPaths; approve?: Approve }; siblingWait?: number; git?: GitRunner }
 
 export const defineServerPlugin = (activate = setupProjectSync, options: ServerOptions = {}) => Plugin.define({
   id: "opencode-kanban",
@@ -99,9 +101,21 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
     let entries: Promise<[PluginEntry, PluginEntry]> | undefined
     const pluginEntries = () => entries ??= listPlugins(ctx.location.directory)
       .then((listed) => registrationEntries(listed ?? [], root))
+    const store: Parameters<typeof serverHooks>[0] = {
+      get: (key) => Effect.runPromise(ctx.storage.get(key)),
+      // The board record is JSON data; omit absent optional operation values
+      // (undefined represents an absent field, including after a reopen).
+      set: (key, value) => Effect.runPromise(ctx.storage.set(key, JSON.parse(JSON.stringify(value)))),
+    }
+    // Before anything reads the board: OpenCode may have given this folder a new project id.
+    const earlier = yield* Effect.promise(() => bringBoard(store, projectKey, ctx.location.directory, options.git ?? runGit))
+    /** A chat of this folder that still carries the project's earlier id belongs to this board. */
+    const currentKey = (key: string, directory: string) =>
+      earlier.includes(key) && sameDirectory(directory, ctx.location.directory) ? projectKey : key
     const resolve = (sessionID: SessionID) => ctx.session.get({ sessionID }).pipe(
       Effect.flatMap((session) => promise(async () => {
-        const identity = boardIdentity(session, sessionID)
+        const found = boardIdentity(session, sessionID)
+        const identity = { ...found, projectID: currentKey(found.projectID, session.location.directory) }
         // The host can hold two project rows for one directory (it has no unique worktree key), so the chat and the
         // instance may report different ids for the same canonical directory. A directory match is the same project;
         // a different directory is only allowed through the existing project-id rule (worktrees of one project).
@@ -118,12 +132,6 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
     )
     let emit: (event: BoardChanged) => Promise<void> = async () => {}
     let sync: ReturnType<typeof setupProjectSync> | undefined
-    const store: Parameters<typeof serverHooks>[0] = {
-      get: (key) => Effect.runPromise(ctx.storage.get(key)),
-      // The board record is JSON data; omit absent optional operation values
-      // (undefined represents an absent field, including after a reopen).
-      set: (key, value) => Effect.runPromise(ctx.storage.set(key, JSON.parse(JSON.stringify(value)))),
-    }
     async function reviewContext(id: string) {
       const sessionID = id as SessionID
       const session = await Effect.runPromise(ctx.session.get({ sessionID }))
@@ -524,16 +532,17 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
     if (ctx.location.project.id === "global" || sameDirectory(ctx.location.directory, homedir())) {
       void startPersistent(activate, store, projectKey)
     }
+    const toolHost = { session: ctx.session, permission: ctx.permission, currentKey }
     yield* ctx.tool.transform((editor) => {
       editor.namespace({ name: "kanban", description: "Tools for this project's Kanban board" })
-      const [list, get, create, update, comment, move] = boardTools(ctx, board)
+      const [list, get, create, update, comment, move] = boardTools(toolHost, board)
       editor.add(list)
       editor.add(get)
       editor.add(create)
       editor.add(update)
       editor.add(comment)
       editor.add(move)
-      const [listHooks, getHook, createHook, updateHook, enableHook, deleteHook, testHook, runs] = hookTools(ctx, projectKey, board, hooks)
+      const [listHooks, getHook, createHook, updateHook, enableHook, deleteHook, testHook, runs] = hookTools(toolHost, projectKey, board, hooks)
       editor.add(listHooks)
       editor.add(getHook)
       editor.add(createHook)

@@ -124,7 +124,7 @@ export async function readMovedAuthorization(store: ServerStore, projectID: stri
 const writesKey = Symbol.for("opencode-kanban.store.writes.v1")
 const host = globalThis as typeof globalThis & { [writesKey]?: Map<string, Promise<unknown>> }
 const writes = host[writesKey] ??= new Map<string, Promise<unknown>>()
-async function exclusive<T>(projectID: string, fn: () => Promise<T>): Promise<T> {
+export async function exclusive<T>(projectID: string, fn: () => Promise<T>): Promise<T> {
   const next = (writes.get(projectID) ?? Promise.resolve()).catch(() => {}).then(fn)
   writes.set(projectID, next)
   try {

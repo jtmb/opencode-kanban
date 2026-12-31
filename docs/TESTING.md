@@ -221,6 +221,10 @@ and layout. Examples:
   `migration-interrupt.test.ts`, `project_selection.test.ts`, `repo_local_wiring.test.ts`,
   `layout_*.test.ts`, `board_cache_*.test.ts`.
 
+`src/board-carry.test.ts` covers a project whose OpenCode ID changed: capitals to lowercase, an added or renamed remote,
+both boards with cards, a copy of the repository, another repository in the same folder, GitHub Sync and no Git. One
+test in `src/tools.test.ts` opens the real plugin under the new ID with a chat that still has the old one.
+
 The legacy happy-dom two-mounted-Boards harness was retired with the old bundle; its worker/Git and
 settings-onboarding protections are exercised directly at the server boundary (see the K8 mapping
 document for exact rows). A stated limit: there is no longer a DOM-mounted two-panel Git test; the
