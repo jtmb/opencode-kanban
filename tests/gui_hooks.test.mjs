@@ -51,7 +51,8 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
       offline = false
       await press("hook-retry")
       assert.ok(node("restore-hooks"))
-      assert.match(textOf(draw()), /No hooks on this board, so nothing runs/)
+      assert.match(textOf(draw()), /No hooks on this board, so nothing runs\. Add default hooks turns on Reviewer when a card enters Review, and a card to tidy docs and memory when needed\./)
+      assert.match(textOf(draw()), /Turns on Review gate and the tidy-up card .* Project memory and Documentation are off: both are checked before review\./)
       assert.equal(node("defaults-switch").props.checked, true)
       node("defaults-switch").props.onChange({ checked: false }); await settle()
       assert.deepEqual([calls.at(-1).kind, calls.at(-1).enabled, node("defaults-switch").props.checked], ["defaults", false, false])
@@ -59,6 +60,7 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
       await press("restore-hooks")
       hooks.push({ id: "docs", enabled: true, trigger: { type: "card.done" }, conditions: [], actions: [{ type: "starter", agent: "Docs" }] })
       await press("restore-hooks"); calls.pop(); hooks.splice(1); hooks.push({ id: "docs", enabled: true, trigger: { type: "card.done" }, conditions: [], actions: [{ type: "starter", agent: "Docs" }] })
+      hooks.push({ id: "tidy", enabled: true, trigger: { type: "card.done" }, conditions: [], actions: [{ type: "starter", agent: "Tidy" }] })
       // Main agent is the default for Docs and Memories.
       assert.equal(node("runner:docs").props.value, "main")
       node("runner:docs").props.onChange({ value: "subagent" }); await settle()
@@ -69,7 +71,11 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
       assert.equal(node("runner:review-gate"), undefined)
       assert.match(textOf(draw()), /Main agent does Docs/)
       assert.match(textOf(draw()), /Run Reviewer/)
-      calls.pop(); hooks.pop()
+      // The tidy-up opens a card; no agent does it, so there is nothing to choose.
+      assert.match(textOf(draw()), /Docs and memory tidy-up/)
+      assert.match(textOf(draw()), /Open one tidy-up card/)
+      assert.equal(node("runner:tidy"), undefined)
+      calls.pop(); hooks.splice(1)
       assert.match(textOf(draw()), /Reviewer/)
       assert.match(textOf(draw()), /success/)
       for (const detail of ["73 ms", "ses_review", "123 tokens", "Card moved", "2026-12-20"]) assert.ok(textOf(draw()).includes(detail), detail)

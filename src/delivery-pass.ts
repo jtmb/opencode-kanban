@@ -1,0 +1,29 @@
+/** What a passing `delivery_check` leaves behind for each card it named. The board's tools and the Reviewer read it. */
+export interface DeliveryPass {
+  at: number
+  sessionID: string
+  behaviour: string
+  /** The files the check counted as this delivery's own, and the command it was told about. Both can be empty. */
+  changed: string[]
+  check: string
+  docs: string[]
+  docsReason: string
+  decisions: string[]
+  decisionsReason: string
+}
+
+export const passKey = (cardID: string) => `delivery-pass.${cardID}`
+
+/** A stored value is only a pass when it says when. */
+export const deliveryPass = (value: unknown): DeliveryPass | undefined =>
+  value && typeof value === "object" && Number.isFinite((value as DeliveryPass).at) ? value as DeliveryPass : undefined
+
+/**
+ * The board's answer for one move: the card's last pass, and the code files this chat edited after its own last pass.
+ * `reviewed` are those of them that belong to the card's own checked delivery.
+ */
+export interface DeliveryGate {
+  pass?: DeliveryPass
+  pending: string[]
+  reviewed: string[]
+}

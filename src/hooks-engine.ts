@@ -27,9 +27,9 @@ export interface Hook {
   conditions: Condition[]
   actions: Action[]
 }
-/** A Reviewer checks somebody else's work, so it is never the main agent. */
+/** A Reviewer checks somebody else's work, so it is never the main agent. The tidy-up only opens a card: no choice either. */
 export const canRunAsMain = (a: Action): a is Extract<Action, { type: "run-agent" | "starter" }> =>
-  (a.type === "run-agent" || a.type === "starter") && !/^reviewer$/i.test(a.agent.trim())
+  (a.type === "run-agent" || (a.type === "starter" && a.agent !== "Tidy")) && !/^reviewer$/i.test(a.agent.trim())
 export const runsAsMain = (a: Action) => canRunAsMain(a) && (a.runner ?? (a.type === "starter" ? "main" : "subagent")) === "main"
 
 /** The hook with all its agent work done by the main agent, or by subagents. */

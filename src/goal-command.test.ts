@@ -105,7 +105,7 @@ describe("one card's goal", () => {
       expect(text).toContain("(the newest review after your latest delivery comment; older verdicts are history)")
       expect(text).toContain("check whether its parent can follow")
       expect(text).toContain("Never leave a reviewed item waiting in review")
-      expect(text).toContain("Before moving a card to review, run the project's check on the final files, call `delivery_check` and post a delivery comment")
+      expect(text).toContain("Before moving a card to review, run the project's check on the final files, call `delivery_check` with the card ID in `cards`")
       // The Review gate hook starts the Reviewer; the goal has no launch instruction and no agent layouts (owner, 2026-12-30).
       expect(text).toContain("The board starts the review itself when a card enters review")
       expect(text).toContain("continue independent work in scope on separate files")

@@ -4,6 +4,12 @@ import { parseAgent, readAgents, registerAgents } from "./agents"
 import { goalPrompt } from "./goal-command"
 import { starters } from "./hooks-starters"
 
+test("the shipped Reviewer must check docs, memory and what delivery_check was told, and can judge several cards", () => {
+  const text = JSON.stringify(readAgents().find((a) => JSON.stringify(a).includes("CHANGES REQUESTED"))).replaceAll("\\n", " ").replace(/\s+/g, " ")
+  for (const rule of ["Wrong, outdated or missing documentation is blocking", "A missing note is blocking", "A reason that does not hold for this change is blocking",
+    "So is changed code or documentation it does not list", "logs, evidence and generated files need no listing", "write one section per card"]) expect(text).toContain(rule)
+})
+
 type Info = { id: string; system?: string; description?: string; mode: string; model?: string; request?: { headers?: Record<string, string>; body?: Record<string, unknown> }; permissions: { action: string; resource: string; effect: string }[] }
 type Editor = { list(): Info[]; get(id: string): Info | undefined; update(id: string, f: (a: Info) => void): void; remove(id: string): void }
 
@@ -53,7 +59,7 @@ const mine = (id: string): Info => ({ id, mode: "subagent", permissions: [{ acti
 describe("the agents that ship with the Board", () => {
   test("every agent the default hooks and the goal rules call has a file", () => {
     const names = readAgents().map((a) => a.name)
-    const called = starters().flatMap((hook) => hook.actions.flatMap((a) => (a.type === "starter" ? [a.agent as string] : [])))
+    const called = starters().flatMap((hook) => hook.actions.flatMap((a) => (a.type === "starter" && a.agent !== "Tidy" ? [a.agent as string] : [])))
     expect(names.sort()).toEqual(called.sort())
     for (const [, name] of goalPrompt("x").matchAll(/@(\w+)/g)) expect(names).toContain(name)
   })

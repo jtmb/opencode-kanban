@@ -3,8 +3,8 @@ import { starterDecision, type DeliveryContext } from "./hooks-policy"
 
 const input: DeliveryContext = {
   event: { type: "card.done", cardId: "child" }, reviewColumn: "review",
-  delivery: "d1", changes: ["behaviour"], now: 4_000_000, indexBytes: 100,
-  reservations: [], hourlyLimit: 2, trimThreshold: 6000,
+  delivery: "d1", changes: ["behaviour"], now: 4_000_000,
+  reservations: [], hourlyLimit: 2,
 }
 
 test("review only on entry and only once per delivery", () => {
@@ -18,20 +18,19 @@ test("review only on entry and only once per delivery", () => {
   expect(starterDecision("Reviewer", { ...move, reservations, delivery: "d2" })).toBe("dispatch")
 })
 
-test("maintenance skips state-only changes and batches trimming", () => {
+test("maintenance skips state-only changes and also runs for a finished epic", () => {
   for (const agent of ["Docs", "Memories"] as const) {
     expect(starterDecision(agent, { ...input, changes: [] })).toBe("state only")
     expect(starterDecision(agent, input)).toBe("dispatch")
-    expect(starterDecision(agent, { ...input, indexBytes: 6001 })).toBe("consolidate")
-    expect(starterDecision(agent, { ...input, event: { type: "epic.childrenDone", cardId: "parent" } })).toBe("consolidate")
+    expect(starterDecision(agent, { ...input, event: { type: "epic.childrenDone", cardId: "parent" } })).toBe("dispatch")
   }
 })
 
-test("a rolling hourly cap applies across agents, including consolidation", () => {
+test("a rolling hourly cap applies across agents", () => {
   const reservations = [
     { agent: "Docs" as const, delivery: "other", time: input.now - 3_599_999 },
     { agent: "Memories" as const, delivery: "another", time: input.now },
   ]
-  expect(starterDecision("Docs", { ...input, reservations, indexBytes: 7000 })).toBe("hourly limit")
+  expect(starterDecision("Docs", { ...input, reservations })).toBe("hourly limit")
   expect(starterDecision("Docs", { ...input, reservations, now: input.now + 1 })).toBe("dispatch")
 })

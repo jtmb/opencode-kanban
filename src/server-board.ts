@@ -23,6 +23,10 @@ export function boardIdentity(session: { projectID: string; title?: string; loca
   return { projectID: boardProjectKey(session.projectID, session.location.directory), actor: authorSlug(session.title ?? "") || sessionID }
 }
 
+// A burst of hook writes can beat several tries in a row; the pause lets it pass. At most about two seconds in all.
+const EDIT_TRIES = 12
+const pause = (attempt: number) => new Promise<void>((resolve) => setTimeout(resolve, Math.random() * 30 * attempt))
+
 export function serverBoard(store: ServerStore, changed: (event: BoardChanged) => Promise<void>, wake: (projectID: string) => void = () => {},
   hooks?: { committed(id: string): Promise<boolean>; enqueue(id: string): import("./server-store").QueueEdit | undefined }) {
   async function dispatch(id: string) {
@@ -218,7 +222,8 @@ export function serverBoard(store: ServerStore, changed: (event: BoardChanged) =
           }
           return next.result
         } catch (error) {
-          if (!(error instanceof BoardConflict) || attempt >= 3) throw error
+          if (!(error instanceof BoardConflict) || attempt >= EDIT_TRIES - 1) throw error
+          await pause(attempt)
         }
       }
     },

@@ -9,9 +9,11 @@ other plugin to register its instructions, tool, or skill.
   [`src/planning/prompt.ts`](../src/planning/prompt.ts).
   The Plan appendix also links each plan from its board card and a handoff, when those tools are present.
 - The direct [`delivery_check` tool](DELIVERY-CHECK.md) checks the caller's
-  test evidence, documentation, declared decisions, and scratch cleanup. The
-  caller runs the project check; the tool never executes it. Its implementation
-  lives in [`check.ts`](../src/planning/check.ts) and [`git.ts`](../src/planning/git.ts).
+  test evidence, documentation, a decision note or a specific reason there is
+  none, and scratch cleanup. The board needs its pass before Review and Done,
+  and refuses to create a card in either. The caller runs the project check; the tool never executes it. Its implementation
+  lives in [`check.ts`](../src/planning/check.ts), [`git.ts`](../src/planning/git.ts) and
+  [`paths.ts`](../src/planning/paths.ts).
 - [`register.ts`](../src/planning/register.ts) registers the tool, the
   files-changed reminder, the optional `blockCommit` permission rule, and the
   bundled [`plan-accountability` skill](../skills/plan-accountability/SKILL.md).

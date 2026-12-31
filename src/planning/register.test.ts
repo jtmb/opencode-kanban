@@ -1,12 +1,12 @@
 import { describe, expect, test } from "bun:test"
 import { Effect } from "effect"
 import { mkdtemp, rm, utimes, writeFile } from "node:fs/promises"
-import { tmpdir } from "node:os"
+import { homedir, tmpdir } from "node:os"
 import { join } from "node:path"
 import legacy from "../../migration/legacy-planning-state/index"
 import { exportLegacyState, importLegacyState, STATE_PREFIX } from "./legacy-state"
 import { BUILD_MARKER, PLAN_MARKER } from "./prompt"
-import { planningEnabled, registerPlanning } from "./register"
+import { deliveryGate, planningEnabled, registerPlanning } from "./register"
 
 const storageFor = (rows = new Map<string, any>()) => ({
   get: (key: string) => Effect.sync(() => rows.get(key)),
@@ -108,7 +108,7 @@ describe("Kanban planning registration", () => {
     expect(tools).toHaveLength(1)
     expect(tools[0]).toMatchObject({ name: "delivery_check", options: { codemode: false } })
     expect(Object.keys(tools[0].input.properties).sort()).toEqual([
-      "behaviour", "docs", "docsReason", "decisions", "changed", "changedSince", "check", "checkStatus", "checkLog", "checkLogSha256",
+      "behaviour", "docs", "docsReason", "decisions", "decisionsReason", "cards", "changed", "changedSince", "check", "checkStatus", "checkLog", "checkLogSha256",
     ].sort())
     expect(toolHooks).toEqual(["execute.after"])
     expect(permissionHooks).toEqual([])
@@ -130,6 +130,48 @@ describe("Kanban planning registration", () => {
     }
     expect([...instance.reminders.keys()]).toEqual(["worker", "build"])
     expect(rows.get(STATE_PREFIX + "assistant").paths).toEqual(["note.txt"])
+  })
+
+  test("a pass is recorded for the cards it names, a failed check records none, and later code edits are pending", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "kanban-delivery-pass-"))
+    const rows = new Map<string, any>()
+    try {
+      await writeFile(join(directory, "app.ts"), "export {}\n")
+      await writeFile(join(directory, "check.log"), "passed\n")
+      const instance = await fixture({}, rows, directory)
+      const gate = (card: string) => deliveryGate(async (key) => rows.get(key), card, "ses_a", directory)
+      const input = { ...passingCheck, changed: ["app.ts"], cards: ["card-1", " card-1 ", "card-2", ""] }
+      expect(await delivery(instance, "ses_a", { ...input, checkStatus: 1 })).toMatchObject({ ok: false })
+      expect(await gate("card-1")).toEqual({ pass: undefined, pending: [], reviewed: [] })
+      const before = Date.now()
+      expect(await delivery(instance, "ses_a", { ...input, decisionsReason: "Only a fixture, so nothing was decided" }))
+        .toMatchObject({ ok: true, cards: ["card-1", "card-2"] })
+      for (const card of ["card-1", "card-2"]) {
+        const { pass, pending } = await gate(card)
+        expect(pass).toMatchObject({ sessionID: "ses_a", changed: ["app.ts"], check: "project check", docsReason: "synthetic project", decisions: [], decisionsReason: "Only a fixture, so nothing was decided" })
+        expect(pass!.at).toBeGreaterThanOrEqual(before)
+        expect(pending).toEqual([])
+      }
+      expect((await gate("card-3")).pass).toBeUndefined()
+      // Writing the evidence or the docs afterwards is part of delivering; code is not.
+      for (const path of ["docs/planning/evidence/result.json", "docs/guide.md", "app.ts"]) {
+        await Effect.runPromise(instance.afterTools[0]({ tool: "write", status: "completed", sessionID: "ses_a", agent: "build", input: { path, content: "x" } }))
+      }
+      expect(await gate("card-1")).toMatchObject({ pending: ["app.ts"], reviewed: ["app.ts"] })
+      // A scratch script in the temp folder ships with nothing. Code elsewhere outside the project still counts.
+      const outside = join(homedir(), "another-checkout", "tool.ts")
+      for (const path of [join(tmpdir(), "kanban-scratch", "tidy.py"), outside]) {
+        await Effect.runPromise(instance.afterTools[0]({ tool: "write", status: "completed", sessionID: "ses_a", agent: "build", input: { path, content: "x" } }))
+      }
+      expect((await gate("card-1")).pending.map((path) => path.replaceAll("\\", "/"))).toEqual(["app.ts", outside.replaceAll("\\", "/")])
+      // Only app.ts belongs to card-1's delivery, also when it is written as an absolute path.
+      expect((await gate("card-1")).reviewed).toEqual(["app.ts"])
+      await Effect.runPromise(instance.afterTools[0]({ tool: "write", status: "completed", sessionID: "ses_a", agent: "build", input: { path: join(directory, "app.ts"), content: "x" } }))
+      expect((await gate("card-1")).reviewed).toHaveLength(2)
+      expect((await gate("card-3")).reviewed).toEqual([])
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
   })
 
   test("only registers the optional commit hook when enabled", async () => {

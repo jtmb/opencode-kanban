@@ -718,6 +718,7 @@ test("a component artifacts link to src cannot exempt code or its freshness", as
         checkStatus: 0,
         checkLog: logPath,
         decisions: [],
+        decisionsReason: "the fixture only proves which paths count as code",
       },
     })
     assert.equal(checked.ok, false)
@@ -934,20 +935,33 @@ test("absent decision fails: a declared decision with no memory claim", async ()
   })
 })
 
-// 08.5 (Veyra card 08): decisions are checked only when declared. Omitting the field or passing []
-// passes with no decision gate at all; this pins that behaviour so a change to it is deliberate.
-test("omitted and empty decisions pass without any decision gate", async () => {
+// Owner, 2026-12-31 (card myb5wtm4-a-yp357v): declaring nothing used to pass, so a forgotten decision went unseen.
+test("a code change with no declared decision needs a specific reason where memory notes are kept", async () => {
   const root = memoryFixture("decision-omitted")
+  const plain = fixture("decision-no-memory")
+  const component = componentMemoryFixture("decision-component")
   try {
-    for (const decisions of [undefined, []]) {
-      const input = { behaviour: "changed the app", docs: ["docs/guide.md"], check: CHECK, checkStatus: 0, checkLog: freshLog(root) }
-      if (decisions) input.decisions = decisions
-      const result = await checks.checkDelivery({ root, changed: ["src/app.js", "docs/guide.md"], input })
-      assert.equal(result.ok, true, JSON.stringify(codes(result)))
-      assert.deepEqual(result.decisions, [])
+    const check = (at, extra, changed = ["src/app.js", "docs/guide.md"]) => checks.checkDelivery({ root: at, changed,
+      input: { behaviour: "changed the app", docs: ["docs/guide.md"], check: CHECK, checkStatus: 0, checkLog: freshLog(at), ...extra } })
+    for (const extra of [{}, { decisions: [] }, { decisionsReason: "" }, { decisionsReason: "none" }, { decisionsReason: "Not needed here" }]) {
+      const result = await check(root, extra)
+      assert.deepEqual(codes(result), ["decision-undeclared"], JSON.stringify(extra))
+      assert.match(result.failures[0].message, /src\/app\.js/)
+      assert.match(result.failures[0].message, /decisionsReason/)
     }
+    const reason = { decisionsReason: "Renames one local variable; nothing was decided or learned" }
+    assert.equal((await check(root, reason)).ok, true)
+    assert.equal((await check(root, { decisions: ["test-note"] })).ok, true)
+    // A reason does not excuse a note that is not there.
+    assert.deepEqual(codes(await check(root, { ...reason, decisions: ["absent-note"] })), ["decision-missing"])
+    // Docs only, or a project without memory notes: nothing to ask.
+    assert.equal((await check(root, {}, ["docs/guide.md"])).ok, true)
+    assert.equal((await check(plain, {})).ok, true)
+    // The component's own notes count as well.
+    fs.rmSync(path.join(component, "MEMORY.md"))
+    assert.deepEqual(codes(await check(component, { docsReason: "the guide still describes it" }, ["plugins/widget/src/app.js"])), ["decision-undeclared"])
   } finally {
-    fs.rmSync(root, { recursive: true, force: true })
+    for (const at of [root, plain, component]) fs.rmSync(at, { recursive: true, force: true })
   }
 })
 

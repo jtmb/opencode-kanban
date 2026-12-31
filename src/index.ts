@@ -18,7 +18,7 @@ import { runGit, type GitRunner } from "./sync/repo-local"
 import { boardTools, message, promise, type SessionID } from "./tools"
 import { registerGoalCommand } from "./goal-command"
 import { registerAgents } from "./agents"
-import { planningEnabled, registerPlanning } from "./planning/register"
+import { deliveryGate, planningEnabled, registerPlanning } from "./planning/register"
 import { setupProjectSync, resolveRepoLocalActivation } from "./sync/server"
 import { readConfigFile } from "./sync/settings-store"
 import { OFF_STATUS } from "./sync/status"
@@ -205,11 +205,11 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
       },
       decide: async (agent, source) =>
         launchDecision(ctx.location.directory, agent, await owningChat(source), siblingsReadyBy),
-      async send(agent, text, linked, beforePrompt, source, model) {
+      async send(agent, text, linked, beforePrompt, source, model, title) {
         const parentID = linked ? undefined : await owningChat(source)
         const created = linked ? await Effect.runPromise(ctx.session.get({ sessionID: linked as SessionID }))
           : await Effect.runPromise(ctx.session.create({
-          title: `Kanban | ${agent}`, location: { directory: ctx.location.directory }, ...(parentID && { parentID }),
+          title: title?.trim() || `Kanban | ${agent}`, location: { directory: ctx.location.directory }, ...(parentID && { parentID }),
           agent, ...(model && { model }),
         } as Parameters<typeof ctx.session.create>[0]))
         if ((linked && created.id !== linked) || created.agent !== agent ||
@@ -532,7 +532,9 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
     if (ctx.location.project.id === "global" || sameDirectory(ctx.location.directory, homedir())) {
       void startPersistent(activate, store, projectKey)
     }
-    const toolHost = { session: ctx.session, permission: ctx.permission, currentKey }
+    const toolHost = { session: ctx.session, permission: ctx.permission, currentKey,
+      ...(planningEnabled(ctx.options) && { delivery: (cardID: string, sessionID: string, directory: string) =>
+        deliveryGate(store.get, cardID, sessionID, directory || ctx.location.directory) }) }
     yield* ctx.tool.transform((editor) => {
       editor.namespace({ name: "kanban", description: "Tools for this project's Kanban board" })
       const [list, get, create, update, comment, move] = boardTools(toolHost, board)

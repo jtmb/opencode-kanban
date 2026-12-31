@@ -11,12 +11,13 @@ const fields = { type: "Card type", priority: "Priority", assignee: "Assignee", 
 const actions = { webhook: "HTTPS webhook", "run-agent": "Run agent", comment: "Add comment", move: "Move to", "create-subtask": "Create subtask",
   notify: "Notify", "set-field": "Set field" }
 const keys = { webhook: "url", "run-agent": "prompt", comment: "body", move: "column", "create-subtask": "title", notify: "text", "set-field": "value" }
-const names = { "review-gate": "Review gate", memory: "Project memory", docs: "Documentation" }
+const names = { "review-gate": "Review gate", memory: "Project memory", docs: "Documentation", tidy: "Docs and memory tidy-up" }
 const values = { priority: ["critical", "high", "medium", "low", "none"], type: ["epic", "story", "task", "subtask"],
   "has-parent": ["true", "false"] }
 values["parent-type"] = values.type
 // A Reviewer checks somebody else's work, so it is never the main agent.
-const canRunAsMain = a => (a.type === "run-agent" || a.type === "starter") && !/^reviewer$/i.test(a.agent.trim())
+// The tidy-up opens a card instead of starting an agent.
+const canRunAsMain = a => (a.type === "run-agent" || (a.type === "starter" && a.agent !== "Tidy")) && !/^reviewer$/i.test(a.agent.trim())
 // The default Docs and Memories hooks are the main agent's until somebody chooses; an added hook runs a subagent.
 const isMain = a => canRunAsMain(a) && (a.runner || (a.type === "starter" ? "main" : "subagent")) === "main"
 const runners = { subagent: "Subagent", main: "Main agent" }
@@ -132,7 +133,8 @@ function hooksView(m, h) {
         line("status", rule.enabled ? "Enabled" : "Disabled", "meta", rule.enabled ? "status-success" : "text-weak")]),
       chip("when", transition(rule.trigger)),
       filter ? chip("if", `If ${filter}`) : null,
-      ...rule.actions.map((a, i) => chip(`then:${i}`, a.type === "starter" ? `→ ${h.data.runners && isMain(a) ? `Main agent does ${a.agent}` : `Run ${a.agent}`}` :
+      ...rule.actions.map((a, i) => chip(`then:${i}`, a.type === "starter" && a.agent === "Tidy" ? "→ Open one tidy-up card when an epic is done or the memory index is too big" :
+        a.type === "starter" ? `→ ${h.data.runners && isMain(a) ? `Main agent does ${a.agent}` : `Run ${a.agent}`}` :
         a.type === "run-agent" ? `→ ${a.runner === "main" ? "Main agent follows the prompt" : `Run ${a.agent} ${a.target === "new" ? "as a subagent" : "in the linked chat"}`}` :
         `→ ${actions[a.type]} ${a.field ? a.field + ": " : ""}${a.type === "move" ? column(a.column) : a[keys[a.type]]}`)),
       // A server older than this window has no such choice.
@@ -219,14 +221,14 @@ function hooksView(m, h) {
       body.push(ui.row({ key: "defaults", gap: 12, align: "center", minW: 0 }, [
         ui.col({ key: "defaults-text", gap: 2, grow: 1, minW: 0 }, [
           line("defaults-title", "Default hooks in new chats", "title", "text-strong"),
-          line("defaults-note", "Turns on Review gate, Project memory and Documentation for every board on this computer whose hooks you have not changed.", "meta", "text-weak"),
+          line("defaults-note", "Turns on Review gate and the tidy-up card for every board on this computer whose hooks you have not changed. Project memory and Documentation are off: both are checked before review.", "meta", "text-weak"),
         ]),
         ui.switch({ key: "defaults-switch", label: "Default hooks in new chats", checked: h.data.defaults, disabled: h.busy,
           onChange: e => h.request({ kind: "defaults", enabled: e && typeof e.checked === "boolean" ? e.checked : !h.data.defaults }) }),
       ]))
     }
     body.push(row("stages", cols.map((c, i) => chip(c.value, (i ? "→ " : "") + c.label))))
-    if (!list.length) body.push(line("empty", "No hooks on this board, so nothing runs. Add default hooks turns on Reviewer when a card enters Review, and Memories and Docs when it is done."))
+    if (!list.length) body.push(line("empty", "No hooks on this board, so nothing runs. Add default hooks turns on Reviewer when a card enters Review, and a card to tidy docs and memory when needed."))
     const destination = rule => rule.trigger.type === "card.moved" && cols.some(c => c.value === rule.trigger.to)
       ? rule.trigger.to : null
     for (const c of cols.concat([{ value: null, label: "Board events" }])) {

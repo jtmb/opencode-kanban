@@ -1,6 +1,9 @@
 import type { BoardEvent } from "./hooks-events"
 
-export type StarterAgent = "Reviewer" | "Docs" | "Memories"
+/** "Tidy" is no agent: that hook opens one card for the docs and memory tidy-up (hooks-tidy.ts). */
+export type StarterAgent = "Reviewer" | "Docs" | "Memories" | "Tidy"
+/** The memory index is read into every chat; above this size it is cut off there. */
+export const INDEX_LIMIT = 6000
 export interface DeliveryContext {
   event: BoardEvent
   reviewColumn: string
@@ -8,8 +11,6 @@ export interface DeliveryContext {
   delivery?: string
   changes: readonly ("behaviour" | "docs" | "decision")[]
   now: number
-  indexBytes: number
-  trimThreshold: number
   hourlyLimit: number
   reservations: readonly { agent: string; delivery: string; time: number }[]
 }
@@ -28,8 +29,6 @@ export function starterDecision(agent: StarterAgent, input: DeliveryContext) {
   if (reservations.some(row => row.agent === agent && row.delivery === delivery)) return "duplicate"
   if (!Number.isSafeInteger(hourlyLimit) || hourlyLimit < 1 || !Number.isFinite(now) ||
     reservations.filter(row => row.time > now - 3_600_000).length >= hourlyLimit) return "hourly limit"
-  if (agent !== "Reviewer" && (event.type === "epic.childrenDone" ||
-    (input.trimThreshold > 0 && input.indexBytes > input.trimThreshold))) return "consolidate"
   return "dispatch"
 }
 

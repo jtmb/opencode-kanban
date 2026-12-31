@@ -59,7 +59,7 @@ export function agentDispatcher(store: Pick<HookHost, "get" | "set">, project: s
     if (launch && !launch.ok) return { reason: launch.message }
     await store.set(key, [...rows, { ...row, agent: action.agent }])
     try {
-      const receipt = await host.send(action.agent, text, linked?.sessionID, undefined, linked ? undefined : chats[0], launch?.model)
+      const receipt = await host.send(action.agent, text, linked?.sessionID, undefined, linked ? undefined : chats[0], launch?.model, card.title)
       if (!receipt.sessionID || !receipt.messageID || (linked && linked.sessionID !== receipt.sessionID)) return uncertain
       await store.set(key, [...rows, { ...row, agent: action.agent, receipt: receipt.sessionID }])
       sessionID = receipt.sessionID

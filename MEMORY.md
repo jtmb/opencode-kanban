@@ -84,3 +84,5 @@ This short index points to durable, source-backed project decisions shared by Co
 - [A review stopped by the hourly limit waits](docs/memory/hook-limit-wait.md)
 - [Agents the board starts follow the Subagents settings](docs/memory/board-agents-follow-subagents-panel.md)
 - [A project ID can change; the board follows](docs/memory/project-id-change-carries-board.md)
+- [Docs and memory are checked before approval, not after Done](docs/memory/docs-memory-before-review.md)
+- [An agent's board move works or says why](docs/memory/agent-moves-tell-the-truth.md)

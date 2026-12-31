@@ -8,6 +8,7 @@ import {
   activityFor, addComment, BoardError, children, columnCards, createCard, defaultEnv, getCard, linksFor, moveCard, reopenedCards, updateCard,
 } from "./board"
 import { ISSUE_TYPES, PRIORITIES, type Board, type Card, type Comment } from "./model"
+import type { DeliveryGate } from "./delivery-pass"
 import { notifyForChange, notifyForComment } from "./notifications"
 import { boardIdentity, type BoardIdentity, type ServerBoard } from "./server-board"
 
@@ -17,6 +18,8 @@ type ToolHost = {
   session: Pick<Host["session"], "get">; permission: Pick<Host["permission"], "assert">
   /** The board key now, for a chat that still carries its project's earlier id (board-carry.ts). */
   currentKey?: (key: string, directory: string) => string
+  /** Absent when this server has no delivery_check (planning is off): then the board does not ask for one. */
+  delivery?: (cardID: string, sessionID: string, directory: string) => Promise<DeliveryGate>
 }
 type ToolIdentity = BoardIdentity & { sessionID: SessionID; directory?: string }
 
@@ -79,14 +82,37 @@ function reopened(before: Board, after: Board, id: string) {
   return ids.length ? { reopened: ids.map((item) => clip(item)) } : {}
 }
 
-function moveForAgent(board: Board, id: string, column: string, index: number | undefined, identity: ToolIdentity, repository: string | null) {
-  requireCard(board, id)
+const isReviewColumn = (column: { id: string; name: string }) => column.id === "review" || column.name.trim().toLowerCase() === "review"
+
+/** A pass counts for the delivery it was made for: once the card has left Review or Done, the next round needs its own. */
+function requireCheck(board: Board, id: string, gate: DeliveryGate) {
+  const call = `call delivery_check with this card in cards ("${id}")`
+  if (!gate.pass) throw new BoardError(`This card has no passing delivery_check. Run the project's check on the final files, ${call}, then move the card.`)
+  const left = activityFor(board, id).filter((a) => a.type === "moved" && board.columns.some((c) =>
+    c.id === a.payload.from && (isReviewColumn(c) || isDoneColumn(c)))).map((a) => Date.parse(a.at))
+  if (left.some((at) => at > gate.pass!.at)) {
+    throw new BoardError(`The last passing delivery_check is older than this card's last review or Done. Check the new delivery: ${call}, then move the card.`)
+  }
+  if (gate.pending.length) {
+    throw new BoardError(`Code changed after the last passing delivery_check (${gate.pending.slice(0, 5).join(", ")}${gate.pending.length > 5 ? ", …" : ""}). Run the project's check again, ${call}, then move the card.`)
+  }
+}
+
+function moveForAgent(board: Board, id: string, column: string, index: number | undefined, identity: ToolIdentity, repository: string | null, gate?: DeliveryGate) {
+  const card = requireCard(board, id)
   const target = resolveColumn(board, column)
-  const name = target.name.trim().toLowerCase()
-  if (isDoneColumn(target) || target.id === "review" || name === "review") {
+  // Only entering Review starts a review. "Moved" here would let the agent wait for one that never comes.
+  if (isReviewColumn(target) && card.columnId === target.id && index === undefined) {
+    throw new BoardError("This card is already in Review, so no new review starts. For a new delivery, move it to In Progress first, then to Review.")
+  }
+  if (isDoneColumn(target) || isReviewColumn(target)) {
     const delivered = board.comments.some((comment) => comment.cardId === id && comment.sessionID === identity.sessionID &&
       comment.kind === "delivery" && hasDeliveryReference(comment.body))
     if (!delivered) throw new BoardError("Add a delivery comment with a file path or URL before moving this card to Review or Done.")
+    // From Review to Done, code edited for another card does not count. A later edit to a file of this delivery does:
+    // the Reviewer may not have seen it.
+    const reviewed = board.columns.some((c) => c.id === card.columnId && isReviewColumn(c))
+    if (gate && card.columnId !== target.id) requireCheck(board, id, reviewed ? { ...gate, pending: gate.reviewed } : gate)
   }
   // Card 36: in a Git repository, a card or subtask reaching Done is the moment to commit its work.
   const remind = repository !== null && isDoneColumn(target)
@@ -260,8 +286,13 @@ export function boardTools(host: ToolHost, board: ServerBoard, findRepository: (
       (input, identity) => board.edit(identity, (data) => {
         const env = defaultEnv(identity.actor)
         const { type, column, parentID, ...fields } = input
+        const target = column === undefined ? undefined : resolveColumn(data, column)
+        // A new card has no delivery yet, so it cannot start where one is required.
+        if (host.delivery && target && (isDoneColumn(target) || isReviewColumn(target))) {
+          throw new BoardError("Create the card in an earlier column. Review and Done need a delivery comment and a passing delivery_check for it.")
+        }
         const { card, board: next } = createCard(data, {
-          ...fields, ...parentField(parentID), issueType: type, columnId: column === undefined ? undefined : resolveColumn(data, column).id,
+          ...fields, ...parentField(parentID), issueType: type, columnId: target?.id,
         }, env)
         return { board: notifyForChange(next, undefined, card, env), result: { cardID: card.id, change: "created", columnId: card.columnId, ...reopened(data, next, card.id) } }
       })),
@@ -281,10 +312,11 @@ export function boardTools(host: ToolHost, board: ServerBoard, findRepository: (
         const { comment, board: next } = addComment(data, cardID, body, env, null, kind, identity.sessionID)
         return { board: notifyForComment(next, cardID, body, env), result: { cardID, change: "commented", commentID: comment.id, kind } }
       })),
-    tool("move", { ...cardID, column: str, index: opt(S.Int) }, "Move a project card to a column by name or ID. Review and Done require your delivery comment with a file path or URL. When the project is a Git repository, moving a card or subtask to Done returns `commit`: commit that card's finished work then, with named paths and the card ID in the message.",
-      (input, identity) => {
+    tool("move", { ...cardID, column: str, index: opt(S.Int) }, "Move a project card to a column by name or ID. Review and Done require your delivery comment with a file path or URL, and a passing delivery_check that named this card. Move the finished subtasks of one epic or story to Review together: they share one Reviewer. When the project is a Git repository, moving a card or subtask to Done returns `commit`: commit that card's finished work then, with named paths and the card ID in the message.",
+      async (input, identity) => {
         const repository = findRepository(identity.directory)
-        return board.edit(identity, (data) => moveForAgent(data, input.cardID, input.column, input.index, identity, repository))
+        const gate = await host.delivery?.(input.cardID, identity.sessionID, identity.directory ?? "")
+        return board.edit(identity, (data) => moveForAgent(data, input.cardID, input.column, input.index, identity, repository, gate))
       }),
   ] as const
 }

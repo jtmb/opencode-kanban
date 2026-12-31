@@ -11,6 +11,8 @@ never executes a command.
 | `docs` | string[] | Project-relative documentation paths that cover the change and were edited. |
 | `docsReason` | string | A specific reason no documentation path is needed. |
 | `decisions` | string[] | IDs of durable decision notes recorded for the task. |
+| `decisionsReason` | string | Why this change holds no durable decision, in a full sentence. |
+| `cards` | string[] | IDs of the board cards this delivery is for. |
 | `changed` | string[] | Project-relative paths this delivery touched, for a caller whose edits were made by another session or are already committed. These caller-owned paths qualify docs, memory-root and freshness checks; checkout-wide staged and unstaged paths are report-only. |
 | `changedSince` | string | A committed range: `A..B` compares endpoint trees, `A...B` compares the right side with the merge base, and a single revision compares with its first parent (or an empty tree for a root commit). An unresolved range fails closed. |
 | `check` | string | The exact command the caller ran, when `.opencode/project.json` records none. Nothing is inferred from the repository. A command that differs from a recorded one fails `command-mismatch`. |
@@ -111,6 +113,28 @@ This preserves correct classification when the manifest lives in an ancestor
 of a component session: `plugins/widget/artifacts` linking to `src` cannot
 exempt `artifacts/parser.ts` from freshness or the code-check requirement.
 
+## What the board does with a pass
+
+A pass is saved for every card named in `cards` (`delivery-pass.<card>` in the
+plugin's storage), with the files, command, docs, notes and reasons it was told.
+The board's agent tools read it in `src/tools.ts`:
+
+- A move into Review or Done is refused without a pass for that card, when the
+  pass is older than the card's last time in Review or Done, or when this chat
+  edited code after its own last pass. Edits to docs, evidence and memory do not
+  count, nor do scratch files in the computer's temp folder outside the project.
+- A move from Review to Done looks only at the files of that card's own pass. An edit
+  to one of them since the pass stops the move, because the Reviewer may not have
+  seen it. Files edited for another card do not: they need their own pass and Review.
+- A card cannot be created in Review or Done.
+- The Reviewer gets what the check was told and must reject wrong docs, a missing
+  note, a reason that does not hold, and changed code or docs the check never saw.
+
+People moving cards in the window are not stopped. With `planning: false` there is
+no `delivery_check`, so the board does not ask for one.
+
+The check cannot judge whether a text is right or a reason is honest. The Reviewer does.
+
 ## What it checks
 
 1. **Tests.** A declared command with no `checkStatus` fails `command-unverified`.
@@ -147,6 +171,9 @@ exempt `artifacts/parser.ts` from freshness or the code-check requirement.
    (naming every root searched), `decision-unclaimed`,
    `decision-unlisted`, `decision-edited`, or the recorded lifecycle state
    (`forgotten`, `renamed`, `archived`, `superseded`).
+   With eligible code changed, no `decisions` and no specific `decisionsReason`:
+   `decision-undeclared`. A reason counts from four words or 25 characters, so
+   "none" does not. A project without memory notes is not asked.
 4. **Scratch.** See below. A project with no scratch policy passes with the
    note `scratch not evaluated: no scratch policy at …`.
 

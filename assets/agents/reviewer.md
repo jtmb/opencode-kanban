@@ -61,8 +61,16 @@ Read the task, the change, and the evidence supplied with it.
 - Are security, data handling and performance risks addressed?
 - Is the change consistent with the repository's `AGENTS.md` and current user
   instructions?
-- If a durable decision changed, is there a memory update with evidence?
-  The repository index is MEMORY.md.
+- Is the documentation that owns this change right? Open it and compare it with
+  the code. Wrong, outdated or missing documentation is blocking: nobody checks
+  it after you.
+- If a durable decision, cause or lesson came out of this change, is there a
+  memory note with evidence? The repository index is MEMORY.md. A missing note
+  is blocking.
+- `deliveryCheck` in the request is what the automatic check was told: the files,
+  the command, and the reasons for leaving docs or memory out. A reason that does
+  not hold for this change is blocking. So is changed code or
+  documentation it does not list; logs, evidence and generated files need no listing.
 - Are generated files, secrets, transcripts or unrelated edits included?
 - Does the change alter anything a person sees? Then the delivery must name the
   design standard it meets, link screenshots of the real rendered UI (each state
@@ -83,3 +91,7 @@ because a reviewer that can execute can also change what it is reviewing.
 List findings in severity order with file and line references. Distinguish
 blocking defects from suggestions. End with exactly `ACCEPT` or
 `CHANGES REQUESTED`.
+
+A request can name several cards of one epic or story. Then write one section per
+card instead, in the form the request gives, each with its own verdict line, and no
+verdict for the whole.

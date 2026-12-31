@@ -1,14 +1,16 @@
 import { defaultEnv } from "./board"
 import { hookEngine, runsAsMain, type Hook, type HookHost, type Action } from "./hooks-engine"
-import { boardEvents, dueEvents } from "./hooks-events"
+import { boardEvents, dueEvents, type BoardEvent } from "./hooks-events"
 import { scheduleDue, advanceAgent } from "./server-store"
 import { sendWebhook, validDestination } from "./hooks-webhook"
 import type { Board } from "./model"
 import { acknowledgeHook, BoardConflict, read, saveHookSettings, write, type QueueEdit } from "./server-store"
 import { randomUUID } from "node:crypto"
-import { starters, dispatchStarter, retainReservations, type StarterHost, type Reservation } from "./hooks-starters"
+import { tidyUp } from "./hooks-tidy"
+import { starters, dispatchStarter, retainReservations, untouchedOldDefaults, type StarterHost, type Reservation } from "./hooks-starters"
 import { collectVerdict } from "./hooks-verdict"
 import { waitingReviews } from "./hooks-waiting"
+import { GATHER_MS, gatheredReviews, reviewGroup } from "./hooks-gather"
 import { agentDispatcher } from "./hooks-agent"
 
 type Storage = Pick<HookHost, "get" | "set">
@@ -45,6 +47,8 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
     if (!Number.isSafeInteger(raw.revision) || !Array.isArray(raw.hooks) || !Array.isArray(raw.grants)) {
       throw Error("Unreadable hook settings")
     }
+    // Saved by itself while Docs and Memories were still on by default: the board follows today's defaults.
+    if (!raw.destinations && untouchedOldDefaults(raw.revision, raw.hooks)) return { ...raw, hooks: starters(), grants: ["starter"] }
     // "Add default hooks" used to add the starters without their permission, so none could ever run.
     // Only the owner's permission page writes destinations: without them nobody turned this off.
     if (!raw.destinations && !raw.grants.includes("starter") && raw.hooks.some(h => h.actions.some(a => a.type === "starter"))) {
@@ -68,6 +72,7 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
       const completing = new Set(events.filter(e => e.type === "epic.childrenDone").map(e => e.cardId))
       for (const event of events) {
         for (const hook of config.hooks) {
+          if (!hook.enabled) continue
           if (hook.trigger.type !== event.type && !(hook.trigger.includeEpicCompletion && event.type === "epic.childrenDone")) continue
           if (hook.trigger.includeEpicCompletion && event.type === "card.done" &&
             completing.has(after.cards.find(c => c.id === event.cardId)?.parentId ?? "")) continue
@@ -79,6 +84,8 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
     }
   }
   const waiting = waitingReviews(store, project, enqueue(project)!, changed)
+  const gathered = gatheredReviews(store, project)
+  const tidy = agents && tidyUp(store, project, agents, enqueue(project)!, changed)
   const engine = hookEngine({
     get: k => store.get(k), set: (k, v) => store.set(k, v),
     env: defaultEnv("Kanban hooks"),
@@ -132,19 +139,73 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
       if (saved.version !== version) await changed(saved.version)
     },
     starter: agents && (async (agent, board, event) => {
+      if (agent === "Tidy") return tidy!(board, event)
       const main = (await settings()).hooks.flatMap(h =>
-        h.enabled ? h.actions.flatMap(a => a.type === "starter" && runsAsMain(a) ? [a.agent] : []) : [])
-      const result = await dispatchStarter(store, project, agents, agent, board, event, main.includes(agent) ? main : [])
-      if (agent !== "Reviewer") return result
-      if (result.reason === "hourly limit") {
-        const at = await waiting.hold(board, event.cardId, "from" in event ? event.from : "", agents.hourlyLimit)
-        return at ? { reason: `hourly limit; starts by itself at about ${at}` } : result
-      }
-      const told = await waiting.settle(event.cardId, result)
-      if (!(told && "refused" in result)) await waiting.refusal(board, event.cardId, result)
-      return result
+        h.enabled ? h.actions.flatMap(a => a.type === "starter" && a.agent !== "Tidy" && runsAsMain(a) ? [a.agent] : []) : [])
+      if (agent !== "Reviewer") return dispatchStarter(store, project, agents, agent, board, event, main.includes(agent) ? main : [])
+      return review(agents, board, event)
     }),
   }, project)
+  /** Cards of one epic or story that enter Review together share one Reviewer. A card on its own starts at once. */
+  async function review(host: StarterHost, board: Board, event: BoardEvent) {
+    const now = Date.now()
+    const from = "from" in event ? event.from : ""
+    const group = reviewGroup(board, event.cardId)
+    let ids = [event.cardId]
+    if (group && board.cards.find(c => c.id === event.cardId)?.columnId === "review") {
+      const held = (await waiting.list()).filter(r => reviewGroup(board, r.cardId) === group)
+      const rows = await gathered.ready(board, group, now)
+      if (!held.some(r => r.cardId === event.cardId && r.until <= now) && !rows.some(r => r.cardId === event.cardId)) {
+        const wait = host.gatherMs ?? GATHER_MS
+        await gathered.add({ cardId: event.cardId, from, until: now + wait })
+        // Sooner than the minute scan, which finds it after a restart.
+        setTimeout(() => { serial(() => startGathered(Date.now())).catch(() => console.warn("[kanban] Shared review deferred")) }, wait + 50).unref?.()
+        return { reason: "waits for the other cards of its story, for one review together" }
+      }
+      ids = [...new Set([event.cardId, ...rows.map(r => r.cardId), ...held.map(r => r.cardId)])]
+    }
+    let result: Awaited<ReturnType<typeof dispatchStarter>> = {}
+    for (const [index, id] of ids.entries()) {
+      result = await dispatchStarter(store, project, host, "Reviewer", board, { ...event, cardId: id } as BoardEvent, [], ids.slice(index + 1))
+      if (result.reason === "hourly limit") {
+        let at: string | undefined
+        for (const card of ids.slice(index)) at = await waiting.hold(board, card, from, host.hourlyLimit) ?? at
+        await gathered.drop(ids)
+        return at ? { reason: `hourly limit; starts by itself at about ${at}` } : result
+      }
+      const covered = result.cards ?? (result.refused ? ids.slice(index) : [id])
+      for (const card of covered) {
+        const told = await waiting.settle(card, result)
+        if (!(told && result.refused)) await waiting.refusal(board, card, result)
+      }
+      await gathered.drop(covered)
+      // This card needs no review (reviewed before, or nothing delivered): the next one may.
+      if (result.sessionID || result.failed || result.refused) break
+    }
+    return result
+  }
+  /** Starts the shared reviews nobody has joined for a while, through the queue like any other run. */
+  async function startGathered(now: number) {
+    for (const row of await gathered.list()) {
+      const current = await read(store, project)
+      if (!current || current.error) return
+      const { hooks, grants, revision } = await settings()
+      const group = reviewGroup(current.board, row.cardId)
+      if (current.board.cards.find(c => c.id === row.cardId)?.columnId !== "review" ||
+        !hooks.some(h => h.id === "review-gate" && h.enabled) || !grants.includes("starter")) {
+        await gathered.drop([row.cardId])
+        continue
+      }
+      // Its parent is gone: a card on its own needs no wait.
+      const due = group ? (await gathered.ready(current.board, group, now)).some(r => r.cardId === row.cardId) : true
+      if (!due || !(await gathered.list()).some(r => r.cardId === row.cardId)) continue
+      await scheduleDue(store, project, (_, seen) => ({ seen, jobs: [{ id: randomUUID(), revision, hookId: "review-gate", chain: [], cursor: 0,
+        event: { type: "card.moved", cardId: row.cardId, from: row.from, to: "review" } }] }))
+      await drain()
+      // Still here means the run ended before the gate, so trying again each minute would not help.
+      await gathered.drop([row.cardId])
+    }
+  }
   // Lazy recovery: an RPC rejected by the project identity guard must not
   // cause even a history read. Run inside the project queue, never mid-action.
   let recovered = false
@@ -215,6 +276,7 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
         if (kept.length !== rows.length) await store.set(key, kept)
       }
       if (agents) await startWaiting(now)
+      if (agents) await startGathered(now)
       // The host may have finished while this location was unloaded. Never resend.
       const context = agents?.reviewContext
       if (context) {
@@ -247,6 +309,8 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
     reviewerIdle(sessionID: string, context: Parameters<typeof collectVerdict>[3]) {
       return serial(async () => {
         await collectVerdict(store, project, sessionID, context, enqueue(project)!, changed)
+        // Cards that arrived during this review can have theirs now.
+        if (agents) await startGathered(Date.now())
       })
     },
     history: () => serial(async () => { await recoverOnce(); await drain(); return engine.history() }),

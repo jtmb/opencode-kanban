@@ -291,14 +291,15 @@
   with the write; later opens skip the legacy store. The old copy is neither updated nor deleted.
 - **Optimistic writes and events.** The SDK supplies `get`/`set`, not compare-and-swap. Writes, uploads and
   legacy merges serialize within the server process. A stale panel write fails and re-reads instead
-  of overwriting; tools retry a limited number of conflicts. Each successful write, upload or merge emits
+  of overwriting; tools try up to 12 times, with a short random pause, so a burst of hook writes does not refuse an agent's edit. Each successful write, upload or merge emits
   `changed { projectID, version }`. Open panels listen for their server's matching project ID and re-read;
   older revisions are ignored. RPC events are live-only, not replayed across disconnects.
 - **Permissions and identity.** Direct tools derive the project and author from the host's calling session
   and assert their own `kanban.<tool>` action on `project:<id>` before storage access. Panel RPC runs on the
   authenticated host client and the SDK does not expose transport caller session identity to handlers; the
   supplied session ID selects a session, not a caller identity. Agent comments record the host tool context's
-  exact `sessionID`. Agent moves into Review or Done require a marked delivery comment with a path or URL from
+  exact `sessionID`. Agent moves into Review or Done also need a passing `delivery_check` for the card (`src/delivery-pass.ts`,
+  [contract](DELIVERY-CHECK.md)). They require a marked delivery comment with a path or URL from
   that session; the author slug is display-only. Older comments without session attribution remain readable.
   Panel edits and imported documents cannot create session-attributed delivery evidence.
 - **Window-only state.** Density, swimlane, the subtask lists and list sort live in global `prefs`. The optional overview stores

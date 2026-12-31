@@ -107,7 +107,7 @@ for that entry before it concludes there is none. A `linked` chat keeps its own
 model, and **Max running** limits only what a chat starts itself.
 
 **Who does it** belongs to each hook that runs an agent, the default ones and any a
-user adds (action field `runner`: `main` or `subagent`; absent means `main` for the default
+user adds (action field `runner`: `main` or `subagent`; absent means `main` for the
 Docs and Memories hooks, by owner decision 2026-12-30, and `subagent` for an added one). Set
 it on the hook's row, in its editor, with `hooks_create`/`hooks_update`, or with
 `hooks_enable`, which also works on a default hook. A Reviewer refuses `main`: it
@@ -125,7 +125,8 @@ permission. When none can take the work the named agent runs as a subagent; with
 one the run fails with "No main chat to give this to". An unconfirmed send is never
 repeated. A `new` agent of an added hook runs as a subagent of that same chat.
 * **Review gate** runs Reviewer only on entry into Review, using the current
-  delivery comment and changed paths. Post its verdict on that delivery.
+  delivery comment and changed paths. An agent that moves a card to Review while
+  it is already there is told so: the card has to leave Review first. Post its verdict on that delivery.
   The first line must be the verdict, with evidence below. The same verdict
   may be repeated (the shipped Reviewer ends with it); a different one is
   ambiguous and is not posted.
@@ -152,12 +153,36 @@ run (`execution`). `blockedActions` includes missing grants, unapproved
 webhook URLs and moves to protected columns. `runtimeChecks` identifies
 permissions such as `kanban.run-agent` that cannot be asserted without
 potentially prompting. An unchecked action is not an approval.
-* **Memory** and **Docs** consider Done transitions for every card type.
-  Skip state-only changes. Use delivery evidence of changed behaviour,
-  decisions or documentation, deduplicate work already covered by children
-  and apply a per-board hourly dispatch limit before starting an agent.
-  Batch consolidation and trimming at `epic.childrenDone` or an index-size
-  threshold, not on each subtask. Log budget skips separately from failures.
+* **Memory** and **Docs** are off by default (owner, 2026-12-31): `delivery_check`
+  and the Reviewer check docs and memory before approval. Switched on, they
+  consider Done transitions for every card type, skip state-only changes,
+  deduplicate work already covered by children and respect the hourly limit.
+  A board that still has the old defaults exactly as they were first saved
+  (revision 1, all three on, no permission page) follows the new ones. Any other
+  board keeps its hooks; **Add default hooks** adds the tidy-up there.
+* **Tidy-up** (`src/hooks-tidy.ts`) starts no agent. It opens one low-priority card,
+  "Tidy docs and memory", and tells the chat that delivered the work. The card
+  needs `delivery_check` and Review like any other. It opens when an epic
+  finishes with a delivery not tidied before, or when `MEMORY.md` is over 6,000
+  bytes and more than a tenth larger than after the last tidy-up. Only one is
+  open at a time. On a board shared between machines, only the machine whose chat
+  delivered the work opens it.
+
+A switched-off hook is not queued and leaves no row in the history.
+
+**One Reviewer for the cards of one epic or story** (owner, 2026-12-31, `src/hooks-gather.ts`).
+A subtask that enters Review waits 30 seconds for others with the same parent; each
+further one starts the 30 seconds again. The parent counts too when it moves along. Then one
+Reviewer gets all of them, with one section per card in its reply, and each card gets
+its own verdict (`src/hooks-verdict.ts`). It counts as one start for the hourly limit.
+While that review runs, for at most 15 minutes, further cards of the same parent wait
+for the next one. Only cards delivered by the same chat share a Reviewer, because it
+runs as that chat's subagent. A card without a parent and without subtasks starts at
+once. The waiting cards are saved (`hookGather:<project>`), so a restart loses none.
+A card the reply leaves out, or gives no clear verdict, gets a comment that says so.
+
+A chat a hook starts is named after its card, or after the epic or story when it has
+several cards.
 
 A review the hourly limit stops is not lost. The card gets one comment from
 "Kanban hooks" under its delivery: the review is waiting, and about when it

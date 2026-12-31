@@ -71,7 +71,8 @@ Do all of these in every planning response, unprompted:
   the final files using your own shell tool under your existing permissions.
   Then call the direct `delivery_check`, which does not execute commands.
   Provide the behaviour change, the edited project-relative docs paths or a
-  specific reason none were needed, the durable decision note IDs (or none),
+  specific reason none were needed, the durable decision note IDs (or a specific
+  `decisionsReason`), the board cards it is for in `cards`,
   and the observed exit status as `checkStatus`. If the project has no
   recorded check, give the exact command you ran as `check`. Report the
   result. If it fails, fix the failures and rerun the affected checks and the

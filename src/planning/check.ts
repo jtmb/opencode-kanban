@@ -4,9 +4,13 @@
 import { createHash } from "node:crypto"
 import fs from "node:fs"
 import net from "node:net"
+import os from "node:os"
 import path from "node:path"
 
 import { gitChanges, type GitChanges, type GitOptions } from "./git.ts"
+import { toPosix, normalizeRelative, projectRelative, isProjectRelative, readText, readJson, isFile, isDirectory, isWithinPath, realPathOrNearest, realPathWithin, componentRootInside, isFileWithin } from "./paths.ts"
+
+export { normalizeRelative, projectRelative, toPosix } from "./paths.ts"
 
 export type CheckName = "tests" | "docs" | "memory" | "scratch"
 
@@ -26,6 +30,10 @@ export interface DeliveryInput {
   docs?: string[]
   docsReason?: string
   decisions?: string[]
+  /** Why this change holds no durable decision, when `decisions` is empty. */
+  decisionsReason?: string
+  /** Board cards this delivery is for. The caller records the pass for each. */
+  cards?: string[]
   /**
    * Paths this call's work touched, for a caller whose edits were made by another
    * session or are already committed (an integrator). This input is delivery-owned;
@@ -172,140 +180,6 @@ const DOC_FILENAMES = /^(readme|changelog|changes|contributing|install|handoff|a
 // docs/memory/archive/ was reported as "missing" instead of by its real state.
 const INACTIVE_STATES = new Set(["forgotten", "renamed", "archived", "merged", "superseded", "removed"])
 
-export function toPosix(value: string): string {
-  return value.replace(/\\/g, "/")
-}
-
-export function normalizeRelative(value: string): string {
-  let candidate = toPosix(String(value ?? "").trim())
-  while (candidate.startsWith("./")) candidate = candidate.slice(2)
-  candidate = candidate.replace(/\/+$/, "")
-  return candidate
-}
-
-/** The file's path relative to the project root, or the absolute path when it is outside it. */
-export function projectRelative(root: string, file: string): string {
-  const value = String(file ?? "").trim()
-  if (!value) return ""
-  const base = path.resolve(root)
-  const full = path.resolve(base, value)
-  const relative = toPosix(path.relative(base, full))
-  if (relative === "") return "."
-  if (relative.startsWith("..") || path.isAbsolute(relative)) return toPosix(full)
-  return normalizeRelative(relative)
-}
-
-/** A normalized path that has already been resolved against `root`. */
-function isProjectRelative(file: string): boolean {
-  return Boolean(file) && file !== "." && !path.isAbsolute(file) && file !== ".." && !file.startsWith("../")
-}
-
-function readText(file: string): string | null {
-  try {
-    return fs.readFileSync(file, "utf8")
-  } catch {
-    return null
-  }
-}
-
-function readJson(file: string): any {
-  const text = readText(file)
-  if (text === null) return null
-  try {
-    return JSON.parse(text)
-  } catch {
-    return null
-  }
-}
-
-function isFile(file: string): boolean {
-  try {
-    return fs.statSync(file).isFile()
-  } catch {
-    return false
-  }
-}
-
-function isDirectory(file: string): boolean {
-  try {
-    return fs.statSync(file).isDirectory()
-  } catch {
-    return false
-  }
-}
-
-function isWithinPath(directory: string, candidate: string): boolean {
-  const relative = path.relative(path.resolve(directory), path.resolve(candidate))
-  return relative === "" || (relative !== ".." && !relative.startsWith(`..${path.sep}`) && !path.isAbsolute(relative))
-}
-
-/**
- * Resolve an existing candidate, or the nearest existing parent when the leaf
- * was deleted, and rebuild its missing suffix under that real parent.
- */
-function realPathOrNearest(candidate: string): string | null {
-  try {
-    let current = path.resolve(candidate)
-    const missing: string[] = []
-    for (;;) {
-      try {
-        const realCurrent = fs.realpathSync.native(current)
-        return path.resolve(realCurrent, ...missing)
-      } catch {
-        // A link that exists but cannot be resolved (for example, a broken
-        // junction) is not a missing leaf. Fail closed instead of rebuilding a
-        // plausible in-boundary path through it.
-        try {
-          fs.lstatSync(current)
-          return null
-        } catch (error: any) {
-          if (error?.code !== "ENOENT" && error?.code !== "ENOTDIR") return null
-        }
-        const parent = path.dirname(current)
-        if (parent === current) return null
-        missing.unshift(path.basename(current))
-        current = parent
-      }
-    }
-  } catch {
-    return null
-  }
-}
-
-/** Resolve through links and missing leaves before deciding whether ownership stays inside. */
-function realPathWithin(candidate: string, boundary: string): boolean {
-  try {
-    const lexicalBoundary = path.resolve(boundary)
-    const lexicalCandidate = path.resolve(candidate)
-    if (!isWithinPath(lexicalBoundary, lexicalCandidate)) return false
-    const realBoundary = fs.realpathSync.native(boundary)
-    const realCandidate = realPathOrNearest(candidate)
-    return realCandidate !== null && isWithinPath(realBoundary, realCandidate)
-  } catch {
-    return false
-  }
-}
-
-/** A component root must resolve to its own lexical location, not a sibling junction. */
-function componentRootInside(root: string, component: string): string | null {
-  const project = path.resolve(root)
-  const directory = path.resolve(project, component)
-  try {
-    const realProject = fs.realpathSync.native(project)
-    const realDirectory = fs.realpathSync.native(directory)
-    const expected = path.resolve(realProject, path.relative(project, directory))
-    return isWithinPath(realProject, realDirectory) && isWithinPath(realDirectory, expected) && isWithinPath(expected, realDirectory)
-      ? directory
-      : null
-  } catch {
-    return null
-  }
-}
-
-function isFileWithin(file: string, boundary: string): boolean {
-  return isFile(file) && realPathWithin(file, boundary)
-}
-
 export function sha256(file: string): string | null {
   try {
     return createHash("sha256").update(fs.readFileSync(file)).digest("hex")
@@ -421,6 +295,10 @@ function componentEvidenceAreas(componentRoot: string, inherited: Conventions): 
   return [inherited.artifacts, planning]
 }
 
+/** A reason somebody can judge: "none", "n/a" or "not needed" says nothing about this change. */
+export const isSpecificReason = (value: unknown): value is string =>
+  typeof value === "string" && (value.trim().split(/\s+/).length >= 4 || value.trim().length >= 25)
+
 export function isVerifiedChange(file: string, conventions: Conventions, sessionRoot = conventions.base): boolean {
   const value = normalizeRelative(file)
   if (!value) return false
@@ -438,6 +316,13 @@ export function isVerifiedChange(file: string, conventions: Conventions, session
   const componentRelative = fromBase.slice(component.length + 1)
   return !componentEvidenceAreas(componentRoot, conventions)
     .some((area) => isWithinEvidenceArea(componentRelative, area, componentRoot))
+}
+
+/** A scratch file: in the computer's temp folder and outside the project. It ships with nothing, so no check covers it. */
+export function isTemporaryFile(file: string, conventions: Conventions, sessionRoot = conventions.base): boolean {
+  if (changedPathFromBase(file, sessionRoot, conventions)) return false
+  const candidate = path.resolve(sessionRoot, file)
+  return realPathWithin(candidate, os.tmpdir()) && !realPathWithin(candidate, sessionRoot)
 }
 
 /** A changed file that carries behaviour: a verified change with a code extension. */
@@ -1584,7 +1469,7 @@ export async function checkDelivery(options: CheckOptions): Promise<DeliveryResu
   const decisions = Array.from(new Set((input.decisions ?? []).map((entry) => String(entry).trim()).filter(Boolean)))
   const decisionStates: DecisionState[] = []
   const decisionResolution: DecisionResolution[] = []
-  if (decisions.length > 0) {
+  if (decisions.length > 0 || codeChanged.length > 0) {
     // First root: the memory root reachable from the session directory.
     const sessionRoot = resolveMemoryRoot(root, conventions)
     // Then the memory root of every component that owns a changed path, in
@@ -1606,7 +1491,17 @@ export async function checkDelivery(options: CheckOptions): Promise<DeliveryResu
     for (const candidate of [sessionRoot, ...componentRoots]) {
       if (candidate && !roots.includes(candidate)) roots.push(candidate)
     }
-    if (roots.length === 0) {
+    if (decisions.length === 0) {
+      // A project that keeps no memory notes has nothing to record in.
+      if (roots.length > 0 && !isSpecificReason(input.decisionsReason)) {
+        failures.push({
+          check: "memory",
+          code: "decision-undeclared",
+          message: `code changed (${codeChanged.slice(0, 5).join(", ")}${codeChanged.length > 5 ? ", …" : ""}) and no durable decision was declared: record the decision, cause or lesson and pass its note ID in decisions, or say in decisionsReason, in a full sentence about this change, why there is none`,
+          paths: codeChanged,
+        })
+      }
+    } else if (roots.length === 0) {
       failures.push({ check: "memory", code: "memory-root-missing", message: `declared decisions need a memory root with MEMORY.md, none was found from ${root}`, paths: decisions })
     } else {
       for (const id of decisions) {

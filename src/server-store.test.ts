@@ -54,6 +54,17 @@ test("server storage round-trips independently per project with an optimistic re
   expect((await read(store, "a"))?.board).toEqual(a)
 })
 
+test("ten agent edits at the same moment all land; none is told to try again", async () => {
+  const { api } = fixture()
+  const identity = { projectID: "a", actor: "tester" }
+  const titles = Array.from({ length: 10 }, (_, index) => `Card ${index}`)
+  await Promise.all(titles.map((title) => api.edit(identity, (board) => {
+    const next = createCard(board, { title }, defaultEnv("tester"))
+    return { board: next.board, result: title }
+  })))
+  expect((await api.get("a")).cards.map((card) => card.title).sort()).toEqual(titles)
+})
+
 test("two competing initial writes cannot overwrite each other", async () => {
   const { store } = fixture()
   const results = await Promise.allSettled([write(store, "a", sample("first"), 0), write(store, "a", sample("second"), 0)])

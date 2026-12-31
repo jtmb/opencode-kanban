@@ -50,7 +50,7 @@ test("a board from before hooks gets the defaults at its next edit; an emptied o
   await hooks.setDefaults(true)
   await board.mutate(identity, { kind: "create", input: { title: "New card" } }, 1)
   expect(data.get("hooks:demo")).toMatchObject({ revision: 1, grants: ["starter"] })
-  expect((await hooks.settings()).hooks.map(h => h.id)).toEqual(["review-gate", "memory", "docs"])
+  expect((await hooks.settings()).hooks.map(h => h.id)).toEqual(["review-gate", "memory", "docs", "tidy"])
   await hooks.configure([], 1, ["starter"])
   await board.mutate(identity, { kind: "create", input: { title: "Third" } }, 2)
   expect((await open().hooks.settings()).hooks).toEqual([])

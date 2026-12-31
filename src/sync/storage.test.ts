@@ -59,7 +59,7 @@ test("persistent first join seeds removable starters without an agent host", asy
   await worker.setConfig(config, { expectedVersion: 0, join: {
     head: "first", accepted: {}, board: projectBoard(createCard(emptyBoard(), { title: "Joined" }, env()).board).board,
   } })
-  expect((await hooks.settings()).hooks.map(h => h.id)).toEqual(["review-gate", "memory", "docs"])
+  expect((await hooks.settings()).hooks.map(h => h.id)).toEqual(["review-gate", "memory", "docs", "tidy"])
 })
 
 for (const path of ["reapply", "remote", "pull"]) for (const crash of [false, true])

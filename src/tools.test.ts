@@ -15,6 +15,7 @@ import { bindingKey, type SyncConfig } from "./sync/config"
 import { projectBoard } from "./sync/projection"
 import { OFF_STATUS } from "./sync/status"
 import { join, resolve } from "node:path"
+import type { DeliveryGate } from "./delivery-pass"
 import { boardTools, gitRoot, hasDeliveryReference, type SessionID } from "./tools"
 
 // These fixtures test the board RPC and tools, not sync. Boot with an inert activator so a default-location
@@ -33,7 +34,7 @@ const sameSlug = { sessionID: "ses_same_slug" as SessionID }
 const secondProject = { sessionID: "ses_second" as SessionID }
 const denied = { sessionID: "ses_denied" as SessionID }
 
-function fixture(findRepository?: (directory: string | undefined) => string | null) {
+function fixture(findRepository?: (directory: string | undefined) => string | null, delivery?: Parameters<typeof boardTools>[0]["delivery"]) {
   const entries = new Map<string, StoredBoard>()
   const events: BoardChanged[] = []
   const calls: unknown[] = []
@@ -55,6 +56,7 @@ function fixture(findRepository?: (directory: string | undefined) => string | nu
       calls.push(["assert", input])
       return input.sessionID === denied.sessionID ? Effect.fail(new Tool.Error({ message: "denied by host" })) : Effect.void
     } },
+    ...(delivery && { delivery }),
   }
   const [list, get, create, update, comment, move] = boardTools(host, board, findRepository)
   return { store, board, events, calls, list, get, create, update, comment, move }
@@ -376,6 +378,46 @@ test("invalid parents are refused without changing the board", async () => {
   expect(events).toHaveLength(count)
 })
 
+// Owner, 2026-12-31 (card myb5wtm4-a-yp357v): the check comes before the review, not after Done.
+test("Review and Done need a passing delivery_check for this delivery", async () => {
+  const gates = new Map<string, DeliveryGate>()
+  const asked: unknown[] = []
+  const { create, comment, move } = fixture(undefined, async (...input) => { asked.push(input); return gates.get(input[0]) ?? { pending: [], reviewed: [] } })
+  const pass = () => ({ at: Date.now(), sessionID: "ses_worker", behaviour: "", changed: [], check: "", docs: [], docsReason: "", decisions: [], decisionsReason: "" })
+  const { cardID } = await run<{ cardID: string }>(create.execute({ title: "Checked" }, worker))
+  const to = (column: string) => run(move.execute({ cardID, column }, worker))
+  await expect(to("Review")).rejects.toThrow("Add a delivery comment")
+  await run(comment.execute({ cardID, kind: "delivery", body: "See src/tools.ts" }, worker))
+  for (const column of ["Review", "Done"]) await expect(to(column)).rejects.toThrow("no passing delivery_check")
+  await to("In Progress") // Any other column stays free.
+  gates.set(cardID, { pass: pass(), pending: ["src/late.ts"], reviewed: [] })
+  await expect(to("Review")).rejects.toThrow("Code changed after the last passing delivery_check (src/late.ts)")
+  gates.set(cardID, { pass: pass(), pending: [], reviewed: [] })
+  expect(await to("Review")).toMatchObject({ columnId: "review" })
+  await expect(to("Review")).rejects.toThrow("already in Review, so no new review starts")
+  expect(await run(move.execute({ cardID, column: "Review", index: 0 }, worker))).toMatchObject({ columnId: "review" }) // Reordering stays possible.
+  // Approved, but a file of this very delivery was edited since: the Reviewer may not have seen that.
+  gates.set(cardID, { ...gates.get(cardID)!, pending: ["src/tools.ts", "src/next-card.ts"], reviewed: ["src/tools.ts"] })
+  await expect(to("Done")).rejects.toThrow("Code changed after the last passing delivery_check (src/tools.ts)")
+  // Only the next card's files were edited: the approved card goes to Done.
+  gates.set(cardID, { ...gates.get(cardID)!, pending: ["src/next-card.ts"], reviewed: [] })
+  await Bun.sleep(5)
+  expect(await to("Done")).toMatchObject({ columnId: "done" })
+  await Bun.sleep(5)
+  // Reopened, or sent back by the Reviewer: the old pass does not cover the new round.
+  await to("In Progress")
+  gates.set(cardID, { ...gates.get(cardID)!, pending: [], reviewed: [] })
+  await expect(to("Review")).rejects.toThrow("older than this card's last review")
+  await expect(to("Done")).rejects.toThrow("older than this card's last review")
+  await Bun.sleep(5)
+  gates.set(cardID, { pass: pass(), pending: [], reviewed: [] })
+  expect(await to("Review")).toMatchObject({ columnId: "review" })
+  expect(asked[0]).toEqual([cardID, worker.sessionID, "/repos/first"])
+  for (const column of ["Review", "Done"]) {
+    await expect(run(create.execute({ title: "Skips the check", column }, worker))).rejects.toThrow("Create the card in an earlier column")
+  }
+})
+
 test("delivery reference detection accepts path and URL conventions without requiring filesystem access", () => {
   for (const body of ["See README.md", "`docs/planning/notes.md`", "D:\\docs\\work.md", "/work/task.txt", "https://example.org/task", "[evidence](../docs/result)"]) {
     expect(hasDeliveryReference(body)).toBe(true)
@@ -435,6 +477,7 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
   let idle: ((input: { sessionID: string; background: unknown[] }) => Effect.Effect<void>) | undefined
   const messages: unknown[] = []
   const models: unknown[] = []
+  const titles: unknown[] = []
   type Context = Parameters<typeof plugin.effect>[0]
   const rpcContext = { error: (_name: string, message: string) => new Error(message) }
   const events: unknown[] = []
@@ -461,8 +504,9 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
       }),
       context: () => Effect.succeed(messages),
       synthetic: ({ sessionID, text }: { sessionID: string; text: string }) => Effect.sync(() => { dispatch.push(`notice:${sessionID}:${text}`) }),
-      create: ({ agent, parentID, model }: { agent: string; parentID?: string; model?: unknown }) => Effect.sync(() => {
+      create: ({ agent, parentID, model, title }: { agent: string; parentID?: string; model?: unknown; title?: string }) => Effect.sync(() => {
         models.push(model)
+        titles.push(title)
         dispatch.push(`create:${agent}${parentID ? ` under ${parentID}` : ""}`)
         return { id: "ses_reviewer", agent, projectID: "one", location: { directory } }
       }),
@@ -501,7 +545,7 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
   } as unknown as Context
   await Effect.runPromise(Effect.scoped(mounted.effect(ctx)))
   accesses.length = 0 // The start looks for an earlier board; these count what a request touches.
-  return { handlers, rpcContext, tools, entries, events, accesses, dispatch, messages, models,
+  return { handlers, rpcContext, tools, entries, events, accesses, dispatch, messages, models, titles,
     idle: (sessionID = "ses_reviewer") => Effect.runPromise(idle!({ sessionID, background: [] })) }
 }
 
@@ -584,11 +628,12 @@ test("the owning chat is what the Subagents settings are asked about, and no set
   const key = Symbol.for("opencode-orchestration.launch-policies.v1")
   const shared = globalThis as unknown as Record<symbol, Set<unknown> | undefined>
   const review = async () => {
-    const { tools, models, dispatch } = await rpcFixture("one", "/repos/worktree", true)
+    const { tools, models, titles, dispatch } = await rpcFixture("one", "/repos/worktree", true)
     const call = (name: string, input: {}) => run<{ cardID: string }>(tools.get(name)!.execute(input, { sessionID: "ses_helper" as SessionID }))
     const { cardID } = await call("create", { title: "Fixture" })
     await call("comment", { cardID, body: "Changed src/example.ts", kind: "delivery" })
     await call("move", { cardID, column: "Review" })
+    expect(titles).toEqual(["Fixture"]) // The chat has the card's name, not "Kanban | Reviewer".
     return { models, created: dispatch.filter(d => d.startsWith("create")) }
   }
   expect(await review()).toEqual({ models: [undefined], created: ["create:Reviewer under ses_worker"] })
@@ -747,7 +792,7 @@ test("hook tools validate edits, preserve grants and revision, preview without w
   const call = (name: string, input = {}) => run<any>(tools.get(name)!.execute(input, worker))
   const { cardID } = await call("create", { title: "Example" })
   const initial = await call("hooks_list")
-  expect(initial.hooks).toHaveLength(3)
+  expect(initial.hooks).toHaveLength(4)
   const rule = { name: "Welcome", enabled: true, trigger: { type: "card.created" },
     conditions: [{ field: "column", value: "todo" }], actions: [{ type: "comment", body: "Hello" }] }
   for (const invalid of [{ grants: ["comment"] }, { actions: [] }, { actions: [{ type: "starter", agent: "Reviewer" }] },
@@ -930,10 +975,10 @@ test("Hooks panel and tools share revisions, reject foreign writes and restore m
   const initial = await panel({ kind: "read" })
   const remove = { kind: "delete", hookID: "review-gate", revision: initial.revision }
   const changed = await panel(remove)
-  expect(changed.hooks).toHaveLength(2)
+  expect(changed.hooks).toHaveLength(3)
   await expect(panel(remove)).rejects.toThrow("changed")
   const restored = await panel({ kind: "restore", revision: changed.revision })
-  expect(restored.hooks).toHaveLength(3)
+  expect(restored.hooks).toHaveLength(4)
   expect(await run(tools.get("hooks_list")!.execute({}, worker))).toMatchObject({ revision: restored.revision })
 })
 test("default hooks are one setting for every board nobody chose hooks for; a board's own choice is kept", async () => {
@@ -942,7 +987,7 @@ test("default hooks are one setting for every board nobody chose hooks for; a bo
     handlers.hooks({ ...actor, request: JSON.stringify(op) }, rpcContext)) as { result: string }).result)
   const fresh = await panel({ kind: "read" })
   expect(fresh).toMatchObject({ revision: 0, defaults: true })
-  expect(fresh.hooks.map((h: { id: string }) => h.id)).toEqual(["review-gate", "memory", "docs"])
+  expect(fresh.hooks.map((h: { id: string }) => h.id)).toEqual(["review-gate", "memory", "docs", "tidy"])
   expect(entries.has("hooks:one")).toBe(false)
   await expect(panel({ kind: "defaults", enabled: false }, denied)).rejects.toThrow()
   await expect(panel({ kind: "defaults", enabled: "no" })).rejects.toThrow("boolean")
@@ -950,14 +995,14 @@ test("default hooks are one setting for every board nobody chose hooks for; a bo
   await run(tools.get("create")!.execute({ title: "No hooks here" }, worker))
   expect((await panel({ kind: "read" })).hooks).toEqual([])
   const on = await panel({ kind: "defaults", enabled: true })
-  expect(on.hooks).toHaveLength(3)
+  expect(on.hooks).toHaveLength(4)
   // The owner had turned the starters' permission off; adding them again gives it back.
   entries.set("hooks:one", { revision: 1, hooks: [], grants: [], destinations: [] } as never)
   const added = await panel({ kind: "restore", revision: 1 })
-  expect(added.hooks).toHaveLength(3)
+  expect(added.hooks).toHaveLength(4)
   expect(added.grants).toEqual(["starter"])
   entries.delete("hooks:one")
-  const off = await panel({ kind: "enable", hookID: "docs", enabled: false, revision: on.revision })
+  const off = await panel({ kind: "enable", hookID: "docs", enabled: true, revision: on.revision })
   await panel({ kind: "defaults", enabled: false })
   const kept = await panel({ kind: "defaults", enabled: true })
   expect(kept.hooks).toEqual(off.hooks)

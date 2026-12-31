@@ -1,4 +1,4 @@
-import { withRunner } from "./hooks-engine"
+import { withRunner, type Hook } from "./hooks-engine"
 import { starters } from "./hooks-starters"
 import { afterEach, expect, setSystemTime, test } from "bun:test"
 import { addComment, defaultEnv } from "./board"
@@ -40,6 +40,16 @@ function fixture() {
   }
   const create = () => open().board.mutate(identity, { kind: "create", input: { title: "Example" } }, 0)
   return { open, agents, calls, create, identity, store }
+}
+
+/** Somebody who switched Docs and Memories on. They are off by default. */
+async function maintain({ open }: ReturnType<typeof fixture>) {
+  const { hooks } = open()
+  // Two changes, as in the window: first the tidy-up goes, then both hooks are switched on.
+  for (const change of [(list: Hook[]) => list.filter(h => h.id !== "tidy"), (list: Hook[]) => list.map(h => ({ ...h, enabled: true }))]) {
+    const saved = await hooks.settings()
+    await hooks.configure(change(saved.hooks), saved.revision, saved.grants)
+  }
 }
 
 test("Reviewer prompt is not sent if its durable binding cannot be saved", async () => {
@@ -147,9 +157,23 @@ test("re-entering Review resumes an empty bound chat only once with the original
   expect(calls).toEqual(["ses_bound"])
 })
 
+test("the Reviewer is told to reject wrong docs and unrecorded decisions, and sees the reasons given to delivery_check", async () => {
+  const { open, create, calls, store } = fixture()
+  await create()
+  await open().deliver("Changed src/example.ts")
+  const id = (await read(store, "demo"))!.board.cards[0]!.id
+  await store.set(`delivery-pass.${id}`, { at: Date.now(), sessionID: "ses_a", behaviour: "x", changed: ["src/listed.ts"], check: "bun test", docs: [],
+    docsReason: "The guide already says this", decisions: [], decisionsReason: "Only a rename, nothing decided" })
+  await open().move("review")
+  for (const part of ["Docs and memory are part of the delivery", "Request changes when it is wrong", "no memory note", "src/listed.ts", "bun test", "it does not list was not checked",
+    "The guide already says this", "Only a rename, nothing decided"]) expect(calls[0]).toContain(part)
+})
+
 test("last epic child batches maintenance once even after reopening", async () => {
-  const { open, calls, identity, store, agents } = fixture()
+  const f = fixture()
+  const { open, calls, identity, store, agents } = f
   agents.hourlyLimit = 12
+  await maintain(f)
   const { board } = open()
   await board.mutate(identity, { kind: "create", input: { title: "Ship", issueType: "epic" } }, 0)
   const parentId = (await read(store, "demo"))!.board.cards[0]!.id
@@ -164,19 +188,110 @@ test("last epic child batches maintenance once even after reopening", async () =
   expect(calls).toHaveLength(2)
   expect((await open().hooks.history()).slice(-2).map(r => r.reason)).toEqual(Array(2).fill("Already handed over with this delivery"))
   for (const text of calls) {
-    expect(text).toContain("Consolidate")
     expect(text).toContain(parentId)
     expect(text).toContain("src/app.ts")
   }
 })
 
-test("oversized memory index triggers a maintenance batch rather than routine edits", async () => {
-  const { open, agents, calls, create } = fixture()
-  agents.indexBytes = async () => 6001
+// Owner, 2026-12-31 (card myb5wtm4-a-yp357v): docs and memory are checked before approval, so Done asks for nothing more.
+test("by default a finished card starts no Docs or Memories work and leaves no history row for them", async () => {
+  const { open, create, calls } = fixture()
   await create()
-  await open().deliver("Changed docs/example.md")
+  await open().deliver("Changed src/app.ts")
+  await open().move("review")
   await open().move("done")
-  expect(calls.filter(t => t.includes("Consolidate"))).toHaveLength(2)
+  expect(calls.map(c => c.split(":")[0])).toEqual(["Reviewer"])
+  expect((await open().hooks.history()).map(r => [r.hookId, r.status, r.reason])).toEqual([
+    ["review-gate", "success", undefined], ["tidy", "skipped", "nothing delivered from here"]])
+})
+
+test("a board that only ever had the old defaults follows the new ones; a changed board keeps its choice", async () => {
+  const { open, store } = fixture()
+  const on = starters().filter(h => h.id !== "tidy").map(h => ({ ...h, enabled: true }))
+  const seen = async (value: unknown) => {
+    await store.set("hooks:demo", value)
+    return Object.fromEntries((await open().hooks.settings()).hooks.map(h => [h.id, h.enabled]))
+  }
+  expect(await seen({ revision: 1, hooks: on, grants: ["starter"] })).toEqual({ "review-gate": true, memory: false, docs: false, tidy: true })
+  const all = { "review-gate": true, memory: true, docs: true }
+  expect(await seen({ revision: 2, hooks: on, grants: ["starter"] })).toEqual(all)
+  expect(await seen({ revision: 1, hooks: on, grants: ["starter"], destinations: [] })).toEqual(all)
+  expect(await seen({ revision: 1, hooks: on.map(h => h.id === "docs" ? withRunner(h, "subagent") : h), grants: ["starter"] })).toEqual(all)
+  expect(await seen({ revision: 1, hooks: on.slice(0, 1), grants: ["starter"] })).toEqual({ "review-gate": true })
+})
+
+test("a memory index that is too big opens one tidy-up card, and only new growth opens the next", async () => {
+  const { open, create, agents, calls, store, identity } = fixture()
+  const told: { sources: string[]; text: string }[] = []
+  let bytes = 6000
+  agents.indexBytes = async () => bytes
+  agents.sendMain = async (sources, text, _description, beforeSend) => { await beforeSend(); told.push({ sources, text }); return "ses_main" }
+  await create()
+  const cards = async () => (await read(store, "demo"))!.board.cards
+  const place = async (id: string, columnId: string) => open().board.mutate(identity, { kind: "move", id, columnId }, (await read(store, "demo"))!.version)
+  const first = (await cards())[0]!.id
+  const finish = async () => { await place(first, "todo"); await place(first, "done") }
+  await open().board.edit(identity, b => ({ board: addComment(b, first, "Changed src/app.ts", defaultEnv(), null, "delivery", "ses_main").board, result: true }))
+  await finish()
+  expect(await cards()).toHaveLength(1) // Exactly at the limit is fine.
+  bytes = 6600
+  await finish()
+  const tidy = (await cards())[1]!
+  expect(tidy).toMatchObject({ title: "Tidy docs and memory", columnId: "todo", priority: "low" })
+  for (const part of ["6600 bytes", "first 6000", "delivery_check", "then Review", "reviewed memory helper"]) expect(tidy.description).toContain(part)
+  expect(told).toHaveLength(1)
+  expect(told[0]!.sources).toEqual(["ses_main"])
+  expect(told[0]!.text).toContain(tidy.id)
+  bytes = 9000
+  await finish()
+  expect(await cards()).toHaveLength(2) // One at a time.
+  // The tidy-up got it down to 6300: still over, but that is what this project needs.
+  bytes = 6300
+  await place(tidy.id, "done")
+  await finish()
+  bytes = 6900
+  await finish()
+  expect(await cards()).toHaveLength(2)
+  bytes = 7000
+  await finish()
+  expect(await cards()).toHaveLength(3)
+  expect(told).toHaveLength(2)
+  expect(calls).toEqual([])
+})
+
+test("a finished epic opens one tidy-up card that names its cards; finishing it again without new work opens none", async () => {
+  const { open, identity, store } = fixture()
+  const current = async () => (await read(store, "demo"))!
+  const change = async (op: Parameters<ReturnType<typeof open>["board"]["mutate"]>[1]) => open().board.mutate(identity, op, (await store.get("board.demo")) ? (await current()).version : 0)
+  await change({ kind: "create", input: { title: "Ship", issueType: "epic" } })
+  const parentId = (await current()).board.cards[0]!.id
+  await change({ kind: "create", input: { title: "Part", parentId } })
+  const id = (await current()).board.cards[1]!.id
+  const deliver = (body: string) => open().board.edit(identity, b => ({ board: addComment(b, id, body, defaultEnv(), null, "delivery", session).board, result: true }))
+  // Delivered on another machine that shares this board: that machine opens the card.
+  let session: string | undefined
+  await deliver("Changed src/app.ts")
+  await change({ kind: "move", id, columnId: "done" })
+  expect((await current()).board.cards).toHaveLength(2)
+  await change({ kind: "move", id, columnId: "todo" })
+  session = "ses_main"
+  await deliver("Changed src/app.ts")
+  await change({ kind: "move", id, columnId: "done" })
+  const { cards } = (await current()).board
+  expect(cards).toHaveLength(3)
+  expect(cards[2]!.description).toContain(`The epic "Ship" (${parentId}) is finished.`)
+  expect(cards[2]!.description).toContain(id)
+  await change({ kind: "move", id: cards[2]!.id, columnId: "done" })
+  for (const columnId of ["todo", "done"]) await change({ kind: "move", id, columnId })
+  expect((await current()).board.cards).toHaveLength(3)
+  await change({ kind: "move", id, columnId: "todo" })
+  await deliver("Changed src/more.ts")
+  await change({ kind: "move", id, columnId: "done" })
+  expect((await current()).board.cards).toHaveLength(4)
+})
+
+test("the tidy-up is not an agent, so nobody can choose who does it", () => {
+  expect(() => withRunner(starters().find(h => h.id === "tidy")!, "main")).toThrow("no agent work")
 })
 
 test("first edit installs starters once; disabling and deletion survive reopen", async () => {
@@ -184,7 +299,7 @@ test("first edit installs starters once; disabling and deletion survive reopen",
   await create()
   const { hooks } = open()
   const saved = await hooks.settings()
-  expect(saved.hooks.map(h => h.id)).toEqual(["review-gate", "memory", "docs"])
+  expect(saved.hooks.map(h => h.id)).toEqual(["review-gate", "memory", "docs", "tidy"])
   await hooks.configure([{ ...saved.hooks[0]!, enabled: false }], saved.revision, saved.grants)
   await open().move("review")
   expect((await open().hooks.settings()).hooks.map(h => h.enabled)).toEqual([false])
@@ -194,8 +309,10 @@ test("first edit installs starters once; disabling and deletion survive reopen",
 })
 
 test("review dispatch uses the latest delivery, deduplicates after reopen and shares an hourly cap", async () => {
-  const { open, create, calls } = fixture()
+  const f = fixture()
+  const { open, create, calls } = f
   await create()
+  await maintain(f)
   const { deliver, move } = open()
   await deliver("Changed src/first.ts")
   await move("in_progress")
@@ -246,8 +363,10 @@ test("a lost prompt receipt cannot dispatch twice after reopening", async () => 
 })
 
 test("Done sends both maintenance starters only for a delivery with paths", async () => {
-  const { open, create, calls } = fixture()
+  const f = fixture()
+  const { open, create, calls } = f
   await create()
+  await maintain(f)
   await open().move("done")
   expect(calls).toHaveLength(0)
   await open().move("todo")
@@ -292,7 +411,8 @@ for (const fault of ["prompt", "cursor", "none"]) {
 }
 
 test("the main agent does Docs and Memories itself in one message; the Reviewer stays a separate agent", async () => {
-  const { open, create, agents, calls } = fixture()
+  const f = fixture()
+  const { open, create, agents, calls } = f
   agents.hourlyLimit = 12
   const main: { sources: string[]; text: string }[] = []
   let chat: string | undefined = "ses_main"
@@ -311,6 +431,7 @@ test("the main agent does Docs and Memories itself in one message; the Reviewer 
     const saved = await hooks.settings()
     await hooks.configure(saved.hooks.map(h => ids.includes(h.id) ? withRunner(h, runner) : h), saved.revision, saved.grants)
   }
+  await maintain(f)
   await choose("subagent", "memory", "docs")
   await delivered("Changed src/one.ts")
   await open().move("done")
@@ -318,11 +439,11 @@ test("the main agent does Docs and Memories itself in one message; the Reviewer 
   expect(main).toEqual([])
 
   calls.length = 0
-  // The default, also for boards saved before the choice existed: no `runner` means the main agent.
+  // Switched on without another choice: no `runner` means the main agent.
   {
     const { hooks } = open()
     const saved = await hooks.settings()
-    await hooks.configure(starters(), saved.revision, saved.grants)
+    await hooks.configure(starters().filter(h => h.id !== "tidy").map(h => ({ ...h, enabled: true })), saved.revision, saved.grants)
   }
   await open().move("todo")
   await delivered("Changed src/two.ts")
@@ -654,4 +775,131 @@ test("an added hook's new agent follows the Subagents settings, and a refusal co
   await open().move("review")
   expect(sent).toEqual([["Inspector", undefined, { providerID: "p", id: "m", variant: "high" }]])
   expect(asked).toEqual([["Inspector", "ses_author"], ["Inspector", "ses_author"]])
+})
+
+/** A story with subtasks, each delivered by the same chat unless `chats` says otherwise. */
+async function story(count: number, chats: Record<number, string> = {}) {
+  const f = fixture()
+  const { open, identity, store, agents } = f
+  agents.gatherMs = 1000
+  agents.hourlyLimit = 12
+  const sent: { text: string; title?: string; sessionID: string; messageID: string }[] = []
+  agents.send = async (_agent, text, _linked, bind, _parent, _model, title) => {
+    const receipt = { sessionID: `ses_review${sent.length + 1}`, messageID: `msg_${sent.length + 1}` }
+    await bind?.(receipt)
+    sent.push({ text, title, ...receipt })
+    return receipt
+  }
+  const app = open()
+  const current = async () => (await read(store, "demo"))!
+  const change = async (op: Parameters<typeof app.board.mutate>[1], version?: number) => app.board.mutate(identity, op, version ?? (await current()).version)
+  await change({ kind: "create", input: { title: "Checkout", issueType: "story" } }, 0)
+  const parentId = (await current()).board.cards[0]!.id
+  for (let i = 0; i < count; i++) await change({ kind: "create", input: { title: `Part ${i + 1}`, parentId } })
+  const ids = (await current()).board.cards.slice(1).map(c => c.id)
+  const deliver = (id: string, body: string, chat = "ses_main") => app.board.edit(identity, b => ({ board: addComment(b, id, body, defaultEnv(), null, "delivery", chat).board, result: true }))
+  for (const [i, id] of ids.entries()) await deliver(id, `Changed src/part${i + 1}.ts`, chats[i])
+  const move = (id: string, columnId: string) => change({ kind: "move", id, columnId })
+  const answer = (index: number, text: string) => app.hooks.reviewerIdle(sent[index]!.sessionID, async () => [{ type: "user", id: sent[index]!.messageID },
+    { type: "assistant", agent: "Reviewer", finish: "stop", time: { completed: 1 }, content: [{ type: "text", text }] }])
+  const verdicts = async (id: string) => (await current()).board.comments.filter(c => c.cardId === id && !c.kind).map(c => [c.author, c.body])
+  return { ...f, app, sent, ids, parentId, move, deliver, answer, verdicts, current }
+}
+
+// Owner, 2026-12-31 (card myba8ptq-s-mxo1mq): five subtasks of one story started five Reviewers in one turn.
+test("subtasks moved to Review together get one Reviewer, which answers for each card", async () => {
+  const { app, sent, ids, move, answer, verdicts, store } = await story(5)
+  for (const id of ids) await move(id, "review")
+  expect(sent).toHaveLength(0)
+  await app.hooks.tick(Date.now() + 500)
+  expect(sent).toHaveLength(0) // Somebody may still be moving cards.
+  setSystemTime(new Date(Date.now() + 1500))
+  await app.hooks.tick(Date.now())
+  expect(sent).toHaveLength(1)
+  expect(sent[0]!.title).toBe("Checkout")
+  for (const [i, id] of ids.entries()) for (const part of [`"CARD ${id}"`, `src/part${i + 1}.ts`]) expect(sent[0]!.text).toContain(part)
+  const rows = await store.get("hookReservations:demo") as { time: number }[]
+  expect(rows).toHaveLength(5)
+  expect(rows.filter(r => r.time)).toHaveLength(1) // One start for the hourly limit.
+  await answer(0, ids.map((id, i) => i === 3 ? "" : `${i === 2 ? "## " : ""}CARD ${id}\n${i === 1 ? "CHANGES REQUESTED" : "ACCEPT"}\nLooked at part ${i + 1}.`).join("\n\n"))
+  expect(await verdicts(ids[0]!)).toEqual([["Reviewer", "ACCEPT\nLooked at part 1."]])
+  expect(await verdicts(ids[1]!)).toEqual([["Reviewer", "CHANGES REQUESTED\nLooked at part 2."]])
+  expect(await verdicts(ids[2]!)).toEqual([["Reviewer", "ACCEPT\nLooked at part 3."]])
+  expect(await verdicts(ids[3]!)).toEqual([["Kanban hooks", expect.stringContaining("without a clear verdict for this card")]])
+  expect(await verdicts(ids[4]!)).toEqual([["Reviewer", "ACCEPT\nLooked at part 5."]])
+  await app.hooks.tick(Date.now() + 60_000)
+  expect(sent).toHaveLength(1)
+  setSystemTime()
+})
+
+test("a subtask that arrives during the story's review waits for it, and starts by itself afterwards", async () => {
+  const { open, sent, ids, move, answer } = await story(3)
+  await move(ids[0]!, "review")
+  await move(ids[1]!, "review")
+  setSystemTime(new Date(Date.now() + 1500))
+  await open().hooks.tick(Date.now()) // After a restart too.
+  await move(ids[2]!, "review")
+  setSystemTime(new Date(Date.now() + 60_000))
+  await open().hooks.tick(Date.now())
+  expect(sent).toHaveLength(1)
+  await answer(0, ids.slice(0, 2).map(id => `CARD ${id}\nACCEPT\nFine.`).join("\n"))
+  expect(sent).toHaveLength(2)
+  expect(sent[1]!.title).toBe("Part 3")
+  expect(sent[1]!.text).toContain("First line exactly ACCEPT")
+  expect(sent[1]!.text).not.toContain(ids[0]!)
+  setSystemTime()
+})
+
+test("cards delivered by different chats are not reviewed in one chat; a card that left Review is left out", async () => {
+  const { app, sent, ids, move, answer } = await story(4, { 1: "ses_other" })
+  for (const id of ids) await move(id, "review")
+  await move(ids[3]!, "in_progress")
+  setSystemTime(new Date(Date.now() + 1500))
+  await app.hooks.tick(Date.now())
+  expect(sent).toHaveLength(1)
+  expect(sent[0]!.text).toContain(ids[2]!)
+  for (const id of [ids[1]!, ids[3]!]) expect(sent[0]!.text).not.toContain(id)
+  await answer(0, [ids[0], ids[2]].map(id => `CARD ${id}\nACCEPT\nFine.`).join("\n"))
+  expect(sent).toHaveLength(2)
+  expect(sent[1]!.text).toContain(ids[1]!)
+  setSystemTime()
+})
+
+test("a shared review the hourly limit stopped starts once, for all its cards", async () => {
+  const { app, agents, sent, ids, move, store, verdicts } = await story(3)
+  agents.hourlyLimit = 1
+  await store.set("hookReservations:demo", [{ agent: "Reviewer", delivery: "earlier", time: Date.now() }])
+  for (const id of ids) await move(id, "review")
+  setSystemTime(new Date(Date.now() + 1500))
+  await app.hooks.tick(Date.now())
+  expect(sent).toHaveLength(0)
+  for (const id of ids) expect((await verdicts(id))[0]![1]).toContain("Review waiting.")
+  setSystemTime(new Date(Date.now() + 3_700_000))
+  await app.hooks.tick(Date.now())
+  expect(sent).toHaveLength(1)
+  for (const id of ids) {
+    expect(sent[0]!.text).toContain(id)
+    expect((await verdicts(id))[0]![1]).toContain("started at")
+  }
+  expect(await store.get("hookWaiting:demo")).toEqual([])
+  setSystemTime()
+})
+
+// Owner, 2026-12-31 (card myba5kgl-q-npr0l2): every review chat was called "Kanban | Reviewer".
+test("a review chat is named after its card, and the Reviewer sees every file the check was told", async () => {
+  const { create, open, agents, store } = fixture()
+  const sent: { text: string; title?: string }[] = []
+  agents.send = async (_agent, text, _linked, bind, _parent, _model, title) => {
+    const receipt = { sessionID: "ses_fixture", messageID: "msg_test" }
+    await bind?.(receipt)
+    sent.push({ text, title })
+    return receipt
+  }
+  await create()
+  await open().deliver("Changed src/example.ts")
+  const changed = Array.from({ length: 60 }, (_, i) => `src/file${i + 1}.ts`)
+  await store.set(`delivery-pass.${(await read(store, "demo"))!.board.cards[0]!.id}`, { at: Date.now(), sessionID: "ses_a", behaviour: "x", changed, check: "bun test", docs: [], decisions: [] })
+  await open().move("review")
+  expect(sent[0]!.title).toBe("Example")
+  expect(sent[0]!.text).toContain("src/file60.ts")
 })

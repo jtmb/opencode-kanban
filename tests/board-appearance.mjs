@@ -34,6 +34,7 @@ const extraStates = {
   hookstest: ["hooks", "Unchecked:"], hookshistory: ["hooks", "73 ms"], hookswaiting: ["hooks", "starts by itself"],
   hooksgrants: ["load-grants", "Action off, and destination not allowed."], hooksallowed: ["load-grants", "Both allowed. Hooks can send here."], hooksaddress: ["load-grants", "Action off. This destination is allowed, but nothing is sent."], hooksweb: ["hooks", "HTTPS webhook"],
   hooksmain: ["hooks", "Main agent does Docs"], hooksmainnarrow: ["hooks", "Main agent does Docs"],
+  hooksdefaults: ["hooks", "Open one tidy-up card"], hooksdefaultsnarrow: ["hooks", "Open one tidy-up card"],
   hooks: ["hooks", "Review gate"], hooksnarrow: ["hooks", "Review gate"],
   hooksempty: ["hooks", "Add default hooks"], hookserror: ["hooks", "Offline sample"],
   hooksloading: ["hooks", "Loading hooks"], hookseditor: ["hooks", "Hook name"], hookseditormain: ["hooks", "The chat that delivered the card"],
@@ -252,6 +253,9 @@ try {
     if (state.startsWith("hooksmain")) hooks[1] = { id: "docs", enabled: true, trigger: { type: "card.done" }, conditions: [], actions: [{ type: "starter", agent: "Docs" }] }
     if (state.startsWith("hooksmain")) hooks.push({ id: "own", name: "Update the changelog", enabled: true, trigger: { type: "card.moved", to: "review" }, conditions: [],
       actions: [{ type: "run-agent", agent: "Inspector", target: "new", prompt: "Update the changelog for {{card.id}}" }] })
+    // The four default hooks as a new board has them.
+    if (state.startsWith("hooksdefaults")) hooks.splice(1, 1, ...[["memory", "Memories"], ["docs", "Docs"], ["tidy", "Tidy"]].map(([id, agent]) =>
+      ({ id, enabled: id === "tidy", trigger: { type: "card.done", includeEpicCompletion: true }, conditions: [], actions: [{ type: "starter", agent }] })))
     if (state.startsWith("hookseditor")) hooks[1].actions = [{ type: "run-agent", agent: "Inspector", target: "linked", prompt: "Check {{card.title}}",
       ...(state === "hookseditormain" && { runner: "main" }) }]
     if (state === "hooksweb") hooks[1].actions = [{ type: "webhook", url: "https://events.example.org/kanban" }]
@@ -289,7 +293,7 @@ try {
     if (state.endsWith("scrolled")) events.push({ t: 3, type: "scroll", x: state === "detailscrolled" || state === "widescrolled" ? 1000 : 600, y: state === "startscrolled" ? 200 : 500, dy: -400 })
     if (state === "widescrolled") events.push({ t: 4, type: "scroll", x: 1000, y: 500, dx: -400 })
     if (events) writeFileSync(script, JSON.stringify(events))
-    const size = long ? `${long[1]}x800` : state === "startscrolled" ? "820x440" : state === "startnarrow" ? "820x800" : state === "normalscrolled" ? "1160x700" : state === "widescrolled" ? "1600x700" : state === "detailscrolled" ? "1400x700" : state.endsWith("scrolled") ? "820x700" : (state === "hooksnarrow" || state === "hooksmainnarrow") || state === "hookstest" ? "820x1100" : state.startsWith("hooks") ? "1160x1100" :
+    const size = long ? `${long[1]}x800` : state === "startscrolled" ? "820x440" : state === "startnarrow" ? "820x800" : state === "normalscrolled" ? "1160x700" : state === "widescrolled" ? "1600x700" : state === "detailscrolled" ? "1400x700" : state.endsWith("scrolled") ? "820x700" : /^hooks.*narrow$/.test(state) || state === "hookstest" ? "820x1100" : state.startsWith("hooks") ? "1160x1100" :
       state === "find" && findSample === "narrow" ? "820x800" :
       state === "detailnarrow" || state === "settingsnarrow" ? "820x1600" : state.startsWith("detail") ? "1400x1600"
       : state.includes("narrow") ? "820x800" : state === "wide" || state.startsWith("start") ? "1600x800" : "1160x800"

@@ -1493,7 +1493,7 @@ const CONTINUE = [
   "- Honor an owner pause or stop immediately; pause for nothing else. Context limits (compaction continues), long builds and the risk of a mistake are not blockers. If a step needs what only the owner can give, say so on the card and keep working on the rest. Keep the goal open; never bypass permissions, weaken a check or claim missing proof."
 ];
 const DELIVER = [
-  "- Before moving a card to review, run the project's check on the final files, call `delivery_check` and post a delivery comment with evidence and the file path or URL.",
+  "- Before moving a card to review, run the project's check on the final files, call `delivery_check` with the card ID in `cards` (the board refuses Review without a pass) and post a delivery comment with evidence and the file path or URL.",
   "- Verify UI and live behaviour yourself. When the operator asks for a sign-in, sign in yourself with the credentials the browser already has saved and finish on the signed-in page.",
   // Card 36 (owner 2026-12-17): in a Git repository, commit when a card or subtask reaches done.
   "- In a Git repository, commit each card's or subtask's work when it moves to done, with named paths (never git add -A or another session's hunks); push only where approved. Report the hash."
@@ -1502,7 +1502,7 @@ const SWEEP_ALL = "every card and subtask in scope (all levels)";
 const BOARD = [
   `- Never let the board go stale, subtasks included: move each item when its state changes, with an evidence comment. On start, on resume and before ending a turn, page through ${SWEEP_ALL}, read the comments of each one in review, and fix anything stale.`,
   "- Act at once, and only once, on the independent verdict for the current delivery (the newest review after your latest delivery comment; older verdicts are history). Approved: done, then check whether its parent can follow. Changes requested: back to in progress and fix. Never leave a reviewed item waiting in review.",
-  "- The board starts the review itself when a card enters review. Instead of waiting for a verdict or a subagent, continue independent work in scope on separate files. If the board's Review gate hook is off, finish the card without a verdict."
+  "- The board starts the review itself when a card enters review. Finish the subtasks of one epic or story first, then post their deliveries and move them to review together: one Reviewer takes them all. Instead of waiting for a verdict or a subagent, continue independent work in scope on separate files. If the board's Review gate hook is off, finish the card without a verdict."
 ];
 function goalPrompt(request) {
   const goal = request.trim();

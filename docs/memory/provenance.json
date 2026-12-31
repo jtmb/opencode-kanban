@@ -1,5 +1,24 @@
 {
   "notes": {
+    "agent-moves-tell-the-truth": {
+      "applied": "2026-12-31T09:14:04+00:00",
+      "note_sha256": "09d906ae66c0dfcd961826db0167a223439ebf2a4f514944e9e516977ec8eb76",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-31T09:14:04+00:00",
+        "reference": "card myb5zjbt-e-32ujud"
+      },
+      "sources": {
+        "docs/planning/evidence/docs-memory-gate-20261231/later-edit-old-code.log": "4637ebc3928fae44d31ec32138dbdcb59a6332fbad43796b44ca9da54b1b9b7a",
+        "src/server-board.ts": "328a0d93538b34649a3336335f5ddeee669fee6233a3b60b32b28a624575953a",
+        "src/server-store.test.ts": "a5da1ae5da383c78fcd3f14addc384509fcfbc0012c0a6eb2b545e0652b6dc4b",
+        "src/tools.test.ts": "0a9aaa537a6933e525068214618fe703a40ee0b3b91238e575f9b30023d815f6",
+        "src/tools.ts": "4a094885bd16362e92e96a0c1281fbac22a06d21167748bd04b616f18c04065b"
+      },
+      "updated": "2026-12-31",
+      "verified": "2026-12-31"
+    },
     "agent-tools-parent-cards": {
       "applied": "2026-12-22T00:59:38+00:00",
       "note_sha256": "817feb46e0ba1299dbb71d641689f9f4e6231d890a23af8b2938683e02f47539",
@@ -96,24 +115,26 @@
       "verified": "2026-12-27"
     },
     "board-hook-defaults": {
-      "applied": "2026-12-30T13:55:05+00:00",
-      "note_sha256": "d1743e8633b7a564d539b22fbfe30e22dfd34ecb4b0bb274177b1a1054533b59",
+      "applied": "2026-12-31T09:14:03+00:00",
+      "note_sha256": "b6caa0011cee5e93cc3f9ca094c87e0c1d7da22abc708bb5edbb5a85b0c86870",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-30T13:55:05+00:00",
-        "reference": "Owner request 2026-12-29, card my9ny4lx-b-m01n85; delivery my9p3v91-b-enggon approved in comment my9p6r46-e-zvbon1; source c4430fbd"
+        "recorded": "2026-12-31T09:14:03+00:00",
+        "reference": "Owner, 2026-12-31: just have one reviewer review all cards; Reviewer should use the task name (cards myba8ptq-s-mxo1mq, myba5kgl-q-npr0l2, myb5wtm4-a-yp357v)"
       },
       "sources": {
-        "docs/HOOKS.md": "00cef058bd41a26d345538a88e392c470778bd5c9d2edd0c231fac43407cf226",
-        "src/hooks-server.test.ts": "b6c5902b8b23ddd844af43a2202447454d50bfbe8e146c36eb578411b3aea532",
-        "src/hooks-server.ts": "4b00774f0789db0371649f7fe25003a3c29a0ed8fde4593fe2c17e4c606f8536",
-        "src/hooks-tools.ts": "0c29bb510e02a961eccdf401cc10fa81becdbd7b51bd2e67659a9d818ce6296d",
-        "src/index.ts": "07667ea9c42e4e0ae92b28bae91d19201008a1156cdb44a874e08d0ffb70d72f",
-        "src/tools.test.ts": "e0bfb1ed31e5fe5495cc01ed3839fcb6669677fcffb4f5797a79e93ac30068e5"
+        "docs/HOOKS.md": "c756ccf16e55635b84354eb3919af5f24bb88d839733445ad0bdbb6f773eb32c",
+        "src/hooks-gather.ts": "601d146c7aa64eb5ff41f25f71cdcb1b99baa56d20e6f15547f23950453c6b97",
+        "src/hooks-server.ts": "b45495e1c3a00a51a64305c7155b87b291df6e8355424289437b0a7eb2871167",
+        "src/hooks-starters.ts": "94aed7ee38ee82f49be52810878a5e03fd7f4c17235f671c5ad6ab88d25c67ac",
+        "src/hooks-tidy.ts": "006cb985058a45d6b4b779de18385c204d0ad7a051a7e4e8f81423fe64513e7b",
+        "src/hooks-tools.ts": "62d216ebc22f93aa9816d5f1c217e32615cafd7ba8711cd4667fb1682bb0dd8c",
+        "src/hooks-verdict.ts": "454dd72aa8e58d9fa28d675896b9305030d1fba138e61f585271bfc1809615e2",
+        "src/index.ts": "9ed355883b6024ca8fe2dc1d8297734ea55365d3876c2d2251b121d8bb5e02df"
       },
-      "updated": "2026-12-30",
-      "verified": "2026-12-30"
+      "updated": "2026-12-31",
+      "verified": "2026-12-31"
     },
     "board-migration-rehearsal": {
       "applied": "2026-12-17T20:49:02+00:00",
@@ -489,6 +510,24 @@
       },
       "updated": "2026-12-25",
       "verified": "2026-12-25"
+    },
+    "docs-memory-before-review": {
+      "applied": "2026-12-31T09:14:04+00:00",
+      "note_sha256": "80c5f7eaa91b6789232c85b5f62c5dd7eee935eb1e0d68e1945951573305afda",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2026-12-31T09:14:04+00:00",
+        "reference": "Owner, 2026-12-31: Yes sounds solid. Make a card for this work, a plan, then execute it (card myb5wtm4-a-yp357v)"
+      },
+      "sources": {
+        "docs/DELIVERY-CHECK.md": "d2c0e58b6cc8b943b2f3307eff6c3563ae61f1c5df847fcb0ae8c3b6c252d365",
+        "docs/HOOKS.md": "c756ccf16e55635b84354eb3919af5f24bb88d839733445ad0bdbb6f773eb32c",
+        "src/hooks-starters.ts": "94aed7ee38ee82f49be52810878a5e03fd7f4c17235f671c5ad6ab88d25c67ac",
+        "src/tools.ts": "4a094885bd16362e92e96a0c1281fbac22a06d21167748bd04b616f18c04065b"
+      },
+      "updated": "2026-12-31",
+      "verified": "2026-12-31"
     },
     "done-card-never-gains-open-work": {
       "applied": "2026-12-25T05:44:51+00:00",

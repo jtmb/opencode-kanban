@@ -52,9 +52,13 @@ settings; the server name is masked. A remote server or non-owner profile shows 
 ### Board hooks
 
 Open **Hooks** on the board to see what happens when a card moves.
-Three removable rules are on from the start: Reviewer checks deliveries
-entering Review, while Memories and Docs handle qualifying maintenance
-batches. A verdict is a reply, not a move to Done. Reviewer runs as a subagent of the
+Two removable rules are on from the start. Reviewer checks deliveries entering
+Review, including their documentation and memory notes. The tidy-up opens one
+card when an epic is finished or the memory index is too big; that card goes
+through Review like any other. Two more rules, Memories and Docs, ask for that
+work after a card is done. They are off, because both are checked before Review;
+press **Enable** to use them. Subtasks of one epic or story that enter Review
+together share one Reviewer, and each card gets its own verdict. A verdict is a reply, not a move to Done. Reviewer runs as a subagent of the
 chat that delivered the card and answers there.
 
 **Default hooks in new chats**, the switch at the top of Hooks, decides this
@@ -62,7 +66,7 @@ for every board on this computer whose hooks you have not changed. It starts
 on. A board where you turned off, removed or added a hook keeps its own rules.
 
 Every hook that runs an agent has its own **Who does it** choice: **Main agent**
-or **Subagent**. Memories and Docs start as the main agent; a hook you add starts
+or **Subagent**. Memories and Docs use the main agent when you enable them; a hook you add starts
 as a subagent.
 The main agent does the work in the chat that delivered the card, with no child
 chat. Without one, the card's linked chat gets it, then the chat you saved the
@@ -83,7 +87,7 @@ project owner can grant permissions in **Board hook permissions**. Webhooks
 need separate approval for sending and for the exact HTTPS address.
 See [Board hooks](docs/HOOKS.md) for limits and recovery.
 
-<p align="center"><img src="assets/readme/hooks.png" width="800" alt="The Hooks page: the Review gate runs Reviewer, an added hook called Update the changelog has Who does it set to Subagent, and Documentation has it set to Main agent"></p>
+<p align="center"><img src="assets/readme/hooks.png" width="800" alt="The Hooks page with the four default hooks: Review gate and the docs and memory tidy-up are enabled, Project memory and Documentation are disabled with Who does it set to Main agent"></p>
 
 ## See it in action
 
@@ -176,6 +180,7 @@ These are direct tools. OpenCode displays namespaced tool IDs with underscores (
 Each call uses the calling session's project and checks its own permission. The title prefix before ` | ` (or the
 full title if there is no separator) is a display name, not proof of identity. To move into Review or Done, add a
 `kind: "delivery"` comment from that exact session with a file path or URL, for example `docs/ARCHITECTURE.md`.
+The card also needs a passing [`delivery_check`](docs/DELIVERY-CHECK.md) that named it.
 Comments from another session with the same title prefix, or older comments without a session ID, do not count.
 
 **A Done card never gains open work.** Creating an open subtask under a Done card, putting an open card under one, or
