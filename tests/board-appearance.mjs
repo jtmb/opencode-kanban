@@ -31,10 +31,10 @@ import { createRequire } from "node:module"
 const core = createRequire(import.meta.url)("../gui/lib/core.js")
 const output = resolve(process.argv[2])
 const extraStates = {
-  hookstest: ["hooks", "Unchecked:"], hookshistory: ["hooks", "73 ms"], hookswaiting: ["hooks", "starts by itself"],
+  hookstest: ["hooks", "Unchecked:"], hookshistory: ["hooks", "requested changes"], hooksgates: ["hooks", "requested changes"], hookswaiting: ["hooks", "starts by itself"],
   hooksgrants: ["load-grants", "Action off, and destination not allowed."], hooksallowed: ["load-grants", "Both allowed. Hooks can send here."], hooksaddress: ["load-grants", "Action off. This destination is allowed, but nothing is sent."], hooksweb: ["hooks", "HTTPS webhook"],
   hooksmain: ["hooks", "Main agent does Docs"], hooksmainnarrow: ["hooks", "Main agent does Docs"],
-  hooksdefaults: ["hooks", "Open one tidy-up card"], hooksdefaultsnarrow: ["hooks", "Open one tidy-up card"],
+  hooksdefaults: ["hooks", "Create a maintenance card"], hooksdefaultsnarrow: ["hooks", "Create a maintenance card"],
   hooks: ["hooks", "Review gate"], hooksnarrow: ["hooks", "Review gate"],
   hooksempty: ["hooks", "Add default hooks"], hookserror: ["hooks", "Offline sample"],
   hooksloading: ["hooks", "Loading hooks"], hookseditor: ["hooks", "Hook name"], hookseditormain: ["hooks", "The chat that delivered the card"],
@@ -42,10 +42,16 @@ const extraStates = {
   settings: ["settings", "Export and import"], settingsnarrow: ["settings", "Export and import"],
   inbox: ["inbox", "No notifications"],
   create: ["new-card", "Estimate (minutes)"], find: ["find", "Search tasks"],
-  detail: [null, "Use the short headline"], detailnarrow: [null, "Use the short headline"], detailwaiting: [null, "Review waiting."],
+  detail: [null, "Use the short headline"], detailunchecked: [null, "Not checked yet"], detailreasons: [null, "None: "], detailnarrow: [null, "Use the short headline"], detailwaiting: [null, "Review waiting."],
   detailscrolled: [null, "Comments"], settingsscrolled: ["settings", "Export and import"],
   detailerror: [null, "Could not load history"],
   detailloading: [null, "Loading comments and activity"],
+}
+const CHECKS = {
+  full: { at: Date.now() - 7200000, behaviour: "The export keeps the order of the columns, and an empty column is exported too.",
+    docs: ["docs/EXPORT.md", "README.md"], docsReason: "", decisions: ["export-keeps-column-order"], decisionsReason: "" },
+  reasons: { at: Date.now() - 7200000, behaviour: "The export button has more space around it.",
+    docs: [], docsReason: "The button's place is not described in any document.", decisions: [], decisionsReason: "A spacing fix; nothing here has to be remembered." },
 }
 const MENUS = Object.fromEntries([["moremenu", "more", "Board settings"], ["viewmenu", "view-options", "Compact cards"], ["filtermenu", "filter", "Show subtasks"]]
   .flatMap(([name, key, text]) => [[name, [key, text]], [`${name}narrow`, [key, text]]]))
@@ -234,7 +240,7 @@ try {
       const discussion = core.addComment(board, banner, state === "detailwaiting" ? "Review waiting. This board has started 12 agents in the last hour, which is its limit. The review starts by itself at about 2026-12-10 11:05 UTC if the card is still in Review. Nobody needs to move the card." : "Use the short headline", {
         id: () => `sample-${++serial}`, now: () => "2026-12-10T10:05:00.000Z", actor: state === "detailwaiting" ? "Kanban hooks" : "Dana",
       }).board
-      const response = { version: 1, projectID: "demo", doc: JSON.stringify({ comments: discussion.comments, activity: [] }) }
+      const response = { version: 1, projectID: "demo", doc: JSON.stringify({ check: state === "detailunchecked" ? null : CHECKS[state === "detailreasons" ? "reasons" : "full"], comments: discussion.comments, activity: [] }) }
       const result = state === "detailerror" ? "throw Error('Offline')" : state === "detailloading" ? "return new Promise(() => {})" : `return ${JSON.stringify(response)}`
       history = `if (input.history === ${JSON.stringify(banner)}) { ${result} } `
     }
@@ -253,9 +259,9 @@ try {
     if (state.startsWith("hooksmain")) hooks[1] = { id: "docs", enabled: true, trigger: { type: "card.done" }, conditions: [], actions: [{ type: "starter", agent: "Docs" }] }
     if (state.startsWith("hooksmain")) hooks.push({ id: "own", name: "Update the changelog", enabled: true, trigger: { type: "card.moved", to: "review" }, conditions: [],
       actions: [{ type: "run-agent", agent: "Inspector", target: "new", prompt: "Update the changelog for {{card.id}}" }] })
-    // The four default hooks as a new board has them.
-    if (state.startsWith("hooksdefaults")) hooks.splice(1, 1, ...[["memory", "Memories"], ["docs", "Docs"], ["tidy", "Tidy"]].map(([id, agent]) =>
-      ({ id, enabled: id === "tidy", trigger: { type: "card.done", includeEpicCompletion: true }, conditions: [], actions: [{ type: "starter", agent }] })))
+    // The two default hooks as a new board has them.
+    if (state.startsWith("hooksdefaults")) hooks.splice(1, 1, ...[["tidy", "Tidy"]].map(([id, agent]) =>
+      ({ id, enabled: true, trigger: { type: "card.done", includeEpicCompletion: true }, conditions: [], actions: [{ type: "starter", agent }] })))
     if (state.startsWith("hookseditor")) hooks[1].actions = [{ type: "run-agent", agent: "Inspector", target: "linked", prompt: "Check {{card.title}}",
       ...(state === "hookseditormain" && { runner: "main" }) }]
     if (state === "hooksweb") hooks[1].actions = [{ type: "webhook", url: "https://events.example.org/kanban" }]
@@ -266,10 +272,16 @@ try {
     if (state === "hookshistory" || state === "hookswaiting") hooks.splice(1)
     const runs = hooks.length ? [{ hookId: "review-gate", status: "success", cardId: "sample-42", event: "card.moved",
       durationMs: 73, started: "2026-12-20T12:00:00Z", sessionID: "ses_example", tokens: 123 }] : []
-    if (state === "hookswaiting") Object.assign(runs[0], { status: "skipped", sessionID: undefined, tokens: undefined, reason: "hourly limit; starts by itself at about 2026-12-20 12:40 UTC" })
+    if (state === "hookshistory" || state === "hooksgates") runs.unshift(
+    { hookId: "reviewer-approval", status: "passed", cardId: banner, event: "card.moved", started: new Date(Date.now() - 300000).toISOString(), durationMs: 0 },
+    { hookId: "reviewer-approval", status: "blocked", cardId: banner, event: "card.moved", started: new Date(Date.now() - 2400000).toISOString(), durationMs: 0,
+      reason: "The Reviewer requested changes on this card's latest delivery. Move it to In Progress, fix them, and deliver it again." },
+    { hookId: "delivery-check", status: "blocked", cardId: banner, event: "card.moved", started: new Date(Date.now() - 7200000).toISOString(), durationMs: 0,
+      reason: "This card has no passing delivery_check. Run the project's check on the final files, call delivery_check with this card in cards, then move the card." })
+  if (state === "hookswaiting") Object.assign(runs[0], { status: "skipped", sessionID: undefined, tokens: undefined, reason: "hourly limit; starts by itself at about 2026-12-20 12:40 UTC" })
     const preview = { execution: "blocked", blockedActions: ["move"], missingGrants: [], runtimeChecks: ["kanban.run-agent"] }
     const hookResponse = state === "hookserror" ? "" : state === "hooksloading" ? 'if (method === "hooks") return new Promise(() => {});' :
-      `if (method === "hooks") return JSON.parse(input.request).kind === "test" ? ${JSON.stringify({ result: JSON.stringify({ preview }) })} : ${JSON.stringify({ result: JSON.stringify({ revision: 1, hooks, runs, defaults: state !== "hooksempty", runners: true }) })};`
+      `if (method === "hooks") return JSON.parse(input.request).kind === "test" ? ${JSON.stringify({ result: JSON.stringify({ preview }) })} : ${JSON.stringify({ result: JSON.stringify({ revision: 1, hooks, runs, defaults: state !== "hooksempty", runners: true, gates: { "delivery-check": true, "reviewer-approval": state !== "hooksempty" } }) })};`
     writeFileSync(rpc, transport.replace("const response = await Server.RpcAsync(id, method, input, opts)", `if (method === "read") { ${read} }\n    ${hookResponse}${sync}${choices}${launch}throw Error("Offline sample")`))
     const env = { OPENCODE_NO_LOCAL_SERVER: "1", OPENCODE_DISABLE_AUTOUPDATE: "1", RUNE_DIRS_ROOT: profile }
     for (const k of ["SystemRoot", "WINDIR", "PATH", "COMSPEC"]) env[k] = process.env[k]

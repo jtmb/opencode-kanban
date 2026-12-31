@@ -12,6 +12,9 @@ export interface DeliveryPass {
   decisionsReason: string
 }
 
+/** The board's own gates. They are always on and listed on the Hooks page beside the hooks. */
+export type GateID = "delivery-check" | "reviewer-approval"
+
 export const passKey = (cardID: string) => `delivery-pass.${cardID}`
 
 /** A stored value is only a pass when it says when. */

@@ -61,6 +61,16 @@ Keep the newest 200 run records per board: hook, event, card, outcome,
 duration, token usage when available and a safe explanation of errors or skips.
 Failure does not undo the original board edit.
 
+## Gates that are always on
+
+The Hooks page also lists two gates that are part of the board, not rules in its settings:
+**Delivery check** (entering Review and Done) and **Reviewer approval** (entering Done). They
+have no switch, delete or test. `src/tools.ts` enforces them on an agent's move, before the
+move is saved, and writes each pass or refusal to the same run records (`delivery-check` and
+`reviewer-approval`). They read **Off** only when they cannot act. Delivery check: planning is
+turned off. Reviewer approval: Review gate is off or removed, or the default hooks lack their
+`starter` permission. A review that fails to start for another reason leaves approval on. See [Delivery Assurance](DELIVERY-ASSURANCE.md).
+
 ## Starter pipeline
 
 A board nobody chose hooks for has the starters while the server-wide
@@ -153,18 +163,19 @@ run (`execution`). `blockedActions` includes missing grants, unapproved
 webhook URLs and moves to protected columns. `runtimeChecks` identifies
 permissions such as `kanban.run-agent` that cannot be asserted without
 potentially prompting. An unchecked action is not an approval.
-* **Memory** and **Docs** are off by default (owner, 2026-12-31): `delivery_check`
-  and the Reviewer check docs and memory before approval. Switched on, they
+* **Memory** and **Docs** are retired (owner, 2026-12-31): `delivery_check`
+  and the Reviewer check docs and memory before approval. On a board that still has them on, they
   consider Done transitions for every card type, skip state-only changes,
   deduplicate work already covered by children and respect the hourly limit.
   A board that still has the old defaults exactly as they were first saved
   (revision 1, all three on, no permission page) follows the new ones. Any other
-  board keeps its hooks; **Add default hooks** adds the tidy-up there.
-* **Tidy-up** (`src/hooks-tidy.ts`) starts no agent. It opens one low-priority card,
-  "Tidy docs and memory", and tells the chat that delivered the work. The card
+  board keeps its hooks. One of the two that is off is no longer listed (owner,
+  2026-12-31, card `mybg3t3z-10-muxt6u`), and **Add default hooks** does not bring it back.
+* **Docs and memory maintenance** (`src/hooks-tidy.ts`) starts no agent. It opens one low-priority card,
+  "Docs and memory maintenance", and tells the chat that delivered the work. The card
   needs `delivery_check` and Review like any other. It opens when an epic
   finishes with a delivery not tidied before, or when `MEMORY.md` is over 6,000
-  bytes and more than a tenth larger than after the last tidy-up. Only one is
+  bytes and more than a tenth larger than after the last maintenance. Only one is
   open at a time. On a board shared between machines, only the machine whose chat
   delivered the work opens it.
 

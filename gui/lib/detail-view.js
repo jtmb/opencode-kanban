@@ -120,6 +120,31 @@ function description(d) {
   return section("description", "Description", [body], tabs)
 }
 
+/** What the card's last passing delivery_check recorded about documentation and memory. An older server sends no `check`. */
+function docsAndMemory(m, d, card) {
+  const data = d.state.history && d.state.history.data
+  if (!data || data.check === undefined) return null
+  const check = data.check
+  if (!check) {
+    const column = m.board.columns.find((c) => c.id === card.columnId)
+    return section("records", "Docs and memory", [
+      label(column && column.done
+        ? "No delivery check is on record for this card."
+        : "Not checked yet. The agent doing the work updates both. The board requires a passing check before Review.", "body", { key: "no-check", color: "text-weaker", wrap: true }),
+    ])
+  }
+  const part = (key, title, items, reason) => ui.col({ key, gap: 2 }, [
+    label(title, "meta", { key: "label", color: "text-weak" }),
+  ].concat(items && items.length
+    ? items.map((item, i) => label(item, "body", { key: `item:${i}`, color: "text-base", wrap: true, selectable: true }))
+    : [label(reason ? `None: ${reason}` : "None recorded.", "body", { key: "reason", color: "text-base", wrap: true, selectable: true })]))
+  return section("records", "Docs and memory", [
+    part("docs", "Documentation updated", check.docs, check.docsReason),
+    part("notes", "Memory notes saved", check.decisions, check.decisionsReason),
+    check.behaviour ? part("change", "What changed", [check.behaviour]) : null,
+  ], label(`Check passed ${core.relativeTime(new Date(check.at).toISOString(), m.now)}`, "meta", { key: "checked", color: "status-success", noWrap: true }))
+}
+
 function timeTracking(d) {
   const draft = d.actions.current()
   const n = (value) => {
@@ -400,6 +425,7 @@ function detailView(m) {
         fields(m, d, card),
         subtasks(m, d, card),
         description(d),
+        docsAndMemory(m, d, card),
         timeTracking(d),
         customFields(m, d, card),
         links(m, d, card),

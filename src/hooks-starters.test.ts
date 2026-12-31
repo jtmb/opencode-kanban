@@ -1,5 +1,5 @@
 import { withRunner, type Hook } from "./hooks-engine"
-import { starters } from "./hooks-starters"
+import { retiredStarters, starters } from "./hooks-starters"
 import { afterEach, expect, setSystemTime, test } from "bun:test"
 import { addComment, defaultEnv } from "./board"
 import { serverBoard } from "./server-board"
@@ -42,13 +42,15 @@ function fixture() {
   return { open, agents, calls, create, identity, store }
 }
 
-/** Somebody who switched Docs and Memories on. They are off by default. */
+const kept = (): Hook[] => [...starters().filter(h => h.id !== "tidy"), ...retiredStarters()]
+
+/** A board that still has the retired Docs and Memories hooks on. */
 async function maintain({ open }: ReturnType<typeof fixture>) {
   const { hooks } = open()
-  // Two changes, as in the window: first the tidy-up goes, then both hooks are switched on.
-  for (const change of [(list: Hook[]) => list.filter(h => h.id !== "tidy"), (list: Hook[]) => list.map(h => ({ ...h, enabled: true }))]) {
+  // Two changes, so the board is not mistaken for one with the untouched old defaults.
+  for (let change = 0; change < 2; change++) {
     const saved = await hooks.settings()
-    await hooks.configure(change(saved.hooks), saved.revision, saved.grants)
+    await hooks.configure(kept(), saved.revision, saved.grants)
   }
 }
 
@@ -207,20 +209,24 @@ test("by default a finished card starts no Docs or Memories work and leaves no h
 
 test("a board that only ever had the old defaults follows the new ones; a changed board keeps its choice", async () => {
   const { open, store } = fixture()
-  const on = starters().filter(h => h.id !== "tidy").map(h => ({ ...h, enabled: true }))
+  const on = kept()
   const seen = async (value: unknown) => {
     await store.set("hooks:demo", value)
     return Object.fromEntries((await open().hooks.settings()).hooks.map(h => [h.id, h.enabled]))
   }
-  expect(await seen({ revision: 1, hooks: on, grants: ["starter"] })).toEqual({ "review-gate": true, memory: false, docs: false, tidy: true })
+  expect(await seen({ revision: 1, hooks: on, grants: ["starter"] })).toEqual({ "review-gate": true, tidy: true })
   const all = { "review-gate": true, memory: true, docs: true }
   expect(await seen({ revision: 2, hooks: on, grants: ["starter"] })).toEqual(all)
   expect(await seen({ revision: 1, hooks: on, grants: ["starter"], destinations: [] })).toEqual(all)
   expect(await seen({ revision: 1, hooks: on.map(h => h.id === "docs" ? withRunner(h, "subagent") : h), grants: ["starter"] })).toEqual(all)
   expect(await seen({ revision: 1, hooks: on.slice(0, 1), grants: ["starter"] })).toEqual({ "review-gate": true })
+  // Owner, 2026-12-31 (card mybg3t3z-10-muxt6u): a retired hook that is off is not listed; one that is on stays.
+  const off = (id: string) => on.map(h => h.id === id ? { ...h, enabled: false } : h)
+  expect(await seen({ revision: 4, hooks: off("docs"), grants: ["starter"] })).toEqual({ "review-gate": true, memory: true })
+  expect(await seen({ revision: 4, hooks: off("review-gate"), grants: ["starter"] })).toEqual({ "review-gate": false, memory: true, docs: true })
 })
 
-test("a memory index that is too big opens one tidy-up card, and only new growth opens the next", async () => {
+test("a memory index that is too big opens one maintenance card, and only new growth opens the next", async () => {
   const { open, create, agents, calls, store, identity } = fixture()
   const told: { sources: string[]; text: string }[] = []
   let bytes = 6000
@@ -237,7 +243,7 @@ test("a memory index that is too big opens one tidy-up card, and only new growth
   bytes = 6600
   await finish()
   const tidy = (await cards())[1]!
-  expect(tidy).toMatchObject({ title: "Tidy docs and memory", columnId: "todo", priority: "low" })
+  expect(tidy).toMatchObject({ title: "Docs and memory maintenance", columnId: "todo", priority: "low" })
   for (const part of ["6600 bytes", "first 6000", "delivery_check", "then Review", "reviewed memory helper"]) expect(tidy.description).toContain(part)
   expect(told).toHaveLength(1)
   expect(told[0]!.sources).toEqual(["ses_main"])
@@ -245,7 +251,7 @@ test("a memory index that is too big opens one tidy-up card, and only new growth
   bytes = 9000
   await finish()
   expect(await cards()).toHaveLength(2) // One at a time.
-  // The tidy-up got it down to 6300: still over, but that is what this project needs.
+  // Maintenance got it down to 6300: still over, but that is what this project needs.
   bytes = 6300
   await place(tidy.id, "done")
   await finish()
@@ -259,7 +265,7 @@ test("a memory index that is too big opens one tidy-up card, and only new growth
   expect(calls).toEqual([])
 })
 
-test("a finished epic opens one tidy-up card that names its cards; finishing it again without new work opens none", async () => {
+test("a finished epic opens one maintenance card that names its cards; finishing it again without new work opens none", async () => {
   const { open, identity, store } = fixture()
   const current = async () => (await read(store, "demo"))!
   const change = async (op: Parameters<ReturnType<typeof open>["board"]["mutate"]>[1]) => open().board.mutate(identity, op, (await store.get("board.demo")) ? (await current()).version : 0)
@@ -290,7 +296,7 @@ test("a finished epic opens one tidy-up card that names its cards; finishing it 
   expect((await current()).board.cards).toHaveLength(4)
 })
 
-test("the tidy-up is not an agent, so nobody can choose who does it", () => {
+test("maintenance is not an agent, so nobody can choose who does it", () => {
   expect(() => withRunner(starters().find(h => h.id === "tidy")!, "main")).toThrow("no agent work")
 })
 
@@ -299,7 +305,7 @@ test("first edit installs starters once; disabling and deletion survive reopen",
   await create()
   const { hooks } = open()
   const saved = await hooks.settings()
-  expect(saved.hooks.map(h => h.id)).toEqual(["review-gate", "memory", "docs", "tidy"])
+  expect(saved.hooks.map(h => h.id)).toEqual(["review-gate", "tidy"])
   await hooks.configure([{ ...saved.hooks[0]!, enabled: false }], saved.revision, saved.grants)
   await open().move("review")
   expect((await open().hooks.settings()).hooks.map(h => h.enabled)).toEqual([false])
@@ -443,7 +449,7 @@ test("the main agent does Docs and Memories itself in one message; the Reviewer 
   {
     const { hooks } = open()
     const saved = await hooks.settings()
-    await hooks.configure(starters().filter(h => h.id !== "tidy").map(h => ({ ...h, enabled: true })), saved.revision, saved.grants)
+    await hooks.configure(kept(), saved.revision, saved.grants)
   }
   await open().move("todo")
   await delivered("Changed src/two.ts")
@@ -471,7 +477,7 @@ test("the main agent does Docs and Memories itself in one message; the Reviewer 
   {
     const { hooks } = open()
     const saved = await hooks.settings()
-    await hooks.configure(saved.hooks.map(h => ({ ...h, enabled: true })), saved.revision, saved.grants)
+    await hooks.configure(kept(), saved.revision, saved.grants)
   }
   await choose("subagent", "memory")
   calls.length = 0

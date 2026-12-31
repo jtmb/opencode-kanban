@@ -341,7 +341,7 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
           return panelHooks(request, hooks, board, projectKey, async action => {
             await Effect.runPromise(ctx.permission.assert({ sessionID: sessionID as SessionID,
               action: `kanban.hooks_${action}`, resources: [`project:${projectKey}`] }))
-          }, sessionID)
+          }, sessionID, planningEnabled(ctx.options))
         })),
         Effect.mapError(error => rpc.error("board_error", message(error), {})),
       ),
@@ -534,7 +534,8 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
     }
     const toolHost = { session: ctx.session, permission: ctx.permission, currentKey,
       ...(planningEnabled(ctx.options) && { delivery: (cardID: string, sessionID: string, directory: string) =>
-        deliveryGate(store.get, cardID, sessionID, directory || ctx.location.directory) }) }
+        deliveryGate(store.get, cardID, sessionID, directory || ctx.location.directory) }),
+        reviews: hooks.reviews, gate: hooks.gate }
     yield* ctx.tool.transform((editor) => {
       editor.namespace({ name: "kanban", description: "Tools for this project's Kanban board" })
       const [list, get, create, update, comment, move] = boardTools(toolHost, board)

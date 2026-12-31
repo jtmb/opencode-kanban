@@ -2655,6 +2655,34 @@ test("CRLF worktree bytes are clean when git autocrlf or text attributes normali
   }
 })
 
+test("a repository that does not set autocrlf follows the user's Git config, else Git's own default", () => {
+  const root = fs.mkdtempSync(path.join(scratchRoot, "delivery-check-crlf-inherited-"))
+  const home = path.join(root, "xdg")
+  const before = { xdg: process.env.XDG_CONFIG_HOME, home: process.env.HOME, profile: process.env.USERPROFILE }
+  try {
+    write(path.join(root, "work", "converted.txt"), Buffer.from("one\r\ntwo\r\n"))
+    write(path.join(root, "work", "edited.txt"), Buffer.from("one\r\nthree\r\n"))
+    const repo = gitRepo(path.join(root, "work"))
+    write(path.join(repo.gitDir, "config"), "[core]\n\tfilemode = false\n")
+    const blobs = { "converted.txt": gitBlob(repo.gitDir, "one\ntwo\n"), "edited.txt": gitBlob(repo.gitDir, "one\ntwo\n") }
+    repo.commit(gitTree(repo.gitDir, blobs))
+    gitIndex(repo.gitDir, Object.entries(blobs).map(([file, oid]) => ({ path: file, oid, size: 10, mtimeSec: 0 })))
+    Object.assign(process.env, { XDG_CONFIG_HOME: home, HOME: home, USERPROFILE: home })
+    const dirty = () => gitChanges(path.join(root, "work"), { forceWorktreeCheck: true }).dirty
+    // Git for Windows ships with autocrlf=true in its install folder: only the edited file changed.
+    assert.deepEqual(dirty(), process.platform === "win32" ? ["edited.txt"] : ["converted.txt", "edited.txt"])
+    write(path.join(home, "git", "config"), "[core]\n\tautocrlf = true\n")
+    assert.deepEqual(dirty(), ["edited.txt"])
+    write(path.join(home, "git", "config"), "[core]\n\tautocrlf = false\n")
+    assert.deepEqual(dirty(), ["converted.txt", "edited.txt"])
+  } finally {
+    for (const [key, value] of [["XDG_CONFIG_HOME", before.xdg], ["HOME", before.home], ["USERPROFILE", before.profile]]) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value
+    }
+    fs.rmSync(root, { recursive: true, force: true })
+  }
+})
+
 test("autocrlf=input does not normalize a manually changed size; explicit CRLF attributes still apply", () => {
   const root = fs.mkdtempSync(path.join(scratchRoot, "delivery-check-crlf-input-"))
   try {

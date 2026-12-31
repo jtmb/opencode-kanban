@@ -2,7 +2,7 @@ import { describe, expect, test } from "bun:test"
 import { Effect, Stream } from "effect"
 import { parseAgent, readAgents, registerAgents } from "./agents"
 import { goalPrompt } from "./goal-command"
-import { starters } from "./hooks-starters"
+import { retiredStarters, starters } from "./hooks-starters"
 
 test("the shipped Reviewer must check docs, memory and what delivery_check was told, and can judge several cards", () => {
   const text = JSON.stringify(readAgents().find((a) => JSON.stringify(a).includes("CHANGES REQUESTED"))).replaceAll("\\n", " ").replace(/\s+/g, " ")
@@ -59,7 +59,7 @@ const mine = (id: string): Info => ({ id, mode: "subagent", permissions: [{ acti
 describe("the agents that ship with the Board", () => {
   test("every agent the default hooks and the goal rules call has a file", () => {
     const names = readAgents().map((a) => a.name)
-    const called = starters().flatMap((hook) => hook.actions.flatMap((a) => (a.type === "starter" && a.agent !== "Tidy" ? [a.agent as string] : [])))
+    const called = [...starters(), ...retiredStarters()].flatMap((hook) => hook.actions.flatMap((a) => (a.type === "starter" && a.agent !== "Tidy" ? [a.agent as string] : [])))
     expect(names.sort()).toEqual(called.sort())
     for (const [, name] of goalPrompt("x").matchAll(/@(\w+)/g)) expect(names).toContain(name)
   })

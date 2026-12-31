@@ -9,7 +9,9 @@ import { BUILD_APPENDIX, BUILD_MARKER, PLAN_APPENDIX, PLAN_MARKER } from "./prom
 import { deliveryState, importLegacyState, STATE_PREFIX } from "./legacy-state"
 import { deliveryPass, passKey, type DeliveryGate, type DeliveryPass } from "../delivery-pass"
 
-const REMINDER_KEY = "plan-accountability-changes"
+const REMINDER_KEY = "delivery-assurance-changes"
+/** The key before 2026-12-31. A chat may still carry it. */
+const OLD_REMINDER_KEY = "plan-accountability-changes"
 
 const INPUT = {
   type: "object",
@@ -36,7 +38,7 @@ const reminder = (count: number) =>
 
 // The skill ships at <package>/skills/. From source this module sits two folders below the package root
 // (src/planning/); in a release bundle (dist/server.js) it sits one below. Try both (Veyra 09.3).
-const SKILL = "skills/plan-accountability/SKILL.md"
+const SKILL = "skills/delivery-assurance/SKILL.md"
 const skillPath = () => {
   for (const up of ["../../", "../"]) {
     const candidate = fileURLToPath(new URL(up + SKILL, import.meta.url))
@@ -53,7 +55,7 @@ const bundledSkill = (): Skill.Info => {
   const description = parts?.[1].match(/^description:[ \t]*(.+)$/m)?.[1].trim()
   if (!parts || !name || !description) throw new Error("Invalid bundled skill frontmatter")
   return {
-    id: Skill.ID.make("plan-accountability"),
+    id: Skill.ID.make("delivery-assurance"),
     name: Skill.Name.make(name),
     description,
     path: Skill.Info.fields.path.make(path),
@@ -74,6 +76,28 @@ export async function deliveryGate(get: (key: string) => Promise<unknown>, cardI
   return { pass, pending, reviewed: pending.filter((path: string) => own.has(place(path))) }
 }
 
+/** What the tool answers: the outcome first, then only what the caller can act on. `checkDelivery` keeps every detail. */
+export function deliveryAnswer(result: Awaited<ReturnType<typeof checkDelivery>>, cards: string[] = []) {
+  const some = (list: readonly string[], limit = 20) => list.length > limit ? [...list.slice(0, limit), `and ${list.length - limit} more`] : [...list]
+  const count = result.failures.length
+  const { git, eligible, session, explicit } = result.changeSource
+  return JSON.stringify({
+    ok: result.ok,
+    summary: result.ok ? "Delivery check passed." : `Delivery check refused: ${count} ${count === 1 ? "problem" : "problems"}.`,
+    ...(cards.length && { cards }),
+    failures: result.failures.map((f) => f.paths ? { ...f, paths: some(f.paths) } : f),
+    behaviour: result.behaviour,
+    changed: some(eligible),
+    // Counts for the checkout: those files need not belong to this delivery.
+    changeSource: { session: some(session), explicit: some(explicit), range: git.range ? some(git.range) : null,
+      git: { staged: git.staged.length, unstaged: git.dirty.length, partial: git.partial } },
+    command: result.command, log: result.log,
+    decisions: result.decisions, decisionResolution: result.decisionResolution,
+    notes: result.notes,
+    root: result.root,
+  }, null, 2)
+}
+
 export const planningEnabled = (options?: Plugin.Context["options"]) => options?.planning !== false
 
 export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* () {
@@ -81,7 +105,7 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
     try {
       skill = bundledSkill()
     } catch {
-      yield* Effect.logWarning("plan accountability skill unavailable")
+      yield* Effect.logWarning("delivery assurance skill unavailable")
     }
     if (skill) {
       const info = skill
@@ -117,9 +141,10 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
       return rules.filter((rule) => matches(String(rule?.action ?? "")) && rule.resource === "*").at(-1)?.effect !== "deny"
     })
 
-    const syncReminder = (sessionID: string, count: number) => count > 0
+    const syncReminder = (sessionID: string, count: number) => attempt(
+      ctx.session.instructions.entry.remove({ sessionID: sessionID as any, key: OLD_REMINDER_KEY })).pipe(Effect.andThen(count > 0
       ? ctx.session.instructions.entry.put({ sessionID: sessionID as any, key: REMINDER_KEY, value: reminder(count) as any })
-      : ctx.session.instructions.entry.remove({ sessionID: sessionID as any, key: REMINDER_KEY })
+      : ctx.session.instructions.entry.remove({ sessionID: sessionID as any, key: REMINDER_KEY })))
 
     let reminderFailures = 0
     const migration = ctx.options?.planningLegacyState === undefined ? undefined
@@ -166,7 +191,7 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
     yield* ctx.tool.transform(editor => {
       editor.add({
         name: "delivery_check",
-        description: "Check a delivery without a model: the declared check command, the exit status you observed with your own shell and the log file that holds its output, that documentation covers the owned code change (or a specific reason is given), that a code change in a project with memory notes names a durable decision note (or a specific reason there is none), that every declared durable decision is an active, unedited memory claim in the session's memory root or in the root of a component that owns an eligible changed file, and that this run left no scratch or lease behind under the scratch policy. Changed paths report this session's own edit, write and patch calls, the `changed` paths you pass, and git's staged and unstaged paths read in-process (never by spawning git), plus an optional `changedSince` range. Git staged/unstaged paths are checkout-wide observations and do not prove delivery ownership; session paths, explicit `changed` paths and paths from the explicitly requested range are eligible. The session's own paths are never dropped. A successful status needs a fresh, non-empty log inside the project, and a command that matches the one .opencode/project.json records. The tool never executes a command. Name the board cards it is for in `cards`: the board accepts them into Review or Done only after a pass. Returns machine-readable JSON naming each failure and the memory root used for each decision.",
+        description: "Check a delivery without a model: the declared check command, the exit status you observed with your own shell and the log file that holds its output, that documentation covers the owned code change (or a specific reason is given), that a code change in a project with memory notes names a durable decision note (or a specific reason there is none), that every declared durable decision is an active, unedited memory claim in the session's memory root or in the root of a component that owns an eligible changed file, and that this run left no scratch or lease behind under the scratch policy. Changed paths report this session's own edit, write and patch calls, the `changed` paths you pass, and git's staged and unstaged paths read in-process (never by spawning git), plus an optional `changedSince` range. Git staged/unstaged paths are checkout-wide observations and do not prove delivery ownership; session paths, explicit `changed` paths and paths from the explicitly requested range are eligible. The session's own paths are never dropped. A successful status needs a fresh, non-empty log inside the project, and a command that matches the one .opencode/project.json records. The tool never executes a command. Name the board cards it is for in `cards`: the board accepts them into Review or Done only after a pass. Returns JSON: the outcome first, then each failure and the memory root used for each decision.",
         input: INPUT as any,
         options: { codemode: false },
         execute: (raw: unknown, call: any) =>
@@ -208,11 +233,11 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
               for (const id of cards) {
                 if (!(yield* attempt(ctx.storage.set(passKey(id), pass as any).pipe(Effect.as(true))))) return stateUnavailable
               }
-              if (cards.length) return { content: JSON.stringify({ ...result, cards }, null, 2) }
+              return { content: deliveryAnswer(result, cards) }
             } else if (state.paths.length > 0) {
               yield* attempt(syncReminder(call.sessionID, state.paths.length))
             }
-            return { content: JSON.stringify(result, null, 2) }
+            return { content: deliveryAnswer(result) }
           }).pipe(stateLock.withPermits(1)) as any,
       })
     })
@@ -258,7 +283,7 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
     const registered: any = yield* attempt(ctx.tool.list())
     const tools = Array.isArray(registered) ? registered : []
     const delivery = tools.find((tool: any) => tool?.name === "delivery_check")
-    yield* Effect.logInfo("plan accountability instructions", {
+    yield* Effect.logInfo("delivery assurance instructions", {
       marker: system.includes(PLAN_MARKER),
       length: system.length,
       foundPlan: Boolean(plan),

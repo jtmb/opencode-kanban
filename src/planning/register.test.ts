@@ -113,9 +113,27 @@ describe("Kanban planning registration", () => {
     expect(toolHooks).toEqual(["execute.after"])
     expect(permissionHooks).toEqual([])
     expect(skills).toHaveLength(1)
-    expect(skills[0]).toMatchObject({ id: "plan-accountability", name: "Plan Accountability" })
-    expect(skills[0].path).toMatch(/[\\/]skills[\\/]plan-accountability[\\/]SKILL\.md$/)
-    expect(skills[0].content).toStartWith("# Plan accountability")
+    expect(skills[0]).toMatchObject({ id: "delivery-assurance", name: "Delivery Assurance" })
+    expect(skills[0].path).toMatch(/[\\/]skills[\\/]delivery-assurance[\\/]SKILL\.md$/)
+    expect(skills[0].content).toStartWith("# Delivery Assurance")
+    // An old /goal line names the skill as it was called before. The skill list must lead from that name to this one.
+    expect(skills[0].description).toContain("formerly the plan-accountability skill")
+  })
+
+  // Owner, 2026-12-31: the answer listed every file of the checkout twice. The outcome comes first now.
+  test("the answer names the outcome first and keeps long lists short", async () => {
+    const instance = await fixture()
+    const changed = Array.from({ length: 45 }, (_, i) => `src/file-${i}.ts`)
+    const refused = await delivery(instance, "ses_answer", { changed, cards: ["card-1"] })
+    expect(Object.keys(refused).slice(0, 3)).toEqual(["ok", "summary", "failures"])
+    expect(refused.summary).toMatch(/^Delivery check refused: \d+ problems?\.$/)
+    expect(refused.failures.length).toBeGreaterThan(0)
+    expect(refused.changed).toHaveLength(21)
+    expect(refused.changed.at(-1)).toBe("and 25 more")
+    expect(refused.changeSource.explicit).toHaveLength(21)
+    expect(refused.changeSource.git.unstaged).toBe(0)
+    const passed = await delivery(instance, "ses_answer", { cards: ["card-1"] })
+    expect(passed).toMatchObject({ ok: true, summary: "Delivery check passed.", cards: ["card-1"], failures: [] })
   })
 
   test("an agent that may not run delivery_check is not told to run it; its paths are still recorded", async () => {

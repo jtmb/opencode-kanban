@@ -1,9 +1,9 @@
 ---
-name: Plan Accountability
-description: Use for every planning request and every time a binding plan is handed to Build or executed under a /goal. Covers the decision review, the plan file, the paste-ready /goal line the user enters, and criterion-by-criterion delivery evidence.
+name: Delivery Assurance
+description: Kanban's process from plan to approved delivery, formerly the plan-accountability skill. Use for every planning request and every time a binding plan is handed to Build or executed under a /goal. Covers the decision review, the plan file, the paste-ready /goal line the user enters, and criterion-by-criterion delivery evidence.
 ---
 
-# Plan accountability
+# Delivery Assurance
 
 The owner wants plans that are actually followed, without having to ask for
 each step. This skill is the full checklist; the Plan agent's appended
@@ -91,7 +91,9 @@ Do all of these in every planning response, unprompted:
 
 ## What this does and does not enforce
 
-The Plan instruction and this skill are guidance the model reads. The native
+The Plan instruction and this skill are guidance the model reads. The board
+enforces the rest: an agent cannot move a card to Review or Done without a
+passing `delivery_check`, nor to Done without the Reviewer's ACCEPT. The native
 tool checks the delivery and clears its reminder on a pass; it does not veto
 final replies or close a `/goal`. Neither the tool nor this skill overrides
 host permissions or the built-in goal reviewer.

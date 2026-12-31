@@ -415,8 +415,8 @@ On macOS run `opencode service restart`.
 ## 4. Verify
 
 On a disposable new board, open **Hooks**. Expect **Default hooks in new
-chats** on, Review gate and Docs and memory tidy-up **Enabled**, and Project memory
-and Documentation **Disabled**. No extra installer
+chats** on, Review gate and Docs and memory maintenance **Enabled**, and Delivery check
+and Reviewer approval **Always on**. No extra installer
 step is required. Disabling or deleting a rule survives reopening; **Add
 default hooks** restores missing rules. Do not reset an existing board to
 seed defaults. Test a saved rule with a sample card: the preview must not
@@ -449,9 +449,9 @@ In the running app:
 Boards already saved in the project's plugin storage are not deleted by removing
 the plugin; they become invisible until it is loaded again.
 
-## Planning and delivery gate
+## Delivery Assurance
 
-Kanban loads Plan Accountability by default. No separate planning plugin is
+Kanban loads Delivery Assurance (until 2026-12-31 Plan Accountability) by default. No separate planning plugin is
 needed. To keep the board but turn off the planning prompts, skill, reminder,
 and tool, merge `"options": { "planning": false }` into the existing Kanban
 entry without dropping its other options. Set `blockCommit: true` only if you
@@ -476,12 +476,12 @@ opencode api get /api/skill
 ```
 
 Expect `opencode-kanban` without a separate `plan-accountability` plugin,
-one Plan appendix and one Build appendix, and the `plan-accountability` skill
-from Kanban's `skills/plan-accountability/SKILL.md`. If an explicit refresh is
+one Plan appendix and one Build appendix, and the `delivery-assurance` skill
+from Kanban's `skills/delivery-assurance/SKILL.md`. If an explicit refresh is
 needed, announce that it rebuilds every loaded location and can cancel pending
 prompts, then run `opencode api post /api/location/reload` and read back again.
 To roll back an option change, restore only that option and repeat the read-back.
-See [Planning and delivery gate](docs/PLANNING.md) for the tool contract and files.
+See [Delivery Assurance](docs/DELIVERY-ASSURANCE.md) for the whole process and its files.
 
 ### Preserve pending planning checks
 

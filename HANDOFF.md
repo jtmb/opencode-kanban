@@ -151,7 +151,7 @@ baseline and packaged Desktop verification status.
 
 - Plan: `~/.opencode/plan/plan-accountability-plan-and-handoff-links.md`.
 - Cards: `mxdr7uo5-24-jyhdd9` (plan links) and `mxdsj5fp-u-970lo4` (migration).
-- [Planning setup and checks](docs/PLANNING.md) and
+- [Delivery Assurance](docs/DELIVERY-ASSURANCE.md) and
   [migration evidence](docs/planning/operations/ws-planning-into-kanban-20261207.md).
 - The old plugin's untracked `artifacts/` and `package-lock.json` are left
   for the owner to decide whether to clean up.

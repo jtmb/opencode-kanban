@@ -8,7 +8,8 @@ import {
   activityFor, addComment, BoardError, children, columnCards, createCard, defaultEnv, getCard, linksFor, moveCard, reopenedCards, updateCard,
 } from "./board"
 import { ISSUE_TYPES, PRIORITIES, type Board, type Card, type Comment } from "./model"
-import type { DeliveryGate } from "./delivery-pass"
+import type { DeliveryGate, GateID } from "./delivery-pass"
+import type { GateRun } from "./hooks-server"
 import { notifyForChange, notifyForComment } from "./notifications"
 import { boardIdentity, type BoardIdentity, type ServerBoard } from "./server-board"
 
@@ -20,6 +21,10 @@ type ToolHost = {
   currentKey?: (key: string, directory: string) => string
   /** Absent when this server has no delivery_check (planning is off): then the board does not ask for one. */
   delivery?: (cardID: string, sessionID: string, directory: string) => Promise<DeliveryGate>
+  /** Whether this board starts a review for a card that enters Review. Then Done needs the Reviewer's ACCEPT. */
+  reviews?: () => Promise<boolean>
+  /** Records what a gate decided, for the run history of the Hooks page. */
+  gate?: (row: GateRun) => Promise<void>
 }
 type ToolIdentity = BoardIdentity & { sessionID: SessionID; directory?: string }
 
@@ -84,21 +89,40 @@ function reopened(before: Board, after: Board, id: string) {
 
 const isReviewColumn = (column: { id: string; name: string }) => column.id === "review" || column.name.trim().toLowerCase() === "review"
 
+/** A refusal of one of the board's own gates, so the run history can name it. */
+export class GateError extends BoardError {
+  constructor(readonly gate: GateID, text: string) { super(text) }
+}
+
+/**
+ * Done needs the Reviewer's ACCEPT on the latest delivery (owner, 2026-12-31). The verdict is the reply the board itself
+ * posted under that delivery (hooks-verdict.ts). An agent cannot write one: the comment tool never sets a parent.
+ */
+export function requireApproval(board: Board, id: string) {
+  const delivery = board.comments.filter((c) => c.cardId === id && c.kind === "delivery").at(-1)
+  const verdict = delivery && board.comments.filter((c) => c.cardId === id && c.parentId === delivery.id && c.author === "Reviewer" && c.sessionID).at(-1)
+  const said = verdict?.body.split(/\r?\n/)[0]
+  if (said === "ACCEPT") return
+  throw new GateError("reviewer-approval", said === "CHANGES REQUESTED"
+    ? "The Reviewer requested changes on this card's latest delivery. Move it to In Progress, fix them, and deliver it again."
+    : "The Reviewer has not accepted this card's latest delivery yet. Move the card to Review if it is not there, then wait for the verdict on the card. If no review can start, the Hooks run history says why, and the owner can move the card.")
+}
+
 /** A pass counts for the delivery it was made for: once the card has left Review or Done, the next round needs its own. */
 function requireCheck(board: Board, id: string, gate: DeliveryGate) {
   const call = `call delivery_check with this card in cards ("${id}")`
-  if (!gate.pass) throw new BoardError(`This card has no passing delivery_check. Run the project's check on the final files, ${call}, then move the card.`)
+  if (!gate.pass) throw new GateError("delivery-check", `This card has no passing delivery_check. Run the project's check on the final files, ${call}, then move the card.`)
   const left = activityFor(board, id).filter((a) => a.type === "moved" && board.columns.some((c) =>
     c.id === a.payload.from && (isReviewColumn(c) || isDoneColumn(c)))).map((a) => Date.parse(a.at))
   if (left.some((at) => at > gate.pass!.at)) {
-    throw new BoardError(`The last passing delivery_check is older than this card's last review or Done. Check the new delivery: ${call}, then move the card.`)
+    throw new GateError("delivery-check", `The last passing delivery_check is older than this card's last review or Done. Check the new delivery: ${call}, then move the card.`)
   }
   if (gate.pending.length) {
-    throw new BoardError(`Code changed after the last passing delivery_check (${gate.pending.slice(0, 5).join(", ")}${gate.pending.length > 5 ? ", …" : ""}). Run the project's check again, ${call}, then move the card.`)
+    throw new GateError("delivery-check", `Code changed after the last passing delivery_check (${gate.pending.slice(0, 5).join(", ")}${gate.pending.length > 5 ? ", …" : ""}). Run the project's check again, ${call}, then move the card.`)
   }
 }
 
-function moveForAgent(board: Board, id: string, column: string, index: number | undefined, identity: ToolIdentity, repository: string | null, gate?: DeliveryGate) {
+function moveForAgent(board: Board, id: string, column: string, index: number | undefined, identity: ToolIdentity, repository: string | null, gate?: DeliveryGate, approval = false) {
   const card = requireCard(board, id)
   const target = resolveColumn(board, column)
   // Only entering Review starts a review. "Moved" here would let the agent wait for one that never comes.
@@ -113,6 +137,7 @@ function moveForAgent(board: Board, id: string, column: string, index: number | 
     // the Reviewer may not have seen it.
     const reviewed = board.columns.some((c) => c.id === card.columnId && isReviewColumn(c))
     if (gate && card.columnId !== target.id) requireCheck(board, id, reviewed ? { ...gate, pending: gate.reviewed } : gate)
+    if (approval && isDoneColumn(target) && card.columnId !== target.id) requireApproval(board, id)
   }
   // Card 36: in a Git repository, a card or subtask reaching Done is the moment to commit its work.
   const remind = repository !== null && isDoneColumn(target)
@@ -130,6 +155,13 @@ const editable = {
   description: opt(str), assignee: opt(str), priority: opt(S.Literals(PRIORITIES)), type,
 }
 const cardID = { cardID: str }
+/**
+ * The chat prints a tool call's `description` beside its name, then the other inputs, and nothing of the result
+ * (Desktop 2.7). Without it, a call that takes only IDs reads as `cardID=mybg3t3z-10`. A whole sentence is cut off, so
+ * it holds only the title. Tools never act on it.
+ */
+export const chatLine = { description: opt(str.annotate({ description:
+  "The card's or hook's short title, at most 40 characters. The person reading the chat otherwise sees only its ID." })) }
 const clip = (value: string, limit = 180) => value.length > limit ? `${value.slice(0, limit)}…` : value
 const COMMENT_PREVIEW = 1000
 const COMMENT_PAGE_BYTES = 48 * 1024
@@ -244,7 +276,7 @@ export function boardTools(host: ToolHost, board: ServerBoard, findRepository: (
           nextColumnOffset: columns.length > colStart + limit ? colStart + limit : null,
         }
       }),
-    tool("get", { ...cardID, offset: opt(S.Int), commentID: opt(str), commentHandle: opt(str), commentOffset: opt(S.Int) },
+    tool("get", { ...chatLine, ...cardID, offset: opt(S.Int), commentID: opt(str), commentHandle: opt(str), commentOffset: opt(S.Int) },
       "Get a project card and up to 12 items each of child cards (subtasks), comments, links, and activity. Pass cardID and either commentID or the listed commentHandle to read one comment; use nextCommentOffset as commentOffset when more of its body remains.",
       async (input, identity) => {
         const data = await board.get(identity.projectID)
@@ -312,11 +344,31 @@ export function boardTools(host: ToolHost, board: ServerBoard, findRepository: (
         const { comment, board: next } = addComment(data, cardID, body, env, null, kind, identity.sessionID)
         return { board: notifyForComment(next, cardID, body, env), result: { cardID, change: "commented", commentID: comment.id, kind } }
       })),
-    tool("move", { ...cardID, column: str, index: opt(S.Int) }, "Move a project card to a column by name or ID. Review and Done require your delivery comment with a file path or URL, and a passing delivery_check that named this card. Move the finished subtasks of one epic or story to Review together: they share one Reviewer. When the project is a Git repository, moving a card or subtask to Done returns `commit`: commit that card's finished work then, with named paths and the card ID in the message.",
+    tool("move", { ...chatLine, ...cardID, column: str, index: opt(S.Int) }, "Move a project card to a column by name or ID. Review and Done require your delivery comment with a file path or URL, and a passing delivery_check that named this card. Done also requires the Reviewer's ACCEPT on that delivery, unless the board's Review gate hook is off, removed or not allowed to run. Move the finished subtasks of one epic or story to Review together: they share one Reviewer. When the project is a Git repository, moving a card or subtask to Done returns `commit`: commit that card's finished work then, with named paths and the card ID in the message.",
       async (input, identity) => {
         const repository = findRepository(identity.directory)
         const gate = await host.delivery?.(input.cardID, identity.sessionID, identity.directory ?? "")
-        return board.edit(identity, (data) => moveForAgent(data, input.cardID, input.column, input.index, identity, repository, gate))
+        const approval = await host.reviews?.() ?? false
+        const started = new Date().toISOString()
+        const record = (hookId: GateID, status: GateRun["status"], reason?: string) =>
+          host.gate?.({ hookId, cardId: input.cardID, started, status, ...(reason && { reason: clip(reason, 400) }) })
+            .catch(() => console.warn("[kanban] Gate result not recorded"))
+        let entered: { done: boolean } | undefined
+        try {
+          const result = await board.edit(identity, (data) => {
+            const from = getCard(data, input.cardID)?.columnId
+            const moved = moveForAgent(data, input.cardID, input.column, input.index, identity, repository, gate, approval)
+            const target = resolveColumn(data, input.column)
+            entered = from !== target.id && (isDoneColumn(target) || isReviewColumn(target)) ? { done: isDoneColumn(target) } : undefined
+            return moved
+          })
+          if (entered && gate) await record("delivery-check", "passed")
+          if (entered?.done && approval) await record("reviewer-approval", "passed")
+          return result
+        } catch (error) {
+          if (error instanceof GateError) await record(error.gate, "blocked", error.message)
+          throw error
+        }
       }),
   ] as const
 }

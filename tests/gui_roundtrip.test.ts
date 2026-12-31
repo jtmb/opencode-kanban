@@ -93,6 +93,7 @@ test("Desktop panel moves and undoes through the board service without losing un
     await settle()
     expect(errors).toEqual([])
     expect(requests.at(-1)).toMatchObject({ history: card.id })
+    expect(textOf(findByKey(render(), "records"))).toContain("Not checked yet.")
     expect(findByKey(render(), "body").props.source).toBe("Confirm the total")
     const detail = render()
     expect(findByKey(detail, "detail-sections").props.maxW).toBe(868)

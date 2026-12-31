@@ -67,20 +67,24 @@ export function retainReservations(rows: Reservation[], board: Board, now: numbe
 
 const IDS: Record<StarterAgent, string> = { Reviewer: "review-gate", Memories: "memory", Docs: "docs", Tidy: "tidy" }
 
-/**
- * Docs and memory are checked before approval, by delivery_check and the Reviewer (owner, 2026-12-31), so the two hooks
- * that asked for them after Done are off until somebody switches them on.
- */
-export function starters(): Hook[] {
-  return (["Reviewer", "Memories", "Docs", "Tidy"] as const).map(agent => ({
-    id: IDS[agent], enabled: agent === "Reviewer" || agent === "Tidy", conditions: [], actions: [{ type: "starter", agent }],
-    trigger: agent === "Reviewer" ? { type: "card.moved", to: "review" } : { type: "card.done", includeEpicCompletion: true },
-  }))
-}
+const starter = (agent: StarterAgent): Hook => ({
+  id: IDS[agent], enabled: true, conditions: [], actions: [{ type: "starter", agent }],
+  trigger: agent === "Reviewer" ? { type: "card.moved", to: "review" } : { type: "card.done", includeEpicCompletion: true },
+})
+
+/** The default hooks. Docs and memory are checked before approval, by delivery_check and the Reviewer (owner, 2026-12-31). */
+export const starters = (): Hook[] => [starter("Reviewer"), starter("Tidy")]
+
+/** The two hooks that asked for docs and memory after Done. No board gets them any more; one that has them on keeps them. */
+export const retiredStarters = (): Hook[] => [starter("Memories"), starter("Docs")]
+
+/** Switched off, a retired hook does nothing and only looks as if docs and memory were off. */
+export const hiddenStarter = (hook: Hook) =>
+  !hook.enabled && hook.actions.some(a => a.type === "starter" && (a.agent === "Docs" || a.agent === "Memories"))
 
 /** The default hooks as they were saved until 2026-12-31, and nothing changed since: revision 1, all three on. */
 export function untouchedOldDefaults(revision: number, hooks: Hook[]) {
-  const old = starters().filter(h => h.id !== "tidy").map(h => ({ ...h, enabled: true }))
+  const old = [starter("Reviewer"), ...retiredStarters()]
   const plain = (list: Hook[]) => JSON.stringify(list.map(h => [h.id, h.enabled, h.name ?? "", h.conditions.length, h.actions.map(a =>
     a.type === "starter" ? [a.agent, a.runner ?? ""] : [a.type])]).sort())
   return revision === 1 && plain(hooks) === plain(old)

@@ -83,6 +83,7 @@ function fakeServer(board, options = {}) {
         if (input.history) {
           if (options.failHistory) return { ok: false, status: 500, json: { message: "offline" } }
           return answer({ projectID: "proj-1", version, doc: JSON.stringify({
+            ...("check" in options && { check: options.check }),
             comments: b.comments.filter(c => c.cardId === input.history),
             activity: b.activity.filter(a => a.cardId === input.history),
           }) })
@@ -190,6 +191,26 @@ test("history is fetched on open, retried inline and released on back", async ()
     assert.match(textOf(await p.show(p.fx.other)), /No comments yet/)
     assert.deepEqual(reads(), [p.fx.task.id, p.fx.task.id, p.fx.other.id])
   })
+})
+
+test("a card shows what its delivery check recorded about docs and memory", async () => {
+  const shown = async (check) => {
+    let text
+    await withDetail({ summary: true, ...(check !== undefined && { check }) }, async (p) => {
+      const records = findByKey(await p.show(p.fx.other), "records")
+      text = records && textOf(records)
+    })
+    return text
+  }
+  const pass = { at: Date.now() - 7200000, behaviour: "Exports keep their order.", docs: ["docs/EXPORT.md", "README.md"], docsReason: "", decisions: ["export-order"], decisionsReason: "" }
+  const full = await shown(pass)
+  for (const part of ["Docs and memory", "Check passed 2h ago", "Documentation updated", "docs/EXPORT.md", "README.md", "Memory notes saved", "export-order", "Exports keep their order."]) assert.ok(full.includes(part), `${part} in ${full}`)
+  const none = await shown({ ...pass, docs: [], docsReason: "No behaviour changed.", decisions: [], decisionsReason: "" })
+  assert.match(none, /None: No behaviour changed\./)
+  assert.match(none, /None recorded\./)
+  assert.match(await shown(null), /Not checked yet\. The agent doing the work updates both/)
+  // A server from before this change sends nothing, and the window claims nothing.
+  assert.ok(!(await shown(undefined)))
 })
 
 test("a card opens with its fields; editing marks it unsaved and Save sends one update", () => withDetail({}, async (p) => {

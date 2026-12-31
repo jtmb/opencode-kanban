@@ -15,6 +15,7 @@ import { createHash } from "node:crypto"
 import fs from "node:fs"
 import path from "node:path"
 import zlib from "node:zlib"
+import { type Autocrlf, autocrlfOf, inheritedAutocrlf } from "./git-config.ts"
 
 export interface GitOptions {
   /** Set false to skip discovery entirely. */
@@ -1027,21 +1028,22 @@ function blobHash(body: Buffer): string {
 }
 
 function gitCoreSettings(store: GitStore): {
-  autocrlf: "true" | "input" | "false" | null
+  autocrlf: Autocrlf
   eol: "lf" | "crlf" | "native" | null
   filemode: boolean
 } {
   const configFile = path.join(store.location.gitDir, "config")
+  const inherited = () => inheritedAutocrlf(file => isFile(file) ? metadataText(store, file, "user git config") : null)
   const text = metadataText(store, configFile, "git config metadata")
   if (text === null) {
     return {
-      autocrlf: isFile(configFile) ? null : "false",
+      autocrlf: isFile(configFile) ? null : inherited(),
       eol: isFile(configFile) ? null : "native",
       filemode: process.platform !== "win32",
     }
   }
   let inCore = false
-  let autocrlf: "true" | "input" | "false" | null = "false"
+  let autocrlf: Autocrlf | undefined
   let eol: "lf" | "crlf" | "native" | null = "native"
   let filemode = process.platform !== "win32"
   for (const raw of text.split(/\r?\n/)) {
@@ -1052,13 +1054,7 @@ function gitCoreSettings(store: GitStore): {
     }
     if (!inCore) continue
     const setting = /^\s*autocrlf\s*=\s*(.*?)\s*(?:[#;].*)?$/i.exec(raw)
-    if (setting) {
-      const value = setting[1].trim().toLowerCase()
-      if (value === "true" || value === "yes" || value === "1") autocrlf = "true"
-      else if (value === "input") autocrlf = "input"
-      else if (value === "false" || value === "no" || value === "0") autocrlf = "false"
-      else autocrlf = null
-    }
+    if (setting) autocrlf = autocrlfOf(setting[1].trim().toLowerCase())
     const eolSetting = /^\s*eol\s*=\s*(.*?)\s*(?:[#;].*)?$/i.exec(raw)
     if (eolSetting) {
       const value = eolSetting[1].trim().toLowerCase()
@@ -1072,7 +1068,7 @@ function gitCoreSettings(store: GitStore): {
       if (value === "false" || value === "no" || value === "0") filemode = false
     }
   }
-  return { autocrlf, eol, filemode }
+  return { autocrlf: autocrlf === undefined ? inherited() : autocrlf, eol, filemode }
 }
 
 function consumeAttributeWork(store: GitStore, units: number, stage: string): boolean {

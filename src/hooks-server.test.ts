@@ -22,6 +22,24 @@ function setup() {
   return { data, store, open, identity, rule }
 }
 
+// docs/DELIVERY-CHECK.md, HOOKS.md and DELIVERY-ASSURANCE.md name these causes, and the Hooks page shows them.
+test("Reviewer approval is asked for unless Review gate is off, removed or not allowed to run", async () => {
+  const gate = (enabled: boolean): Hook => ({ id: "review-gate", enabled, trigger: { type: "card.moved", to: "review" },
+    conditions: [], actions: [{ type: "starter", agent: "Reviewer" }] })
+  const asked = async (rules: Hook[], grants: string[]) => {
+    // Saved permissions (`destinations`) keep a missing grant missing; without them it is repaired on read.
+    const { data, store } = setup()
+    data.set("hooks:demo", { revision: 1, hooks: rules, grants, destinations: [] })
+    // Whether an agent could really start is not looked at: a review that fails to start does not lift the gate.
+    const agents = new Proxy({}, { get: () => () => { throw Error("no agent can start") } })
+    return serverHooks(store, "demo", async () => {}, agents as never).reviews()
+  }
+  expect(await asked([gate(true)], ["starter"])).toBe(true)
+  expect(await asked([gate(false)], ["starter"])).toBe(false)
+  expect(await asked([], ["starter"])).toBe(false)
+  expect(await asked([gate(true)], [])).toBe(false)
+})
+
 test("only committed panel and tool edits dispatch; hook writes keep their chain across the server boundary", async () => {
   const { store, open, identity, rule } = setup()
   const { hooks, board } = open()
@@ -50,7 +68,7 @@ test("a board from before hooks gets the defaults at its next edit; an emptied o
   await hooks.setDefaults(true)
   await board.mutate(identity, { kind: "create", input: { title: "New card" } }, 1)
   expect(data.get("hooks:demo")).toMatchObject({ revision: 1, grants: ["starter"] })
-  expect((await hooks.settings()).hooks.map(h => h.id)).toEqual(["review-gate", "memory", "docs", "tidy"])
+  expect((await hooks.settings()).hooks.map(h => h.id)).toEqual(["review-gate", "tidy"])
   await hooks.configure([], 1, ["starter"])
   await board.mutate(identity, { kind: "create", input: { title: "Third" } }, 2)
   expect((await open().hooks.settings()).hooks).toEqual([])

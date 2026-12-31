@@ -115,23 +115,23 @@
       "verified": "2026-12-27"
     },
     "board-hook-defaults": {
-      "applied": "2026-12-31T09:14:03+00:00",
-      "note_sha256": "b6caa0011cee5e93cc3f9ca094c87e0c1d7da22abc708bb5edbb5a85b0c86870",
+      "applied": "2026-12-31T12:34:03+00:00",
+      "note_sha256": "27fb866ed00a9bf90531df3b768ea784fa90cff6d55ab6dafe354914461f35d7",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-31T09:14:03+00:00",
-        "reference": "Owner, 2026-12-31: just have one reviewer review all cards; Reviewer should use the task name (cards myba8ptq-s-mxo1mq, myba5kgl-q-npr0l2, myb5wtm4-a-yp357v)"
+        "recorded": "2026-12-31T12:34:03+00:00",
+        "reference": "card mybgao5r-1a-0nlnc4, review of 2026-12-31 12:35 UTC"
       },
       "sources": {
-        "docs/HOOKS.md": "c756ccf16e55635b84354eb3919af5f24bb88d839733445ad0bdbb6f773eb32c",
+        "docs/HOOKS.md": "9aab82c345d7fc5f82d98005bc844b7c9350d926057a5b1a979af83c9a35c14e",
         "src/hooks-gather.ts": "601d146c7aa64eb5ff41f25f71cdcb1b99baa56d20e6f15547f23950453c6b97",
-        "src/hooks-server.ts": "b45495e1c3a00a51a64305c7155b87b291df6e8355424289437b0a7eb2871167",
-        "src/hooks-starters.ts": "94aed7ee38ee82f49be52810878a5e03fd7f4c17235f671c5ad6ab88d25c67ac",
-        "src/hooks-tidy.ts": "006cb985058a45d6b4b779de18385c204d0ad7a051a7e4e8f81423fe64513e7b",
-        "src/hooks-tools.ts": "62d216ebc22f93aa9816d5f1c217e32615cafd7ba8711cd4667fb1682bb0dd8c",
+        "src/hooks-server.ts": "4a82b846aee4a5744128a52cb4ea7f266cfc22423fb328fc594d2cb50214cec0",
+        "src/hooks-starters.ts": "7608b347c1236a8806d162adad10604ce1f8fa12c602cd688c2bb22628bf876f",
+        "src/hooks-tidy.ts": "9181b4fe2450e1f673fd07965ee26af88494b06ecb4098ea2308521e1e114098",
+        "src/hooks-tools.ts": "6c093fa313c75f0554bbfb1b4b7ba97e5c3a0d7d64994c7d47bbfe4ef01bc24c",
         "src/hooks-verdict.ts": "454dd72aa8e58d9fa28d675896b9305030d1fba138e61f585271bfc1809615e2",
-        "src/index.ts": "9ed355883b6024ca8fe2dc1d8297734ea55365d3876c2d2251b121d8bb5e02df"
+        "src/index.ts": "eddfa8343fa40e3416c72009f648993844993247809d2d967b838784d80c9c89"
       },
       "updated": "2026-12-31",
       "verified": "2026-12-31"
@@ -334,26 +334,26 @@
       "verified": "2026-12-20"
     },
     "delivery-check-changed-paths": {
-      "applied": "2026-12-22T05:24:55+00:00",
-      "note_sha256": "350ccbce6a89d1ceac6ae6762214ae250a0fc73e2cc39e7072ce69b01cf6811f",
+      "applied": "2026-12-31T12:34:20+00:00",
+      "note_sha256": "0194d1f85b139481d7b7be176b34a7188e2f1487b50203e4dc48280a2faf611b",
       "origin": "observed-result",
       "review": {
         "basis": "observed-result",
-        "recorded": "2026-12-22T05:24:55+00:00",
-        "reference": null
+        "recorded": "2026-12-31T12:34:20+00:00",
+        "reference": "card mybgao5r-1a-0nlnc4, review of 2026-12-31 12:35 UTC"
       },
       "sources": {
-        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
-        "docs/DELIVERY-CHECK.md": "3e9c5cf418a97a2b3368809d1d1755b2b24575c1ed4a0cf43bc5265b9cb79428",
+        "README.md": "d8aa8dab19f156ed5433d15ec379bad3eb64bad1501450133356b13e65762f4b",
+        "docs/DELIVERY-CHECK.md": "1251ec2ad08f767b12b2bf862adbb46f1823a98bc4699ff245e33e6b4631aeac",
         "docs/planning/operations/plan-accountability-history/operations/ws-changed-path-review-20261129.md": "49a29fc1dc3705102d9dc1c411d137bfb334d6b0e7c595928fde0fa02ec7aafc",
         "package.json": "4f3aa91c682617b2acc7d65d02aef3e50095b9fcfb8484c3bd6cecba63890857",
-        "src/planning/check.ts": "891b78bb269af674fec678d9341a672844d3ebab145f4be4d09ff81320d00eb0",
-        "src/planning/git.ts": "c0ad29364292280fb910221f2c5c79ecf8ffec418fca98f84fa1b57ad16ca0f6",
-        "test-planning/delivery-check.test.mjs": "63ed8e448f8500df449d6b0d1d45bb54f2dbdf58a25a52521986800c529750ef",
+        "src/planning/check.ts": "d447a5193866206a5d55f47b221437b97873946a1af1ddc7ba224019a953478c",
+        "src/planning/git.ts": "e288e2cbce47a04ae26ff7d61b3e7d3415d0e0981f72db66f45e7b6e3b849515",
+        "test-planning/delivery-check.test.mjs": "0ca54fd6cf762d0cebd3dcba1aab9eac01f0034ef9e54b524595ec51ebf9b804",
         "tsconfig.json": "bc16534aceb6fdb4915980d32518610afe92b30a1c82c4931a3e68da718cd027"
       },
-      "updated": "2026-12-17",
-      "verified": "2026-12-19"
+      "updated": "2026-12-31",
+      "verified": "2026-12-31"
     },
     "delivery-check-cold-disk-range": {
       "applied": "2026-12-26T01:36:45+00:00",
@@ -373,23 +373,23 @@
       "verified": "2026-12-25"
     },
     "delivery-check-contract": {
-      "applied": "2026-12-22T05:25:24+00:00",
+      "applied": "2026-12-31T12:34:02+00:00",
       "note_sha256": "92b31f34c3efcbc481297dbb8c30c95a2b71e3363d2ad8ca6d3f2f40912cec96",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-22T05:25:24+00:00",
-        "reference": "Owner decision 2026-11-25: delivery_check contract (docs/planning/operations/plan-accountability-history/operations/ws-w2-delivery-check-20261125.md)"
+        "recorded": "2026-12-31T12:34:02+00:00",
+        "reference": "card mybgao5r-1a-0nlnc4, review of 2026-12-31 12:35 UTC"
       },
       "sources": {
-        "README.md": "dd3c4929369f6d686e2524b4e7b94636a46e6be0d239e47fa852127b6a68f81e",
-        "docs/DELIVERY-CHECK.md": "3e9c5cf418a97a2b3368809d1d1755b2b24575c1ed4a0cf43bc5265b9cb79428",
+        "README.md": "d8aa8dab19f156ed5433d15ec379bad3eb64bad1501450133356b13e65762f4b",
+        "docs/DELIVERY-CHECK.md": "1251ec2ad08f767b12b2bf862adbb46f1823a98bc4699ff245e33e6b4631aeac",
         "docs/planning/operations/plan-accountability-history/operations/ws-changed-path-review-20261129.md": "49a29fc1dc3705102d9dc1c411d137bfb334d6b0e7c595928fde0fa02ec7aafc",
         "docs/planning/operations/plan-accountability-history/operations/ws-w2-delivery-check-20261125.md": "c021cc456115e960e15c0d8cd9b5f8d686c6101df3b1887e44c6ccdceaa0e702",
-        "src/planning/check.ts": "891b78bb269af674fec678d9341a672844d3ebab145f4be4d09ff81320d00eb0",
-        "src/planning/git.ts": "c0ad29364292280fb910221f2c5c79ecf8ffec418fca98f84fa1b57ad16ca0f6",
-        "src/planning/register.ts": "d60438d12c04e9ed685ffe01d7ca2b8d523bd13a86e8bf613ed1543081694e64",
-        "test-planning/delivery-check.test.mjs": "63ed8e448f8500df449d6b0d1d45bb54f2dbdf58a25a52521986800c529750ef"
+        "src/planning/check.ts": "d447a5193866206a5d55f47b221437b97873946a1af1ddc7ba224019a953478c",
+        "src/planning/git.ts": "e288e2cbce47a04ae26ff7d61b3e7d3415d0e0981f72db66f45e7b6e3b849515",
+        "src/planning/register.ts": "424fdcd9b220c34127cb411449e258b82c6f6262558c20be5291747c9c02d972",
+        "test-planning/delivery-check.test.mjs": "0ca54fd6cf762d0cebd3dcba1aab9eac01f0034ef9e54b524595ec51ebf9b804"
       },
       "updated": "2026-12-17",
       "verified": "2026-12-19"
@@ -512,19 +512,20 @@
       "verified": "2026-12-25"
     },
     "docs-memory-before-review": {
-      "applied": "2026-12-31T09:14:04+00:00",
-      "note_sha256": "80c5f7eaa91b6789232c85b5f62c5dd7eee935eb1e0d68e1945951573305afda",
+      "applied": "2026-12-31T12:34:02+00:00",
+      "note_sha256": "d6d1614cadd62c178bd30a978071f76ac7caadb4f21e7e00c2b18d52c42fbb16",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-31T09:14:04+00:00",
-        "reference": "Owner, 2026-12-31: Yes sounds solid. Make a card for this work, a plan, then execute it (card myb5wtm4-a-yp357v)"
+        "recorded": "2026-12-31T12:34:02+00:00",
+        "reference": "card mybgao5r-1a-0nlnc4, review of 2026-12-31 12:35 UTC"
       },
       "sources": {
-        "docs/DELIVERY-CHECK.md": "d2c0e58b6cc8b943b2f3307eff6c3563ae61f1c5df847fcb0ae8c3b6c252d365",
-        "docs/HOOKS.md": "c756ccf16e55635b84354eb3919af5f24bb88d839733445ad0bdbb6f773eb32c",
-        "src/hooks-starters.ts": "94aed7ee38ee82f49be52810878a5e03fd7f4c17235f671c5ad6ab88d25c67ac",
-        "src/tools.ts": "4a094885bd16362e92e96a0c1281fbac22a06d21167748bd04b616f18c04065b"
+        "docs/DELIVERY-CHECK.md": "1251ec2ad08f767b12b2bf862adbb46f1823a98bc4699ff245e33e6b4631aeac",
+        "docs/HOOKS.md": "9aab82c345d7fc5f82d98005bc844b7c9350d926057a5b1a979af83c9a35c14e",
+        "src/hooks-server.ts": "4a82b846aee4a5744128a52cb4ea7f266cfc22423fb328fc594d2cb50214cec0",
+        "src/hooks-starters.ts": "7608b347c1236a8806d162adad10604ce1f8fa12c602cd688c2bb22628bf876f",
+        "src/tools.ts": "eb6fc7e4e4743a14eb3cf3e3a15c36ec5229c417bdf3580d2312290f4b5e8f51"
       },
       "updated": "2026-12-31",
       "verified": "2026-12-31"
@@ -1289,24 +1290,24 @@
       "verified": "2026-11-28"
     },
     "planning-merged-into-kanban": {
-      "applied": "2026-12-17T23:14:25+00:00",
-      "note_sha256": "77f36406eb3eb7297cdb5596ef5bc40610e1a1fb3f921e944d25d2543a629e21",
+      "applied": "2026-12-31T12:34:03+00:00",
+      "note_sha256": "59d4d5f28c6093f0f02ac8f87229b6a50f692d2f9cdffbae8883c4ebc9a379e3",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-17T23:14:25+00:00",
-        "reference": "Restored pre-cleanup origin (b9a11134): Owner answers 2026-12-07 (question tool): All of it; Yes, publish with Kanban"
+        "recorded": "2026-12-31T12:34:03+00:00",
+        "reference": "card mybgao5r-1a-0nlnc4, review of 2026-12-31 12:35 UTC"
       },
       "sources": {
-        "docs/PLANNING.md": "91f5ab3744196e10457f714af62459fa14642ad3394c477055ce1b070d963031",
+        "docs/DELIVERY-ASSURANCE.md": "5fb39cf3577bdcf21adc845ac48dd0bcb7969c24b963a0927e8560ee216ccac6",
         "docs/planning/operations/plan-accountability-history/operations/ws-plan-owner-scope-20261126.md": "ef1b28e39286d5dd16a2aaae491fb513041ef1e6e028e1d9ebc1691e5512838c",
-        "skills/plan-accountability/SKILL.md": "f0646c37f05eeeef94dcb55bd6c30dc262f1181548dc9493a7243c674c087edf",
+        "skills/delivery-assurance/SKILL.md": "27281c829e3faa12b20ac18339a8fbec41014de03076efbdc92494fe67c54b42",
         "src/planning/legacy-state.ts": "5e15f1a14b3d5be6b9074d322835746717245dd16c457ff2d2d254960a374388",
-        "src/planning/register.test.ts": "04e12e4427b9d27285d40c1cb1d17c5c1ece3378dafaf34bca95dedfc14a6565",
-        "src/planning/register.ts": "d60438d12c04e9ed685ffe01d7ca2b8d523bd13a86e8bf613ed1543081694e64"
+        "src/planning/register.test.ts": "f7da6953b70e64c19b02aea33da5e9a8eb08018b24c79793b4f36faed0b1c4dd",
+        "src/planning/register.ts": "424fdcd9b220c34127cb411449e258b82c6f6262558c20be5291747c9c02d972"
       },
-      "updated": "2026-12-17",
-      "verified": "2026-12-17"
+      "updated": "2026-12-31",
+      "verified": "2026-12-31"
     },
     "planning-storage-follows-plugin-id": {
       "applied": "2026-12-08T05:46:22+00:00",
@@ -1699,6 +1700,23 @@
       },
       "updated": "2026-12-17",
       "verified": "2026-12-19"
+    },
+    "tool-line-in-chat": {
+      "applied": "2026-12-31T11:58:14+00:00",
+      "note_sha256": "caaedcd204b860004392fdd93e02954b088bb43938bc24722c644d029d21d54c",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2026-12-31T11:58:14+00:00",
+        "reference": "card mybg3t3z-10-muxt6u, review of 2026-12-31 11:51 UTC"
+      },
+      "sources": {
+        "src/hooks-tools.ts": "6c093fa313c75f0554bbfb1b4b7ba97e5c3a0d7d64994c7d47bbfe4ef01bc24c",
+        "src/tool-chat-line.test.ts": "16e2ff1cb755bfbae8895c378f2888de34c6365fef39581af79e1836526f916a",
+        "src/tools.ts": "dc27165f79a6d5b7b7af18e692e56d0dfed00ba3f12360db86784f5fdb5a915b"
+      },
+      "updated": "2026-12-31",
+      "verified": "2026-12-31"
     },
     "verified-gh-container-parent-ownership": {
       "applied": "2026-12-14T15:48:07+00:00",

@@ -1,6 +1,6 @@
 import type { BoardEvent } from "./hooks-events"
 
-/** "Tidy" is no agent: that hook opens one card for the docs and memory tidy-up (hooks-tidy.ts). */
+/** "Tidy" is no agent: that hook opens one card for docs and memory maintenance (hooks-tidy.ts). */
 export type StarterAgent = "Reviewer" | "Docs" | "Memories" | "Tidy"
 /** The memory index is read into every chat; above this size it is cut off there. */
 export const INDEX_LIMIT = 6000

@@ -52,12 +52,15 @@ settings; the server name is masked. A remote server or non-owner profile shows 
 ### Board hooks
 
 Open **Hooks** on the board to see what happens when a card moves.
-Two removable rules are on from the start. Reviewer checks deliveries entering
-Review, including their documentation and memory notes. The tidy-up opens one
-card when an epic is finished or the memory index is too big; that card goes
-through Review like any other. Two more rules, Memories and Docs, ask for that
-work after a card is done. They are off, because both are checked before Review;
-press **Enable** to use them. Subtasks of one epic or story that enter Review
+Two checks are always on and cannot be switched off there. **Delivery check** stops an
+agent's card before Review and Done until its tests, documentation and memory notes are
+recorded. **Reviewer approval** stops it before Done until the Reviewer accepts the latest
+delivery. Run history shows each time they let a card through or stopped it, and an open
+card lists its documents and notes under **Docs and memory**.
+
+Two removable hooks are on from the start. **Review gate** starts a Reviewer when a card
+enters Review. **Docs and memory maintenance** opens one card when an epic is finished or
+the memory index is too big; that card goes through Review like any other. Subtasks of one epic or story that enter Review
 together share one Reviewer, and each card gets its own verdict. A verdict is a reply, not a move to Done. Reviewer runs as a subagent of the
 chat that delivered the card and answers there.
 
@@ -66,8 +69,7 @@ for every board on this computer whose hooks you have not changed. It starts
 on. A board where you turned off, removed or added a hook keeps its own rules.
 
 Every hook that runs an agent has its own **Who does it** choice: **Main agent**
-or **Subagent**. Memories and Docs use the main agent when you enable them; a hook you add starts
-as a subagent.
+or **Subagent**. A hook you add starts as a subagent.
 The main agent does the work in the chat that delivered the card, with no child
 chat. Without one, the card's linked chat gets it, then the chat you saved the
 hook from. If none can take it, the hook's own agent does it as a subagent.
@@ -87,7 +89,7 @@ project owner can grant permissions in **Board hook permissions**. Webhooks
 need separate approval for sending and for the exact HTTPS address.
 See [Board hooks](docs/HOOKS.md) for limits and recovery.
 
-<p align="center"><img src="assets/readme/hooks.png" width="800" alt="The Hooks page with the four default hooks: Review gate and the docs and memory tidy-up are enabled, Project memory and Documentation are disabled with Who does it set to Main agent"></p>
+<p align="center"><img src="assets/readme/hooks.png" width="800" alt="The Hooks page: Delivery check and Reviewer approval are always on, and Review gate and Docs and memory maintenance are enabled"></p>
 
 ## See it in action
 
@@ -479,14 +481,16 @@ shared board. A restore never rewrites GitHub.
 **Disconnect.** Settings → Kanban → GitHub Sync → Board connection menu → **Disconnect**. Sync stops, the board, pending changes and backups
 stay on that computer, and GitHub history is untouched. Reconnect to the same repository to resume.
 
-### Planning and delivery gate
+### Delivery Assurance
 
-Kanban includes Plan and Build instructions, the planning skill, and
+Every step from request to approved work, in [one map](docs/DELIVERY-ASSURANCE.md): who does
+it, what runs, what stops a card and where you see it. It includes the Plan and Build
+instructions, the `delivery-assurance` skill and
 [`delivery_check`](docs/DELIVERY-CHECK.md).
 Checkout-wide staged and unstaged paths are report-only.
 Paths from an explicitly requested range qualify for
 docs coverage, memory-root selection, and check-log freshness.
-See [Planning and delivery gate](docs/PLANNING.md) for options and checks.
+People moving cards in the window are not stopped.
 
 ## Configuration
 
@@ -534,6 +538,7 @@ own board.
 ## Documentation
 
 - [Setup guide](setup.md) — prerequisites, dry run, applied changes, rollback and verification.
+- [Delivery Assurance](docs/DELIVERY-ASSURANCE.md) — the path of a card from request to Done.
 - [Architecture](docs/ARCHITECTURE.md) — server storage, sync lifecycle and project resolution.
 - [Parity](docs/PARITY.md) — the feature-by-feature record against the Veyra board.
 - [Porting](docs/PORTING.md) — what was carried over and what was deliberately not.

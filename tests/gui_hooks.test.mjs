@@ -33,7 +33,7 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
         if (op.kind === "runner") hooks.find(h => h.id === op.hookID).actions.forEach(a => { a.runner = op.value })
           if (op.kind === "defaults") { defaults = op.enabled; return answer({ result: JSON.stringify({ hooks, defaults, revision: 0, runs: [] }) }) }
         if (op.kind === "save") hooks[1] = { ...op.hook, id: "custom" }
-        return answer({ result: JSON.stringify({ hooks, defaults, runners: true, revision: calls.length, runs: hooks.length ?
+        return answer({ result: JSON.stringify({ hooks, defaults, runners: true, gates: { "delivery-check": true, "reviewer-approval": false }, revision: calls.length, runs: hooks.length ?
           [{ hookId: "review-gate", status: "success", cardId: "demo", event: "card.moved",
             started: "2026-12-20T12:00:00Z", durationMs: 73, sessionID: "ses_review", tokens: 123 }] : [] }) })
       } },
@@ -51,8 +51,8 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
       offline = false
       await press("hook-retry")
       assert.ok(node("restore-hooks"))
-      assert.match(textOf(draw()), /No hooks on this board, so nothing runs\. Add default hooks turns on Reviewer when a card enters Review, and a card to tidy docs and memory when needed\./)
-      assert.match(textOf(draw()), /Turns on Review gate and the tidy-up card .* Project memory and Documentation are off: both are checked before review\./)
+      assert.match(textOf(draw()), /No hooks on this board\. Add default hooks starts a Reviewer when a card enters Review, and creates a maintenance card for docs and memory when needed\./)
+      assert.match(textOf(draw()), /Turns on Review gate and Docs and memory maintenance for every board/)
       assert.equal(node("defaults-switch").props.checked, true)
       node("defaults-switch").props.onChange({ checked: false }); await settle()
       assert.deepEqual([calls.at(-1).kind, calls.at(-1).enabled, node("defaults-switch").props.checked], ["defaults", false, false])
@@ -71,14 +71,22 @@ for (const theme of ["light", "dark"]) for (const width of [310, 760]) {
       assert.equal(node("runner:review-gate"), undefined)
       assert.match(textOf(draw()), /Main agent does Docs/)
       assert.match(textOf(draw()), /Run Reviewer/)
-      // The tidy-up opens a card; no agent does it, so there is nothing to choose.
-      assert.match(textOf(draw()), /Docs and memory tidy-up/)
-      assert.match(textOf(draw()), /Open one tidy-up card/)
+      // Maintenance opens a card; no agent does it, so there is nothing to choose.
+      assert.match(textOf(draw()), /Docs and memory maintenance/)
+      assert.match(textOf(draw()), /Create a maintenance card when an epic is completed/)
+      assert.doesNotMatch(textOf(draw()), /tidy/i)
+      // Both defaults are there, so nothing is offered to restore, although the retired hooks are absent.
+      assert.equal(node("restore-hooks"), undefined)
+      // The board's own gates are listed where they act, without any control.
+      assert.match(textOf(node("stage:review")), /Delivery check\s*Always on[\s\S]*Review gate/)
+      assert.match(textOf(node("stage:done")), /Delivery check\s*Always on[\s\S]*Reviewer approval\s*Off[\s\S]*Review gate is off, removed or not allowed to run/)
+      for (const id of ["delivery-check", "reviewer-approval"]) for (const key of ["toggle", "delete", "test"]) assert.equal(node(`${key}:${id}`), undefined)
       assert.equal(node("runner:tidy"), undefined)
       calls.pop(); hooks.splice(1)
       assert.match(textOf(draw()), /Reviewer/)
-      assert.match(textOf(draw()), /success/)
-      for (const detail of ["73 ms", "ses_review", "123 tokens", "Card moved", "2026-12-20"]) assert.ok(textOf(draw()).includes(detail), detail)
+      assert.match(textOf(draw()), /Success/)
+      assert.doesNotMatch(textOf(draw()), /T12:00:00Z/)
+      for (const detail of ["73 ms", "ses_review", "123 tokens", "Card moved · Sample"]) assert.ok(textOf(draw()).includes(detail), detail)
       await press("toggle:review-gate")
       assert.equal(hooks[0].enabled, false)
       await press("new-hook")

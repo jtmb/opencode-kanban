@@ -9,6 +9,7 @@ import { boardProjectKey } from "./project-key"
 import { panelEntry } from "./server-store"
 import { panelSummary } from "./panel-summary"
 import { activityFor } from "./board"
+import { deliveryPass, passKey } from "./delivery-pass"
 import { randomUUID } from "node:crypto"
 export { boardProjectKey } from "./project-key"
 
@@ -65,7 +66,11 @@ export function serverBoard(store: ServerStore, changed: (event: BoardChanged) =
         if (!entry) return { projectID, doc: null }
         const meta = { projectID, version: entry.version, legacyImported: entry.legacyImported }
         if (entry.error) return { ...meta, doc: entry.doc }
+        // The card's last passing delivery_check, so its window can show what was done about docs and memory.
+        const pass = history === undefined ? undefined : deliveryPass(await store.get(passKey(history)))
         if (history !== undefined) return { ...meta, doc: JSON.stringify({
+          check: pass ? { at: pass.at, behaviour: pass.behaviour, docs: pass.docs, docsReason: pass.docsReason,
+            decisions: pass.decisions, decisionsReason: pass.decisionsReason } : null,
           comments: entry.board.comments.filter(c => c.cardId === history),
           activity: activityFor(entry.board, history).slice(0, 50),
         }) }

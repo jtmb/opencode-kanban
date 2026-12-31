@@ -582,6 +582,46 @@ test("a Reviewer chat that still has the earlier project id gives its verdict on
   expect(comments.map((comment) => comment.body)).toContain("ACCEPT\nChecked src/example.ts")
 })
 
+// Owner, 2026-12-31 (card mybg3t3z-10-muxt6u): Done needs the Reviewer's ACCEPT on the latest delivery, and the run history says so.
+test("an agent reaches Done only after the Reviewer accepts the latest delivery; the run history shows every decision", async () => {
+  const { tools, handlers, rpcContext, idle, messages, entries } = await rpcFixture("one", "/repos/worktree", true)
+  const call = (name: string, input: {}) => run<{ cardID: string }>(tools.get(name)!.execute(input, worker))
+  const { cardID } = await call("create", { title: "Gated" })
+  const to = (column: string) => call("move", { cardID, column })
+  const deliver = async (body: string) => { await call("comment", { cardID, body, kind: "delivery" }); await Bun.sleep(5) }
+  const answer = async (text: string) => {
+    messages.push({ type: "assistant", agent: "Reviewer", finish: "stop", time: { completed: 123 }, content: [{ type: "text", text }] })
+    await idle()
+    messages.length = 0
+  }
+  await deliver("Changed src/one.ts")
+  // Skipping Review is refused as well.
+  await expect(to("Done")).rejects.toThrow("has not accepted")
+  await to("Review")
+  await expect(to("Done")).rejects.toThrow("has not accepted")
+  // A comment that only looks like a verdict is not one.
+  await call("comment", { cardID, body: "ACCEPT\nLooks good to me" })
+  await expect(to("Done")).rejects.toThrow("has not accepted")
+  await answer("CHANGES REQUESTED\nsrc/one.ts drops the last row")
+  await expect(to("Done")).rejects.toThrow("requested changes")
+  await to("In Progress")
+  await deliver("Changed src/one.ts again")
+  await to("Review")
+  await answer("ACCEPT\nChecked src/one.ts")
+  expect(await to("Done")).toMatchObject({ columnId: "done" })
+  const panel = JSON.parse((await Effect.runPromise(handlers.hooks({ ...worker, request: JSON.stringify({ kind: "read" }) }, rpcContext)) as { result: string }).result)
+  expect(panel.gates).toEqual({ "delivery-check": false, "reviewer-approval": true }) // planning is off in this fixture
+  const gate = (entries.get("hookRuns:one") as unknown as { hookId: string; status: string; reason?: string }[]).filter((r) => r.hookId === "reviewer-approval")
+  expect(gate.map((r) => r.status)).toEqual(["blocked", "blocked", "blocked", "blocked", "passed"])
+  expect(gate[3]!.reason).toContain("requested changes")
+  // An accepted delivery does not cover the next one.
+  await to("In Progress")
+  await deliver("Changed src/two.ts")
+  await expect(to("Done")).rejects.toThrow("has not accepted")
+  // The owner switched Review gate off: no verdict can come, so none is asked for.
+  await run(tools.get("hooks_enable")!.execute({ hookID: "review-gate", enabled: false, revision: panel.revision }, worker))
+  expect(await to("Done")).toMatchObject({ columnId: "done" })
+})
 // Owner, 2026-12-30: the panel said deepseek for Reviewer, the board started it on the chat's model.
 test("an agent the board starts uses the Subagents settings, and a refusal is on the card", async () => {
   const key = Symbol.for("opencode-orchestration.launch-policies.v1")
@@ -792,7 +832,7 @@ test("hook tools validate edits, preserve grants and revision, preview without w
   const call = (name: string, input = {}) => run<any>(tools.get(name)!.execute(input, worker))
   const { cardID } = await call("create", { title: "Example" })
   const initial = await call("hooks_list")
-  expect(initial.hooks).toHaveLength(4)
+  expect(initial.hooks).toHaveLength(2)
   const rule = { name: "Welcome", enabled: true, trigger: { type: "card.created" },
     conditions: [{ field: "column", value: "todo" }], actions: [{ type: "comment", body: "Hello" }] }
   for (const invalid of [{ grants: ["comment"] }, { actions: [] }, { actions: [{ type: "starter", agent: "Reviewer" }] },
@@ -975,10 +1015,10 @@ test("Hooks panel and tools share revisions, reject foreign writes and restore m
   const initial = await panel({ kind: "read" })
   const remove = { kind: "delete", hookID: "review-gate", revision: initial.revision }
   const changed = await panel(remove)
-  expect(changed.hooks).toHaveLength(3)
+  expect(changed.hooks).toHaveLength(1)
   await expect(panel(remove)).rejects.toThrow("changed")
   const restored = await panel({ kind: "restore", revision: changed.revision })
-  expect(restored.hooks).toHaveLength(4)
+  expect(restored.hooks).toHaveLength(2)
   expect(await run(tools.get("hooks_list")!.execute({}, worker))).toMatchObject({ revision: restored.revision })
 })
 test("default hooks are one setting for every board nobody chose hooks for; a board's own choice is kept", async () => {
@@ -987,7 +1027,7 @@ test("default hooks are one setting for every board nobody chose hooks for; a bo
     handlers.hooks({ ...actor, request: JSON.stringify(op) }, rpcContext)) as { result: string }).result)
   const fresh = await panel({ kind: "read" })
   expect(fresh).toMatchObject({ revision: 0, defaults: true })
-  expect(fresh.hooks.map((h: { id: string }) => h.id)).toEqual(["review-gate", "memory", "docs", "tidy"])
+  expect(fresh.hooks.map((h: { id: string }) => h.id)).toEqual(["review-gate", "tidy"])
   expect(entries.has("hooks:one")).toBe(false)
   await expect(panel({ kind: "defaults", enabled: false }, denied)).rejects.toThrow()
   await expect(panel({ kind: "defaults", enabled: "no" })).rejects.toThrow("boolean")
@@ -995,14 +1035,14 @@ test("default hooks are one setting for every board nobody chose hooks for; a bo
   await run(tools.get("create")!.execute({ title: "No hooks here" }, worker))
   expect((await panel({ kind: "read" })).hooks).toEqual([])
   const on = await panel({ kind: "defaults", enabled: true })
-  expect(on.hooks).toHaveLength(4)
+  expect(on.hooks).toHaveLength(2)
   // The owner had turned the starters' permission off; adding them again gives it back.
   entries.set("hooks:one", { revision: 1, hooks: [], grants: [], destinations: [] } as never)
   const added = await panel({ kind: "restore", revision: 1 })
-  expect(added.hooks).toHaveLength(4)
+  expect(added.hooks).toHaveLength(2)
   expect(added.grants).toEqual(["starter"])
   entries.delete("hooks:one")
-  const off = await panel({ kind: "enable", hookID: "docs", enabled: true, revision: on.revision })
+  const off = await panel({ kind: "enable", hookID: "tidy", enabled: false, revision: on.revision })
   await panel({ kind: "defaults", enabled: false })
   const kept = await panel({ kind: "defaults", enabled: true })
   expect(kept.hooks).toEqual(off.hooks)
@@ -1057,6 +1097,7 @@ test("a hook made through the tools can be switched between the main agent and a
   // The default hooks have the same switch; the Reviewer refuses it.
   const read = await panel({ kind: "read" })
   expect(read.runners).toBe(true)
+  config().hooks.push({ id: "docs", enabled: true, trigger: { type: "card.done" }, conditions: [], actions: [{ type: "starter", agent: "Docs" }] } as never)
   const docs = await panel({ kind: "runner", hookID: "docs", value: "main", revision: made.revision })
   expect(docs.hooks.find((h: { id: string }) => h.id === "docs").actions).toEqual([{ type: "starter", agent: "Docs", runner: "main" }])
   await expect(panel({ kind: "runner", hookID: "review-gate", value: "main", revision: docs.revision })).rejects.toThrow("always a subagent")

@@ -1,4 +1,5 @@
 const ui = require("@opencode/ui")
+const core = require("./core")
 const { label, inputField } = require("./theme")
 
 const triggers = {
@@ -11,12 +12,22 @@ const fields = { type: "Card type", priority: "Priority", assignee: "Assignee", 
 const actions = { webhook: "HTTPS webhook", "run-agent": "Run agent", comment: "Add comment", move: "Move to", "create-subtask": "Create subtask",
   notify: "Notify", "set-field": "Set field" }
 const keys = { webhook: "url", "run-agent": "prompt", comment: "body", move: "column", "create-subtask": "title", notify: "text", "set-field": "value" }
-const names = { "review-gate": "Review gate", memory: "Project memory", docs: "Documentation", tidy: "Docs and memory tidy-up" }
+const names = { "review-gate": "Review gate", memory: "Project memory", docs: "Documentation", tidy: "Docs and memory maintenance",
+  "delivery-check": "Delivery check", "reviewer-approval": "Reviewer approval" }
+// What Add default hooks restores. Project memory and Documentation are for boards that still have those hooks on.
+const defaultIDs = ["review-gate", "tidy"]
+// The board's own gates: nobody can switch them off here, so they have no controls.
+const gates = [
+  { id: "delivery-check", at: ["review", "done"], text: "Blocks the card until its tests, documentation and memory notes are recorded, or a reason is given. Open the card to see the result.",
+    off: "Off: planning is turned off in this plugin's options." },
+  { id: "reviewer-approval", at: ["done"], text: "Blocks the card until the Reviewer accepts its latest delivery.",
+    off: "Off: Review gate is off, removed or not allowed to run, so no verdict can arrive." },
+]
 const values = { priority: ["critical", "high", "medium", "low", "none"], type: ["epic", "story", "task", "subtask"],
   "has-parent": ["true", "false"] }
 values["parent-type"] = values.type
 // A Reviewer checks somebody else's work, so it is never the main agent.
-// The tidy-up opens a card instead of starting an agent.
+// Maintenance opens a card instead of starting an agent.
 const canRunAsMain = a => (a.type === "run-agent" || (a.type === "starter" && a.agent !== "Tidy")) && !/^reviewer$/i.test(a.agent.trim())
 // The default Docs and Memories hooks are the main agent's until somebody chooses; an added hook runs a subagent.
 const isMain = a => canRunAsMain(a) && (a.runner || (a.type === "starter" ? "main" : "subagent")) === "main"
@@ -124,6 +135,15 @@ function hooksView(m, h) {
         ]) : null,
     ])
   }
+  function gate(rule) {
+    const on = h.data.gates[rule.id]
+    return group(`gate:${rule.id}`, [
+      row("heading", [line("name", names[rule.id], "title", "text-strong"),
+        line("status", on ? "Always on" : "Off", "meta", on ? "status-success" : "text-weak")]),
+      chip("does", `→ ${rule.text}`),
+      on ? null : line("why", rule.off, "meta", "text-weak"),
+    ])
+  }
   function stage(rule) {
     const starter = rule.actions.some(a => a.type === "starter")
     const work = rule.actions.filter(canRunAsMain)
@@ -133,7 +153,7 @@ function hooksView(m, h) {
         line("status", rule.enabled ? "Enabled" : "Disabled", "meta", rule.enabled ? "status-success" : "text-weak")]),
       chip("when", transition(rule.trigger)),
       filter ? chip("if", `If ${filter}`) : null,
-      ...rule.actions.map((a, i) => chip(`then:${i}`, a.type === "starter" && a.agent === "Tidy" ? "→ Open one tidy-up card when an epic is done or the memory index is too big" :
+      ...rule.actions.map((a, i) => chip(`then:${i}`, a.type === "starter" && a.agent === "Tidy" ? "→ Create a maintenance card when an epic is completed or the memory index exceeds 6,000 bytes" :
         a.type === "starter" ? `→ ${h.data.runners && isMain(a) ? `Main agent does ${a.agent}` : `Run ${a.agent}`}` :
         a.type === "run-agent" ? `→ ${a.runner === "main" ? "Main agent follows the prompt" : `Run ${a.agent} ${a.target === "new" ? "as a subagent" : "in the linked chat"}`}` :
         `→ ${actions[a.type]} ${a.field ? a.field + ": " : ""}${a.type === "move" ? column(a.column) : a[keys[a.type]]}`)),
@@ -221,23 +241,26 @@ function hooksView(m, h) {
       body.push(ui.row({ key: "defaults", gap: 12, align: "center", minW: 0 }, [
         ui.col({ key: "defaults-text", gap: 2, grow: 1, minW: 0 }, [
           line("defaults-title", "Default hooks in new chats", "title", "text-strong"),
-          line("defaults-note", "Turns on Review gate and the tidy-up card for every board on this computer whose hooks you have not changed. Project memory and Documentation are off: both are checked before review.", "meta", "text-weak"),
+          line("defaults-note", "Turns on Review gate and Docs and memory maintenance for every board on this computer whose hooks you have not changed.", "meta", "text-weak"),
         ]),
         ui.switch({ key: "defaults-switch", label: "Default hooks in new chats", checked: h.data.defaults, disabled: h.busy,
           onChange: e => h.request({ kind: "defaults", enabled: e && typeof e.checked === "boolean" ? e.checked : !h.data.defaults }) }),
       ]))
     }
     body.push(row("stages", cols.map((c, i) => chip(c.value, (i ? "→ " : "") + c.label))))
-    if (!list.length) body.push(line("empty", "No hooks on this board, so nothing runs. Add default hooks turns on Reviewer when a card enters Review, and a card to tidy docs and memory when needed."))
+    if (!list.length) body.push(line("empty", "No hooks on this board. Add default hooks starts a Reviewer when a card enters Review, and creates a maintenance card for docs and memory when needed."))
     const destination = rule => rule.trigger.type === "card.moved" && cols.some(c => c.value === rule.trigger.to)
       ? rule.trigger.to : null
     for (const c of cols.concat([{ value: null, label: "Board events" }])) {
       const matching = list.filter(rule => destination(rule) === c.value)
-      if (matching.length) body.push(group(`stage:${c.value}`, [
-        line("heading", c.value ? `Entering ${c.label}` : c.label, "title", "text-weak"), ...matching.map(stage),
+      const place = c.value === "review" ? "review" : (m.board.columns.find(x => x.id === c.value) || {}).done ? "done" : ""
+      // A server older than this window sends no gates.
+      const own = h.data.gates ? gates.filter(g => g.at.includes(place)) : []
+      if (matching.length || own.length) body.push(group(`stage:${c.value}`, [
+        line("heading", c.value ? `Entering ${c.label}` : c.label, "title", "text-weak"), ...own.map(gate), ...matching.map(stage),
       ]))
     }
-    if (Object.keys(names).some(id => !list.some(r => r.id === id))) {
+    if (defaultIDs.some(id => !list.some(r => r.id === id))) {
       body.push(btn("restore-hooks", "Add default hooks", () => h.request({ kind: "restore" })))
     }
     body.push(group("history", [line("heading", "Run history", "title", "text-strong"),
@@ -245,9 +268,9 @@ function hooksView(m, h) {
         const rule = list.find(x => x.id === r.hookId)
         return group(`run:${i}`, [
           row("result", [line("rule", (rule && rule.name) || names[r.hookId] || r.hookId, "title"),
-            line("status", r.status, "body", r.status === "success" ? "status-success" : "text-strong")]),
-          line("event", `${triggers[r.event] || r.event || "Event"} · ${r.cardId}`),
-          line("timing", [r.started, r.durationMs != null ? `${r.durationMs} ms` : "", r.tokens != null ? `${r.tokens} tokens` : ""].filter(Boolean).join(" · "), "meta"),
+            line("status", r.status[0].toUpperCase() + r.status.slice(1), "body", r.status === "success" || r.status === "passed" ? "status-success" : r.status === "blocked" || r.status === "failed" ? "status-danger" : "text-strong")]),
+          line("event", `${triggers[r.event] || r.event || "Event"} · ${(m.board.cards.find(c => c.id === r.cardId) || {}).title || r.cardId}`),
+          line("timing", [core.relativeTime(r.started, m.now), r.durationMs ? `${r.durationMs} ms` : "", r.tokens != null ? `${r.tokens} tokens` : ""].filter(Boolean).join(" · "), "meta"),
           r.sessionID ? line("session", `Chat: ${r.sessionID}`, "meta") : null,
           r.reason ? line("reason", r.reason) : null,
         ])

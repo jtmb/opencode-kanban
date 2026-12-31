@@ -7,7 +7,8 @@ import type { Board } from "./model"
 import { acknowledgeHook, BoardConflict, read, saveHookSettings, write, type QueueEdit } from "./server-store"
 import { randomUUID } from "node:crypto"
 import { tidyUp } from "./hooks-tidy"
-import { starters, dispatchStarter, retainReservations, untouchedOldDefaults, type StarterHost, type Reservation } from "./hooks-starters"
+import type { GateID } from "./delivery-pass"
+import { starters, retiredStarters, hiddenStarter, dispatchStarter, retainReservations, untouchedOldDefaults, type StarterHost, type Reservation } from "./hooks-starters"
 import { collectVerdict } from "./hooks-verdict"
 import { waitingReviews } from "./hooks-waiting"
 import { GATHER_MS, gatheredReviews, reviewGroup } from "./hooks-gather"
@@ -26,6 +27,9 @@ export function permitsHookMove(board: Board | undefined, column: string) {
   return !!target && !target.done && ![target.id, target.name].some(v => /^(review|done)$/i.test(v.trim()))
 }
 
+/** One decision of a gate that is always on (src/tools.ts). */
+export type GateRun = { hookId: GateID; cardId: string; started: string; status: "passed" | "blocked"; reason?: string }
+
 export function serverHooks(store: Storage, project: string, changed: (version: number) => Promise<void>, agents?: StarterHost,
   send: Parameters<typeof sendWebhook>[4] = (url, init) => fetch(url, init)) {
   const settingsKey = `hooks:${project}`
@@ -41,7 +45,7 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
   /** One choice for every board on this server. On until the owner turns it off (owner, 2026-12-29). */
   const defaults = async () => await store.get(defaultsKey) !== false
   async function settings(): Promise<Settings> {
-    const raw = await store.get(settingsKey) as Settings | undefined
+    let raw = await store.get(settingsKey) as Settings | undefined
     // Nobody chose this board's hooks yet. Revision 0 marks that; the first change or board edit saves them.
     if (raw == null) return await defaults() ? { revision: 0, hooks: starters(), grants: ["starter"] } : { revision: 0, hooks: [], grants: [] }
     if (!Number.isSafeInteger(raw.revision) || !Array.isArray(raw.hooks) || !Array.isArray(raw.grants)) {
@@ -49,6 +53,7 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
     }
     // Saved by itself while Docs and Memories were still on by default: the board follows today's defaults.
     if (!raw.destinations && untouchedOldDefaults(raw.revision, raw.hooks)) return { ...raw, hooks: starters(), grants: ["starter"] }
+    raw = { ...raw, hooks: raw.hooks.filter(h => !hiddenStarter(h)) }
     // "Add default hooks" used to add the starters without their permission, so none could ever run.
     // Only the owner's permission page writes destinations: without them nobody turned this off.
     if (!raw.destinations && !raw.grants.includes("starter") && raw.hooks.some(h => h.actions.some(a => a.type === "starter"))) {
@@ -116,7 +121,7 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
     async allow(action, _card, id) {
       const config = await settings()
       if (!config.grants.includes(action.type) || !config.hooks.some(h => h.id === id && h.enabled)) return false
-      if (action.type === "starter") return !!agents && starters().some(h =>
+      if (action.type === "starter") return !!agents && [...starters(), ...retiredStarters()].some(h =>
         h.id === id && h.actions.some(a => a.type === "starter" && a.agent === action.agent))
       if (action.type === "move") {
         // A hook cannot supply the mover's delivery evidence or a reviewer verdict.
@@ -314,6 +319,15 @@ export function serverHooks(store: Storage, project: string, changed: (version: 
       })
     },
     history: () => serial(async () => { await recoverOnce(); await drain(); return engine.history() }),
+    /** Whether a review starts when a card enters Review here. Only then can the board ask for its verdict. */
+    async reviews() {
+      const { hooks, grants } = await settings()
+      return !!agents && grants.includes("starter") && hooks.some(h => h.id === "review-gate" && h.enabled)
+    },
+    /** What the board's own gates decided, beside the hooks' runs. */
+    gate: (row: GateRun) => serial(async () => {
+      await store.set(`hookRuns:${project}`, [...await engine.history(), { ...row, event: "card.moved", durationMs: 0 }].slice(-200))
+    }),
     // Management reads must never drain the queue or start a session.
     runs: engine.history,
     preview: (hook: Hook, event: Parameters<typeof engine.run>[1]) => engine.run([hook], event, true),

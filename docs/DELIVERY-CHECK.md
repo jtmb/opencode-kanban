@@ -1,5 +1,7 @@
 # The delivery_check contract, as built
 
+This is one step of [Delivery Assurance](DELIVERY-ASSURANCE.md), which maps the whole path of a card.
+
 Reference for the direct tool this plugin registers. It is model-free and it
 never executes a command.
 
@@ -36,7 +38,8 @@ freshness checks.
    - `staged` — index entries whose object id or file mode differs from `HEAD`'s
      tree. This is what a commit would record.
      - `dirty` — index entries whose worktree bytes or supported file mode differ
-       from the index. Hashing applies Git's input-side CRLF conversion:
+       from the index. `core.autocrlf` comes from the repository, else the user's Git config, else
+       Git's own default (`true` on Windows). Hashing applies Git's input-side CRLF conversion:
        `core.autocrlf=true`, `core.autocrlf=input` when the worktree size matches
        the indexed stat, and applicable `text` / `eol` attributes. Checkout-only
        settings do not decide whether the index blob matches. Unknown conversion
@@ -126,12 +129,20 @@ The board's agent tools read it in `src/tools.ts`:
 - A move from Review to Done looks only at the files of that card's own pass. An edit
   to one of them since the pass stops the move, because the Reviewer may not have
   seen it. Files edited for another card do not: they need their own pass and Review.
-- A card cannot be created in Review or Done.
+- A card cannot be created in Review or Done while planning is on.
 - The Reviewer gets what the check was told and must reject wrong docs, a missing
   note, a reason that does not hold, and changed code or docs the check never saw.
+- Done also needs the Reviewer's `ACCEPT` as the reply to the card's latest delivery
+  comment. Kanban posts that reply itself from the Reviewer's chat; a comment an agent
+  writes does not count. Approval is not asked for when the board's
+  Review gate hook is off or removed, or the default hooks lack their `starter` permission.
+  A review that fails to start for another reason, such as Reviewer being switched off in
+  Subagents, does not lift it: Run history says why, and a person can move the card.
+- Every pass and refusal of these gates is in the Hooks page's Run history, and the open card
+  shows what its last passing check recorded under **Docs and memory**.
 
 People moving cards in the window are not stopped. With `planning: false` there is
-no `delivery_check`, so the board does not ask for one.
+no `delivery_check`, so the board does not ask for one, and a new card can start in any column.
 
 The check cannot judge whether a text is right or a reason is honest. The Reviewer does.
 
@@ -177,7 +188,13 @@ The check cannot judge whether a text is right or a reason is honest. The Review
 4. **Scratch.** See below. A project with no scratch policy passes with the
    note `scratch not evaluated: no scratch policy at …`.
 
-Output is one JSON object with `ok`, `root`, `behaviour`, `changed`,
+The tool answers with one JSON object, outcome first: `ok`, `summary`, `cards`, `failures`,
+`behaviour`, `changed` (this delivery's own files), `changeSource` (where they came from, and
+only counts for the rest of the checkout), `command`, `log`, `decisions`, `decisionResolution`, `notes` and
+`root`. A list longer than 20 ends with how many more there are.
+`checkDelivery` in `src/planning/check.ts` returns the full record described next.
+
+The full record has `ok`, `root`, `behaviour`, `changed`,
 `changeSource`, `conventions`, `command`, `decisions`, `decisionResolution`,
 `log`, `failures`, `notes` and `scratch`. `changeSource` carries `session`,
 `explicit`, `eligible` and `git` (`available`, `worktree`, `head`, `headError`,
@@ -335,7 +352,7 @@ be re-read. The caller's own shell transcript remains the primary evidence.
 ## Reminder
 
 A successful `edit`, `write` or `patch` pins one instruction entry,
-`plan-accountability-changes`, naming the changed-file count for that session. A
+`delivery-assurance-changes`, naming the changed-file count for that session. A
 passing call removes it. State lives in plugin storage per session and survives
 a plugin reload. An agent whose rules deny `delivery_check` gets no entry, because
 it could not act on it; its paths are still recorded.

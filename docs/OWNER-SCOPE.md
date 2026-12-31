@@ -34,7 +34,7 @@ The [owner-scope tests](../test-planning/plan-owner-scope.test.mjs) pin this rul
 
 ## The bundled skill follows the same rule
 
-The [bundled skill](../skills/plan-accountability/SKILL.md), "When planning"
+The [bundled skill](../skills/delivery-assurance/SKILL.md), "When planning"
 step 1, uses the same owner-containment rule:
 
 > Read the task's verified component owner — resolved from the session's

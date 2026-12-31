@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto"
 import { Schema as S } from "effect"
 import { BoardError } from "./board"
 import { ISSUE_TYPES, PRIORITIES, type Board } from "./model"
-import { projectTool } from "./tools"
+import { chatLine, projectTool } from "./tools"
 import type { ServerBoard } from "./server-board"
 import { BoardConflict } from "./server-store"
 import { permitsHookMove, type serverHooks } from "./hooks-server"
@@ -12,7 +12,7 @@ import { starters } from "./hooks-starters"
 import { validDestination } from "./hooks-webhook"
 
 export async function panelHooks(request: string, hooks: ReturnType<typeof serverHooks>, board: ServerBoard,
-  project: string, authorize: (action: string) => Promise<void>, authorSession: string) {
+  project: string, authorize: (action: string) => Promise<void>, authorSession: string, deliveryCheck = false) {
   if (request.length > 20000) throw new BoardError("Hook request is too large.")
   const op = JSON.parse(request)
   await authorize("list")
@@ -64,6 +64,7 @@ export async function panelHooks(request: string, hooks: ReturnType<typeof serve
   }
   const saved = await hooks.settings()
   return { result: JSON.stringify({ revision: saved.revision, hooks: saved.hooks, grants: saved.grants, defaults: await hooks.defaults(),
+    gates: { "delivery-check": deliveryCheck, "reviewer-approval": await hooks.reviews() },
     runners: true, runs: (await hooks.runs()).slice(-30).reverse() }) }
 }
 
@@ -190,26 +191,26 @@ export function hookTools(host: Parameters<typeof projectTool>[0], project: stri
       const config = await settings(i.projectID)
       return { revision: config.revision, hooks: config.hooks.map(h => ({ id: h.id, name: h.name ?? h.id, enabled: h.enabled, trigger: h.trigger })) }
     }),
-    tool("hooks_get", fields, "Read one board hook by ID.", async ({ hookID }, i) => {
+    tool("hooks_get", { ...chatLine, ...fields }, "Read one board hook by ID.", async ({ hookID }, i) => {
       const config = await settings(i.projectID)
       return { revision: config.revision, hook: find(config.hooks, hookID) }
     }),
-    tool("hooks_create", { ...version, hook: definition }, "Create a board hook at the listed revision. Does not grant action permissions.",
+    tool("hooks_create", { ...chatLine, ...version, hook: definition }, "Create a board hook at the listed revision. Does not grant action permissions.",
       (p, i) => change(i.projectID, p.revision, "create", randomUUID(), p.hook, i.sessionID)),
-    tool("hooks_update", { ...fields, ...version, hook: definition }, "Replace a custom hook at the listed revision.",
+    tool("hooks_update", { ...chatLine, ...fields, ...version, hook: definition }, "Replace a custom hook at the listed revision.",
       (p, i) => change(i.projectID, p.revision, "update", p.hookID, p.hook, i.sessionID)),
-    tool("hooks_enable", { ...fields, ...version, enabled: S.Boolean, runner: opt(S.Literals(["main", "subagent"])) },
+    tool("hooks_enable", { ...chatLine, ...fields, ...version, enabled: S.Boolean, runner: opt(S.Literals(["main", "subagent"])) },
       "Enable or disable a hook, default or custom. runner chooses who does its agent work: the main agent in the card's chat, or a subagent. A Reviewer is always a subagent.",
       (p, i) => change(i.projectID, p.revision, "enable", p.hookID, { enabled: p.enabled, runner: p.runner })),
-    tool("hooks_delete", { ...fields, ...version }, "Remove a hook, including a starter, until explicitly restored.",
+    tool("hooks_delete", { ...chatLine, ...fields, ...version }, "Remove a hook, including a starter, until explicitly restored.",
       (p, i) => change(i.projectID, p.revision, "delete", p.hookID)),
-    tool("hooks_test", { ...fields, cardID: str, from: opt(str), to: opt(str) }, "Preview a hook against a card without performing actions.",
+    tool("hooks_test", { ...chatLine, ...fields, cardID: str, from: opt(str), to: opt(str) }, "Preview a hook against a card without performing actions.",
       async (p, i) => {
         const config = await settings(i.projectID)
         const hook = find(config.hooks, p.hookID)
         return previewHook(hooks, config, hook, await board.get(i.projectID), p)
       }),
-    tool("hooks_runs", { hookID: opt(str), limit: opt(S.Int) }, "Read up to 200 recorded runs, newest first, without dispatching.",
+    tool("hooks_runs", { ...chatLine, hookID: opt(str), limit: opt(S.Int) }, "Read up to 200 recorded runs, newest first, without dispatching.",
       async ({ hookID, limit = 30 }, i) => {
         await settings(i.projectID)
         if (!Number.isInteger(limit) || limit < 1 || limit > 200) throw new BoardError("Limit must be 1 to 200.")
