@@ -472,7 +472,7 @@ test("bound board queues agent writes and remote delivery comments cannot grant 
 })
 
 async function rpcFixture(projectID = "one", directory = "/repos/project", allowDispatch = false, mounted = plugin,
-  entries = new Map<string, StoredBoard>()) {
+  entries = new Map<string, StoredBoard>(), discoverHooks?: boolean) {
   const dispatch: string[] = []
   let idle: ((input: { sessionID: string; background: unknown[] }) => Effect.Effect<void>) | undefined
   const messages: unknown[] = []
@@ -495,7 +495,7 @@ async function rpcFixture(projectID = "one", directory = "/repos/project", allow
     importLegacy: Handler<{ sessionID: string; doc: string }>
   }
   const ctx = {
-    options: { planning: false },
+    options: { planning: false, discoverHooks },
     location: { project: { id: projectID }, directory },
     agent: { list: () => Effect.succeed([{ id: "Reviewer" }]) },
     session: {
@@ -794,6 +794,26 @@ test("boardImport keeps only authors whose session lookup returns the requested 
 })
 
 const hookNames = ["hooks_list", "hooks_get", "hooks_create", "hooks_update", "hooks_enable", "hooks_delete", "hooks_test", "hooks_runs"]
+
+test("hook discovery keeps a direct entry point and all original permissions and schemas", async () => {
+  const current = await rpcFixture()
+  const direct = await rpcFixture("one", "/repos/project", false, plugin, new Map(), false)
+  expect([...current.tools.keys()]).toEqual([...direct.tools.keys()])
+  for (const [name, tool] of current.tools) {
+    const options = { namespace: "kanban", permission: `kanban.${name}`, codemode: false }
+    expect(direct.tools.get(name)).toMatchObject({ options })
+    expect(tool).toMatchObject({ options })
+    const schema = (v: unknown) => S.toJsonSchemaDocument((v as { input: S.Top }).input)
+    expect(schema(tool)).toEqual(schema(direct.tools.get(name)))
+  }
+  for (const fixture of [current, direct]) {
+    const list = await run<any>(fixture.tools.get("hooks_list")!.execute({}, worker))
+    const get = await run<any>(fixture.tools.get("hooks_get")!.execute({ hookID: "review-gate" }, worker))
+    expect(get.revision).toBe(list.revision)
+    expect(get.hook.id).toBe("review-gate")
+    await expect(run(fixture.tools.get("hooks_create")!.execute({}, denied))).rejects.toThrow("denied")
+  }
+})
 
 test("every hook tool checks permission and rejects another project before storage", async () => {
   const { tools, accesses } = await rpcFixture()

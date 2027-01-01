@@ -30,6 +30,12 @@ already in the column once.
 
 ## Hook dispatch (VF-13)
 
+Run `bun test src/hook-discovery.test.ts src/tools.test.ts` for catalog,
+schema, permissions, and action checks. From the Veyra Core root,
+`node scripts/acceptance/hook-discovery.mjs` uses the OpenCode CLI
+(`OPENCODE_CLI`) and two isolated loopback services. It compares actual
+wire schemas and list/get outputs with discovery off and on.
+
 The scheduled due event uses midnight UTC. The board's **Due** and
 **Overdue** labels instead compare local calendar days, matching the
 displayed date. The panel fixture fixes the clock at local noon on the

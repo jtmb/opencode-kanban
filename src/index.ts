@@ -26,6 +26,7 @@ import { wakeProjectWorker } from "./sync/registry"
 import { serverHooks } from "./hooks-server"
 import { launchDecision } from "./launch-policy"
 import { hookTools, panelHooks } from "./hooks-tools"
+import { discoverHooks } from "./hook-discovery"
 import { resolveRepoLocalRemote, startRepoLocalRuntime } from "./sync/repo-local-runtime"
 import { settingsHandlers, SettingsRefusal, type Approve, type SettingsPaths } from "./settings/handlers"
 import { serverAccess } from "./settings/server-access"
@@ -542,6 +543,9 @@ export const defineServerPlugin = (activate = setupProjectSync, options: ServerO
       ...(planningEnabled(ctx.options) && { delivery: (cardID: string, sessionID: string, directory: string) =>
         deliveryGate(store.get, cardID, sessionID, directory || ctx.location.directory) }),
         reviews: hooks.reviews, gate: hooks.gate }
+    if (ctx.session.hook && ctx.options?.discoverHooks !== false) {
+      yield* ctx.session.hook("context", input => Effect.sync(() => discoverHooks(input)))
+    }
     yield* ctx.tool.transform((editor) => {
       editor.namespace({ name: "kanban", description: "Tools for this project's Kanban board" })
       const [list, get, create, update, comment, move] = boardTools(toolHost, board)

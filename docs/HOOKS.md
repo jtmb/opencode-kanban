@@ -210,6 +210,15 @@ stopped by the limit stay skipped, with the reason in History.
 
 ## Controls
 
+In a fresh Build request, call `kanban_hooks_list` first. Along with the
+revision it makes the seven detailed hook tools available on the next step.
+They remain direct tools while a hook call or result is in the current
+window. If that history drops out, list again. This can cost an extra step
+for a lookup by known ID; edits already need the current revision.
+No Code Mode permission is required. Other agents, incomplete tool sets and
+hosts without a context hook keep their catalog. Set Kanban's plugin option
+`"discoverHooks": false` to show all hook tools up front.
+
 The Kanban tools `hooks_list`, `hooks_get`, `hooks_create`, `hooks_update`,
 `hooks_enable`, `hooks_delete`, `hooks_test` and `hooks_runs` use the same
 server validation as the editor. Test means dry run. Check board and action

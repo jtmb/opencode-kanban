@@ -967,7 +967,10 @@ only after the server mutate returned. The 2.6 Psychoscript GUI implements the s
 Tests: `tests/gui_views.test.mjs` (optimistic display and saving marks, refusal rollback, ordered queued edits, slow
 catch-up/foreign reply handling), `tests/gui_detail.test.mjs` (typing during a save, `confirmedBoard` conflict).
 
-## Hook management (VF-13, in development)
+## Hook management (VF-13)
+
+`src/hook-discovery.ts` copies the request tool map for Build only. It never
+changes tool registration or grants. See [controls](HOOKS.md#controls).
 
 `src/hooks-tools.ts` registers eight tools through the same session and
 permission wrapper as board edits. Each operation checks its own

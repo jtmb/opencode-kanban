@@ -785,6 +785,25 @@
       "updated": "2026-12-20",
       "verified": "2026-12-20"
     },
+    "hook-discovery": {
+      "applied": "2027-01-01T06:32:11+00:00",
+      "note_sha256": "6467dd085261e2383b2e9ce89b61a2ee3defcb90add986310ec7c005780a94d7",
+      "origin": "tested-lesson",
+      "review": {
+        "basis": "tested-lesson",
+        "recorded": "2027-01-01T06:32:11+00:00",
+        "reference": "mycliz5h-z-iw2j47: loopback list/get parity"
+      },
+      "sources": {
+        "docs/HOOKS.md#Controls": "733c27edd4c1598527451aff64cda730ea1b14005ada097dddde107d48379d00",
+        "src/hook-discovery.test.ts": "d26196acaf442a2e8f18625b9e4340d9a3f6b2855c2d46c5408dd98aba2ee39e",
+        "src/hook-discovery.ts": "59a2ba495a43ef8a5115fb59353e69c5794520d2ccd7d89a47a94e49e7f2bcaf",
+        "src/index.ts": "d38e02a51c054c971aefd7aa81b9192b5588f73afaeb36ecac06415284e681af",
+        "src/tools.test.ts": "7d6cd65b88bdf66d3dc57eaea701132d62c7ba9e47916f94212953d03d1ed814"
+      },
+      "updated": "2027-01-01",
+      "verified": "2027-01-01"
+    },
     "hook-due-inbox-recovery": {
       "applied": "2026-12-22T05:53:40+00:00",
       "note_sha256": "576dc3d976b7130ee49ee5722871bc182148a5ddc47b6096f90719435802a4f4",

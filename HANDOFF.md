@@ -1,5 +1,8 @@
 # Handoff
 
+2027-01-01: Build discovers detailed board hook schemas via `kanban_hooks_list`.
+See [opt-out and behavior](docs/HOOKS.md#controls); registration remains direct.
+
 ## 2026-12-19: Kanban 12.2 (mxs4fjqb-30-35s405) legacy retirement, optimistic edits and 2.6.5 captures
 
 - The Psychoscript GUI (`gui/`) is now the only GUI. Removed the legacy SolidJS window half
