@@ -190,6 +190,9 @@ The check cannot judge whether a text is right or a reason is honest. The Review
    (`src/planning/handoff.ts`).
    - `handoff-undeclared`: the file is not among the eligible changed files and there is no
      specific `handoffReason` (same length rule as `decisionsReason`).
+   - `handoff-unreadable`: `HANDOFF.md` exists but could not be read. Pass `HANDOFF.md` (any
+     letter case on Windows) in `changed` for a change to it. On Linux the file must be named
+     in capitals; a lowercase `handoff.md` is not read.
    - `handoff-stale`: the text under a "Next action", "Next steps" or similar heading names a
      card in `cards` or a card that is Done on this chat's board. A reason does not excuse
      it. Any delivery can hit this, also for a card somebody else finished: whoever meets
@@ -199,7 +202,9 @@ The check cannot judge whether a text is right or a reason is honest. The Review
    date, and the Reviewer is told to look. When the board cannot be read, only the cards
    of this delivery are compared. A handoff without such a heading has nothing to compare.
    The file is the one in the chat's own project folder: a chat opened inside one component
-   is asked about that component's `HANDOFF.md`, not the repository's.
+   is asked about that component's `HANDOFF.md`, not the repository's. A delivery made
+   from the repository root is asked about the repository's, which is the one that
+   matters for the next session.
 5. **Scratch.** See below. A project with no scratch policy passes with the
    note `scratch not evaluated: no scratch policy at …`.
 

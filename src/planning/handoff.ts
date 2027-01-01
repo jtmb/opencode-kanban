@@ -33,10 +33,12 @@ const named = (text: string, ids: readonly string[]) => {
  */
 export function checkHandoff(root: string, options: {
   cards: readonly string[]; done: readonly string[]; changed: readonly string[]; reasonGiven: boolean
+  /** For tests: how the file is read. */
+  read?: (file: string) => string | null
 }): DeliveryFailure[] {
   const file = path.join(root, HANDOFF)
   if (options.cards.length === 0 || !isFileWithin(file, root)) return []
-  const text = readText(file)
+  const text = (options.read ?? readText)(file)
   if (text === null) return [{ check: "handoff", code: "handoff-unreadable", message: `${HANDOFF} could not be read`, paths: [HANDOFF] }]
   const failures: DeliveryFailure[] = []
   const stale = named(nextActionText(text), [...options.cards, ...options.done])
@@ -44,7 +46,8 @@ export function checkHandoff(root: string, options: {
     failures.push({ check: "handoff", code: "handoff-stale", paths: [HANDOFF],
       message: `${HANDOFF} still names finished work as the next action: ${stale.slice(0, 5).join(", ")}${stale.length > 5 ? ", …" : ""}. Write what comes next there, move the finished work out of that section, and pass ${HANDOFF} in changed` })
   }
-  if (!options.changed.includes(HANDOFF) && !options.reasonGiven) {
+  // Windows paths are not case-stable: an edit recorded as handoff.md still counts.
+  if (!options.changed.some((path) => path.toLowerCase() === HANDOFF.toLowerCase()) && !options.reasonGiven) {
     failures.push({ check: "handoff", code: "handoff-undeclared", paths: [HANDOFF],
       message: `${HANDOFF} was not updated by this delivery: bring it up to date and pass it in changed, or say in handoffReason, in a full sentence about this change, why the next session does not need to read about it there` })
   }

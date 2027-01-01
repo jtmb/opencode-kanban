@@ -985,7 +985,7 @@ test("a delivery for a card needs a main handoff that is updated, or a reason, a
     assert.equal((await check({}, edited)).ok, true)
     // Finished work as the next action fails, updated or not: a card that is Done, and the one being delivered.
     for (const id of ["old-epic-1", "new-card-1"]) {
-      for (const heading of ["## Next action", "### Open items / next steps", "## NEXT", "## What's next?"]) {
+      for (const heading of ["## Next action", "### Open items / next steps", "## NEXT", "## What's next?", "## What next"]) {
         handoff(`# Handoff\r\n\r\n${heading}\r\n\r\nContinue \`${id}\`.\r\n\r\n#### Detail\r\n\r\nMore.\r\n\r\n## History\r\n`)
         const result = await check(reason, edited)
         assert.deepEqual(codes(result), ["handoff-stale"], `${heading} ${id}`)
@@ -998,6 +998,12 @@ test("a delivery for a card needs a main handoff that is updated, or a reason, a
     // No card named, or no handoff in the project: nothing to ask.
     assert.equal((await check({ cards: [] })).ok, true)
     assert.equal((await check({}, { at: plain })).ok, true)
+    // An unreadable handoff is a failure of its own.
+    handoff("# Handoff\n\n## Next action\n\nAsk the owner.\n")
+    const { checkHandoff } = await import("../src/planning/handoff.ts")
+    assert.deepEqual(checkHandoff(root, { cards: ["c"], done: [], changed: ["HANDOFF.md"], reasonGiven: false, read: () => null }).map((f) => f.code), ["handoff-unreadable"])
+    // A lower-case spelling in changed still counts.
+    assert.equal((await check({ handoffReason: "A wording fix in the guide; nothing to continue from" }, { changed: ["docs/guide.md", "handoff.md"], cards: ["new-card-1"] })).ok, true)
   } finally {
     for (const at of [root, plain]) fs.rmSync(at, { recursive: true, force: true })
   }
