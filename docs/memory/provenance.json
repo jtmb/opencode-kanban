@@ -786,13 +786,13 @@
       "verified": "2026-12-20"
     },
     "hook-discovery": {
-      "applied": "2027-01-01T06:32:11+00:00",
-      "note_sha256": "6467dd085261e2383b2e9ce89b61a2ee3defcb90add986310ec7c005780a94d7",
+      "applied": "2027-01-01T07:10:48+00:00",
+      "note_sha256": "808200e60bdb3d5913197e63c10f48f8755ee5537215702a4a35e60e5c991128",
       "origin": "tested-lesson",
       "review": {
         "basis": "tested-lesson",
-        "recorded": "2027-01-01T06:32:11+00:00",
-        "reference": "mycliz5h-z-iw2j47: loopback list/get parity"
+        "recorded": "2027-01-01T07:10:48+00:00",
+        "reference": "mycmx5kl-u-1fwf4o: preserve fixed catalog reason from hook-discovery.ts"
       },
       "sources": {
         "docs/HOOKS.md#Controls": "733c27edd4c1598527451aff64cda730ea1b14005ada097dddde107d48379d00",
