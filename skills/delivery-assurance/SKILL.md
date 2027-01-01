@@ -63,7 +63,7 @@ Do all of these in every planning response, unprompted:
 ## When executing a plan (Build agent under a /goal)
 
 - Re-read the plan file at the start of every turn; it is the contract.
-- Keep the todo list in step with the plan's items.
+- Keep Kanban cards and subtasks in step with the plan's items.
 - Mark an item passed only after its own check ran against the current build;
   append the date, revision, command/interaction, result and evidence path
   under the item in the plan file. Older evidence is history, not a pass.
