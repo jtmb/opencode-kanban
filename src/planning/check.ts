@@ -11,7 +11,7 @@ import { checkHandoff } from "./handoff.ts"
 import { gitChanges, type GitChanges, type GitOptions } from "./git.ts"
 import { toPosix, normalizeRelative, projectRelative, isProjectRelative, readText, readJson, isFile, isDirectory, isWithinPath, realPathOrNearest, realPathWithin, componentRootInside, isFileWithin } from "./paths.ts"
 
-export { normalizeRelative, projectRelative, toPosix } from "./paths.ts"
+export { changedPaths, normalizeRelative, projectRelative, toPosix } from "./paths.ts"
 
 export type CheckName = "tests" | "docs" | "memory" | "handoff" | "scratch"
 
@@ -1553,26 +1553,4 @@ export async function checkDelivery(options: CheckOptions): Promise<DeliveryResu
     notes,
     scratch: scratch.report,
   }
-}
-
-/** Extract the file paths a built-in edit, write or patch call touched. */
-export function changedPaths(tool: string, input: unknown): string[] {
-  const value = input && typeof input === "object" ? (input as Record<string, unknown>) : {}
-  const files: string[] = []
-  const single = value.filePath ?? value.path ?? value.file
-  if (typeof single === "string" && single.trim()) files.push(single.trim())
-  const many = value.filePaths ?? value.paths
-  if (Array.isArray(many)) {
-    for (const entry of many) if (typeof entry === "string" && entry.trim()) files.push(entry.trim())
-  }
-  if (tool === "patch") {
-    const text = typeof value.patchText === "string" ? value.patchText : typeof value.patch === "string" ? value.patch : ""
-    for (const line of text.split(/\r?\n/)) {
-      const match = /^\*\*\* (?:Update|Add|Delete) File:\s*(.+)$/.exec(line.trim())
-      if (match) files.push(match[1].trim())
-      const move = /^\*\*\* Move to:\s*(.+)$/.exec(line.trim())
-      if (move) files.push(move[1].trim())
-    }
-  }
-  return Array.from(new Set(files))
 }

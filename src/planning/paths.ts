@@ -135,3 +135,25 @@ export function componentRootInside(root: string, component: string): string | n
 export function isFileWithin(file: string, boundary: string): boolean {
   return isFile(file) && realPathWithin(file, boundary)
 }
+
+/** Extract the file paths a built-in edit, write or patch call touched. */
+export function changedPaths(tool: string, input: unknown): string[] {
+  const value = input && typeof input === "object" ? (input as Record<string, unknown>) : {}
+  const files: string[] = []
+  const single = value.filePath ?? value.path ?? value.file
+  if (typeof single === "string" && single.trim()) files.push(single.trim())
+  const many = value.filePaths ?? value.paths
+  if (Array.isArray(many)) {
+    for (const entry of many) if (typeof entry === "string" && entry.trim()) files.push(entry.trim())
+  }
+  if (tool === "patch") {
+    const text = typeof value.patchText === "string" ? value.patchText : typeof value.patch === "string" ? value.patch : ""
+    for (const line of text.split(/\r?\n/)) {
+      const match = /^\*\*\* (?:Update|Add|Delete) File:\s*(.+)$/.exec(line.trim())
+      if (match) files.push(match[1].trim())
+      const move = /^\*\*\* Move to:\s*(.+)$/.exec(line.trim())
+      if (move) files.push(move[1].trim())
+    }
+  }
+  return Array.from(new Set(files))
+}

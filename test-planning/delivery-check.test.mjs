@@ -985,7 +985,7 @@ test("a delivery for a card needs a main handoff that is updated, or a reason, a
     assert.equal((await check({}, edited)).ok, true)
     // Finished work as the next action fails, updated or not: a card that is Done, and the one being delivered.
     for (const id of ["old-epic-1", "new-card-1"]) {
-      for (const heading of ["## Next action", "### Open items / next steps", "## NEXT"]) {
+      for (const heading of ["## Next action", "### Open items / next steps", "## NEXT", "## What's next?"]) {
         handoff(`# Handoff\r\n\r\n${heading}\r\n\r\nContinue \`${id}\`.\r\n\r\n#### Detail\r\n\r\nMore.\r\n\r\n## History\r\n`)
         const result = await check(reason, edited)
         assert.deepEqual(codes(result), ["handoff-stale"], `${heading} ${id}`)

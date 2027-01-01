@@ -198,6 +198,8 @@ The check cannot judge whether a text is right or a reason is honest. The Review
    The check sees card IDs, not meaning: a next action in plain words can still be out of
    date, and the Reviewer is told to look. When the board cannot be read, only the cards
    of this delivery are compared. A handoff without such a heading has nothing to compare.
+   The file is the one in the chat's own project folder: a chat opened inside one component
+   is asked about that component's `HANDOFF.md`, not the repository's.
 5. **Scratch.** See below. A project with no scratch policy passes with the
    note `scratch not evaluated: no scratch policy at …`.
 

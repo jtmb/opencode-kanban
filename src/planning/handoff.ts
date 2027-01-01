@@ -5,7 +5,7 @@ import { isFileWithin, readText } from "./paths.ts"
 
 export const HANDOFF = "HANDOFF.md"
 
-/** The text under every "Next action", "Next steps" or similar heading, up to the next heading of the same or a higher level. */
+/** The text under every "Next action", "Next steps", "What's next" or similar heading, up to the next heading of the same or a higher level. */
 export function nextActionText(text: string): string {
   const kept: string[] = []
   let level = 0
@@ -13,7 +13,7 @@ export function nextActionText(text: string): string {
     const heading = /^(#{1,6})\s+(.*)$/.exec(line)
     if (heading) {
       if (level && heading[1].length <= level) level = 0
-      if (!level && /\bnext\s+(actions?|steps?|moves?|work|up|session)\b|^next\W*$/i.test(heading[2])) level = heading[1].length
+      if (!level && /\bnext\s+(actions?|steps?|moves?|work|up|session)\b|\bnext\W*$/i.test(heading[2])) level = heading[1].length
     }
     if (level) kept.push(line)
   }
