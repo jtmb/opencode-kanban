@@ -119,6 +119,12 @@ describe("Kanban planning registration", () => {
     expect(skills[0].content).toStartWith("# Delivery Assurance")
     // An old /goal line names the skill as it was called before. The skill list must lead from that name to this one.
     expect(skills[0].description).toContain("formerly the plan-accountability skill")
+    const build = agents.get("build")!.system
+    for (const phrase of ["delivery-assurance", "Reread each turn", "final-build", "pauses and stops",
+      "authorized shell", "HANDOFF.md", "retry until passed", "delivery note"]) expect(build).toContain(phrase)
+    expect(build.length).toBeLessThan(850)
+    expect(tools[0].input.properties.changed.description).toContain("staged/unstaged observations alone never qualify")
+    expect(tools[0].input.properties.checkLog.description).toContain("30 minutes")
   })
 
   // Owner, 2026-12-31: the answer listed every file of the checkout twice. The outcome comes first now.
@@ -263,7 +269,8 @@ describe("Kanban planning registration", () => {
       } as unknown as Parameters<typeof legacy.effect>[0])))
       expect(old.get(key)?.paths).toEqual(["legacy-edit.ts", "checked-edit.ts"])
       const instance = await fixture({ planningLegacyState: file, blockCommit: true }, current, directory)
-      expect(instance.reminders.get(sessionID)).toContain("session: 2.")
+        expect(instance.reminders.get(sessionID)).toContain("session: 2.")
+        expect(instance.reminders.get(sessionID)!.length).toBeLessThan(150)
       expect(current.get(STATE_PREFIX + numeric)?.paths).toEqual(["older-edit.ts"])
       expect(await permissionFor(instance, sessionID, "git commit -m test")).toBe("deny")
       expect(await permissionFor(instance, sessionID, "git status")).toBe("allow")

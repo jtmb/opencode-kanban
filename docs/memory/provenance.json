@@ -373,23 +373,23 @@
       "verified": "2026-12-25"
     },
     "delivery-check-contract": {
-      "applied": "2026-12-31T12:34:02+00:00",
+      "applied": "2027-01-01T03:04:27+00:00",
       "note_sha256": "92b31f34c3efcbc481297dbb8c30c95a2b71e3363d2ad8ca6d3f2f40912cec96",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-31T12:34:02+00:00",
+        "recorded": "2027-01-01T03:04:27+00:00",
         "reference": "card mybgao5r-1a-0nlnc4, review of 2026-12-31 12:35 UTC"
       },
       "sources": {
         "README.md": "d8aa8dab19f156ed5433d15ec379bad3eb64bad1501450133356b13e65762f4b",
-        "docs/DELIVERY-CHECK.md": "1251ec2ad08f767b12b2bf862adbb46f1823a98bc4699ff245e33e6b4631aeac",
+        "docs/DELIVERY-CHECK.md": "cd8bd519d3ad70129de26cbc5559ac6477ea91b5a7257230acb1e8350b351a2d",
         "docs/planning/operations/plan-accountability-history/operations/ws-changed-path-review-20261129.md": "49a29fc1dc3705102d9dc1c411d137bfb334d6b0e7c595928fde0fa02ec7aafc",
         "docs/planning/operations/plan-accountability-history/operations/ws-w2-delivery-check-20261125.md": "c021cc456115e960e15c0d8cd9b5f8d686c6101df3b1887e44c6ccdceaa0e702",
-        "src/planning/check.ts": "d447a5193866206a5d55f47b221437b97873946a1af1ddc7ba224019a953478c",
+        "src/planning/check.ts": "e4234540e03f6e092a3e034eb9b26c6c92c6ee6fa38f3b07207a730a0f8c5f35",
         "src/planning/git.ts": "e288e2cbce47a04ae26ff7d61b3e7d3415d0e0981f72db66f45e7b6e3b849515",
-        "src/planning/register.ts": "424fdcd9b220c34127cb411449e258b82c6f6262558c20be5291747c9c02d972",
-        "test-planning/delivery-check.test.mjs": "0ca54fd6cf762d0cebd3dcba1aab9eac01f0034ef9e54b524595ec51ebf9b804"
+        "src/planning/register.ts": "496cbd7bc9e1c80e70e637d7ab7dcc109e74a7c9214a366e6ea534631aabadfe",
+        "test-planning/delivery-check.test.mjs": "e279ad5e6b6f92dc4ad558750c30c519aad07f64a93d781ea9bdaf60a82e0773"
       },
       "updated": "2026-12-17",
       "verified": "2026-12-19"
@@ -411,21 +411,21 @@
       "verified": "2026-12-17"
     },
     "delivery-check-main-handoff": {
-      "applied": "2027-01-01T01:56:35+00:00",
+      "applied": "2027-01-01T03:04:27+00:00",
       "note_sha256": "44f638192d81ea1a7fae1c8b3f9b1f47de6f2405e014de3bde6e1d2050f3a6fc",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2027-01-01T01:56:35+00:00",
+        "recorded": "2027-01-01T03:04:27+00:00",
         "reference": "Owner, 2026-12-31: enforce the handoff through delivery check; card mycawaxj-k-2fkx2i"
       },
       "sources": {
-        "docs/DELIVERY-CHECK.md": "674a1edfd400b5d5dbd794d6fe80134399ef9003dd348e4dfa7a196014f97d39",
+        "docs/DELIVERY-CHECK.md": "cd8bd519d3ad70129de26cbc5559ac6477ea91b5a7257230acb1e8350b351a2d",
         "src/index.ts": "6e66f1f27bcc0623b6dba5a27963e136ba6124680f73f0afca667dd31e42a6e6",
         "src/planning/check.ts": "e4234540e03f6e092a3e034eb9b26c6c92c6ee6fa38f3b07207a730a0f8c5f35",
         "src/planning/handoff.ts": "134962f7690bf2edf73651908f4d152506bf7460ccd99eb26b2428e671674dc8",
-        "src/planning/register.test.ts": "bb139be631103b1fa9332185652c80e81cc64a99838defc99fe0053f6d567834",
-        "src/planning/register.ts": "c8689cf8bb8c887f2b6b5fbb1b882e1e359103c83cb6f0fc3792f55f42961fe5",
+        "src/planning/register.test.ts": "fd7ccce79264bf5e14fe8321460b2215c47f6b488597fa5eeb24639036ccdeb4",
+        "src/planning/register.ts": "496cbd7bc9e1c80e70e637d7ab7dcc109e74a7c9214a366e6ea534631aabadfe",
         "test-planning/delivery-check.test.mjs": "e279ad5e6b6f92dc4ad558750c30c519aad07f64a93d781ea9bdaf60a82e0773"
       },
       "updated": "2026-12-31",
@@ -1311,21 +1311,21 @@
       "verified": "2026-11-28"
     },
     "planning-merged-into-kanban": {
-      "applied": "2026-12-31T12:34:03+00:00",
+      "applied": "2027-01-01T03:04:27+00:00",
       "note_sha256": "59d4d5f28c6093f0f02ac8f87229b6a50f692d2f9cdffbae8883c4ebc9a379e3",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2026-12-31T12:34:03+00:00",
+        "recorded": "2027-01-01T03:04:27+00:00",
         "reference": "card mybgao5r-1a-0nlnc4, review of 2026-12-31 12:35 UTC"
       },
       "sources": {
-        "docs/DELIVERY-ASSURANCE.md": "5fb39cf3577bdcf21adc845ac48dd0bcb7969c24b963a0927e8560ee216ccac6",
+        "docs/DELIVERY-ASSURANCE.md": "215bf42925c41e97573ffde475bcbdec7a61cd049156cc4a283117168e2042ba",
         "docs/planning/operations/plan-accountability-history/operations/ws-plan-owner-scope-20261126.md": "ef1b28e39286d5dd16a2aaae491fb513041ef1e6e028e1d9ebc1691e5512838c",
-        "skills/delivery-assurance/SKILL.md": "27281c829e3faa12b20ac18339a8fbec41014de03076efbdc92494fe67c54b42",
+        "skills/delivery-assurance/SKILL.md": "acb318a4035aa2bed2970c3e6d5c1cc5af7dd736d2c7b90f5235513726d66dbd",
         "src/planning/legacy-state.ts": "5e15f1a14b3d5be6b9074d322835746717245dd16c457ff2d2d254960a374388",
-        "src/planning/register.test.ts": "f7da6953b70e64c19b02aea33da5e9a8eb08018b24c79793b4f36faed0b1c4dd",
-        "src/planning/register.ts": "424fdcd9b220c34127cb411449e258b82c6f6262558c20be5291747c9c02d972"
+        "src/planning/register.test.ts": "fd7ccce79264bf5e14fe8321460b2215c47f6b488597fa5eeb24639036ccdeb4",
+        "src/planning/register.ts": "496cbd7bc9e1c80e70e637d7ab7dcc109e74a7c9214a366e6ea534631aabadfe"
       },
       "updated": "2026-12-31",
       "verified": "2026-12-31"

@@ -5,6 +5,10 @@ This is one step of [Delivery Assurance](DELIVERY-ASSURANCE.md), which maps the 
 Reference for the direct tool this plugin registers. It is model-free and it
 never executes a command.
 
+Build gets the timing and retry rules once. The tool fields own the evidence
+instructions. The pending-edit reminder reports the count, not another copy
+of the field list. These text budgets do not change the checks below.
+
 ## Inputs
 
 | Field | Type | Meaning |

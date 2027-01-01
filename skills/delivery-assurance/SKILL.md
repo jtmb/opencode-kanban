@@ -1,6 +1,6 @@
 ---
 name: Delivery Assurance
-description: Kanban's process from plan to approved delivery, formerly the plan-accountability skill. Use for every planning request and every time a binding plan is handed to Build or executed under a /goal. Covers the decision review, the plan file, the paste-ready /goal line the user enters, and criterion-by-criterion delivery evidence.
+description: For every plan or binding plan execution including /goal, formerly the plan-accountability skill. Covers planning, evidence and delivery.
 ---
 
 # Delivery Assurance
