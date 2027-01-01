@@ -165,10 +165,11 @@ test("the Reviewer is told to reject wrong docs and unrecorded decisions, and se
   await open().deliver("Changed src/example.ts")
   const id = (await read(store, "demo"))!.board.cards[0]!.id
   await store.set(`delivery-pass.${id}`, { at: Date.now(), sessionID: "ses_a", behaviour: "x", changed: ["src/listed.ts"], check: "bun test", docs: [],
-    docsReason: "The guide already says this", decisions: [], decisionsReason: "Only a rename, nothing decided" })
+    docsReason: "The guide already says this", decisions: [], decisionsReason: "Only a rename, nothing decided",
+    handoffReason: "The handoff already names the next card" })
   await open().move("review")
   for (const part of ["Docs and memory are part of the delivery", "Request changes when it is wrong", "no memory note", "src/listed.ts", "bun test", "it does not list was not checked",
-    "The guide already says this", "Only a rename, nothing decided"]) expect(calls[0]).toContain(part)
+    "The guide already says this", "Only a rename, nothing decided", "main HANDOFF.md", "The handoff already names the next card"]) expect(calls[0]).toContain(part)
 })
 
 test("last epic child batches maintenance once even after reopening", async () => {

@@ -92,6 +92,7 @@ export function untouchedOldDefaults(revision: number, hooks: Hook[]) {
 
 const REVIEW_RULES = "Docs and memory are part of the delivery: nobody checks them after you. Open the documentation that owns the change and compare it with the code. " +
   "Request changes when it is wrong, out of date or missing, when a durable decision, cause or lesson has no memory note, or when a reason given for leaving either out does not hold. " +
+  "Do the same for the project's main HANDOFF.md, if it has one: the next session starts there, so its latest finished work and next action must be true, and a handoffReason must hold. " +
   "deliveryCheck is what the automatic check was told: a delivery that changed code or documentation it does not list was not checked, so request changes. Logs, evidence and generated files need no listing."
 
 /** One Reviewer for the cards of one epic or story. hooks-verdict.ts reads the sections. */
@@ -158,7 +159,8 @@ export async function dispatchStarter(store: Pick<HookHost, "get" | "set">, proj
   const facts = async (id: string, deliveryID: string, text: string, files: readonly string[]) => {
     const pass = agent === "Reviewer" ? deliveryPass(await store.get(passKey(id))) : undefined
     // The whole list: a file missing here reads as a file nobody checked.
-    const check = pass && { changed: pass.changed ?? [], check: pass.check, docs: pass.docs, docsReason: pass.docsReason, decisions: pass.decisions, decisionsReason: pass.decisionsReason }
+    const check = pass && { changed: pass.changed ?? [], check: pass.check, docs: pass.docs, docsReason: pass.docsReason, decisions: pass.decisions, decisionsReason: pass.decisionsReason,
+      ...(pass.handoffReason && { handoffReason: pass.handoffReason }) }
     const same = check && seen.get(JSON.stringify(check))
     if (check && !same) seen.set(JSON.stringify(check), id)
     // `paths` are only the ones named in the comment; `deliveryCheck.changed` is the full list.

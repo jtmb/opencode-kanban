@@ -14,6 +14,7 @@ never executes a command.
 | `docsReason` | string | A specific reason no documentation path is needed. |
 | `decisions` | string[] | IDs of durable decision notes recorded for the task. |
 | `decisionsReason` | string | Why this change holds no durable decision, in a full sentence. |
+| `handoffReason` | string | Why the project's main `HANDOFF.md` needs no update for this delivery, in a full sentence. |
 | `cards` | string[] | IDs of the board cards this delivery is for. |
 | `changed` | string[] | Project-relative paths this delivery touched, for a caller whose edits were made by another session or are already committed. These caller-owned paths qualify docs, memory-root and freshness checks; checkout-wide staged and unstaged paths are report-only. |
 | `changedSince` | string | A committed range: `A..B` compares endpoint trees, `A...B` compares the right side with the merge base, and a single revision compares with its first parent (or an empty tree for a root commit). An unresolved range fails closed. |
@@ -185,7 +186,19 @@ The check cannot judge whether a text is right or a reason is honest. The Review
    With eligible code changed, no `decisions` and no specific `decisionsReason`:
    `decision-undeclared`. A reason counts from four words or 25 characters, so
    "none" does not. A project without memory notes is not asked.
-4. **Scratch.** See below. A project with no scratch policy passes with the
+4. **Main handoff.** Asked when the call names `cards` and the project root has a `HANDOFF.md`
+   (`src/planning/handoff.ts`).
+   - `handoff-undeclared`: the file is not among the eligible changed files and there is no
+     specific `handoffReason` (same length rule as `decisionsReason`).
+   - `handoff-stale`: the text under a "Next action", "Next steps" or similar heading names a
+     card in `cards` or a card that is Done on this chat's board. A reason does not excuse
+     it. Any delivery can hit this, also for a card somebody else finished: whoever meets
+     it corrects the section. Finished cards under other headings are fine.
+
+   The check sees card IDs, not meaning: a next action in plain words can still be out of
+   date, and the Reviewer is told to look. When the board cannot be read, only the cards
+   of this delivery are compared. A handoff without such a heading has nothing to compare.
+5. **Scratch.** See below. A project with no scratch policy passes with the
    note `scratch not evaluated: no scratch policy at …`.
 
 The tool answers with one JSON object, outcome first: `ok`, `summary`, `cards`, `failures`,

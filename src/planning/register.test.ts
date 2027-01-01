@@ -24,6 +24,7 @@ async function fixture(
   rows = new Map<string, any>(),
   directory = tmpdir(),
   failures: { put?: string; set?: string } = {},
+  doneCards?: (sessionID: string) => Promise<readonly string[]>,
 ) {
   const agents = new Map(["plan", "build"].map(id => [id, { id, system: `existing ${id}` }]))
   const append: Array<() => void> = []
@@ -76,7 +77,7 @@ async function fixture(
       }),
     },
   } as unknown as Parameters<typeof registerPlanning>[0]
-  if (planningEnabled(options)) await Effect.runPromise(Effect.scoped(registerPlanning(ctx)))
+  if (planningEnabled(options)) await Effect.runPromise(Effect.scoped(registerPlanning(ctx, doneCards)))
   return { agents, append, tools, skills, toolHooks, afterTools, permissionHooks, permissions, reminders }
 }
 
@@ -108,7 +109,7 @@ describe("Kanban planning registration", () => {
     expect(tools).toHaveLength(1)
     expect(tools[0]).toMatchObject({ name: "delivery_check", options: { codemode: false } })
     expect(Object.keys(tools[0].input.properties).sort()).toEqual([
-      "behaviour", "docs", "docsReason", "decisions", "decisionsReason", "cards", "changed", "changedSince", "check", "checkStatus", "checkLog", "checkLogSha256",
+      "behaviour", "docs", "docsReason", "decisions", "decisionsReason", "handoffReason", "cards", "changed", "changedSince", "check", "checkStatus", "checkLog", "checkLogSha256",
     ].sort())
     expect(toolHooks).toEqual(["execute.after"])
     expect(permissionHooks).toEqual([])
@@ -187,6 +188,33 @@ describe("Kanban planning registration", () => {
       await Effect.runPromise(instance.afterTools[0]({ tool: "write", status: "completed", sessionID: "ses_a", agent: "build", input: { path: join(directory, "app.ts"), content: "x" } }))
       expect((await gate("card-1")).reviewed).toHaveLength(2)
       expect((await gate("card-3")).reviewed).toEqual([])
+    } finally {
+      await rm(directory, { recursive: true, force: true })
+    }
+  })
+
+  // Owner, 2026-12-31: "it needs to be enforced like delivery check". The board supplies which cards are Done.
+  test("a card gets no pass while the main handoff points at a Done card of the board", async () => {
+    const directory = await mkdtemp(join(tmpdir(), "kanban-handoff-"))
+    const rows = new Map<string, any>()
+    try {
+      const handoff = (next: string) => writeFile(join(directory, "HANDOFF.md"), `# Handoff\n\n## Next action\n\n${next}\n`)
+      const asked: string[] = []
+      const instance = await fixture({}, rows, directory, {}, async (sessionID) => { asked.push(sessionID); return ["card-old"] })
+      const input = { cards: ["card-1"], handoffReason: "Only a fixture, nobody continues from it" }
+      const pass = async () => (await deliveryGate(async (key) => rows.get(key), "card-1", "ses_a", directory)).pass
+      await handoff("Continue card-old.")
+      expect(await delivery(instance, "ses_a", input)).toMatchObject({ ok: false, failures: [{ check: "handoff", code: "handoff-stale" }] })
+      expect(await pass()).toBeUndefined()
+      await handoff("Start from the next request.")
+      expect(await delivery(instance, "ses_a", input)).toMatchObject({ ok: true })
+      expect(await pass()).toMatchObject({ handoffReason: input.handoffReason })
+      // Without a card the board is not asked at all.
+      expect(await delivery(instance, "ses_a")).toMatchObject({ ok: true })
+      expect(asked).toEqual(["ses_a", "ses_a"])
+      // An unreadable board does not stop the rest of the check.
+      const broken = await fixture({}, rows, directory, {}, async () => { throw new Error("no board") })
+      expect(await delivery(broken, "ses_a", input)).toMatchObject({ ok: true })
     } finally {
       await rm(directory, { recursive: true, force: true })
     }

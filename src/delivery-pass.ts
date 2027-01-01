@@ -10,6 +10,8 @@ export interface DeliveryPass {
   docsReason: string
   decisions: string[]
   decisionsReason: string
+  /** Why the main HANDOFF.md was left as it is. Missing in passes from before 2027. */
+  handoffReason?: string
 }
 
 /** The board's own gates. They are always on and listed on the Hooks page beside the hooks. */

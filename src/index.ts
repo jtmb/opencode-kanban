@@ -83,7 +83,13 @@ export type ServerOptions = { settings?: { paths?: SettingsPaths; approve?: Appr
 export const defineServerPlugin = (activate = setupProjectSync, options: ServerOptions = {}) => Plugin.define({
   id: "opencode-kanban",
   effect: (ctx) => Effect.gen(function* () {
-    if (planningEnabled(ctx.options)) yield* registerPlanning(ctx)
+    if (planningEnabled(ctx.options)) yield* registerPlanning(ctx, async (sessionID) => {
+      // Runs on a tool call, long after the board below exists.
+      const { projectID } = await Effect.runPromise(resolve(sessionID as SessionID))
+      const now = await board.get(projectID)
+      const finished = new Set(now.columns.filter((column) => column.done).map((column) => column.id))
+      return now.cards.filter((card) => finished.has(card.columnId)).map((card) => card.id)
+    })
     const projectKey = boardProjectKey(ctx.location.project.id, ctx.location.directory)
     // The package directory this server module runs from. It is the config entry a project needs; the host's own
     // listing is preferred when it reports one, and a sibling directory is only a fallback, never a requirement.

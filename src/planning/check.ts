@@ -7,12 +7,13 @@ import net from "node:net"
 import os from "node:os"
 import path from "node:path"
 
+import { checkHandoff } from "./handoff.ts"
 import { gitChanges, type GitChanges, type GitOptions } from "./git.ts"
 import { toPosix, normalizeRelative, projectRelative, isProjectRelative, readText, readJson, isFile, isDirectory, isWithinPath, realPathOrNearest, realPathWithin, componentRootInside, isFileWithin } from "./paths.ts"
 
 export { normalizeRelative, projectRelative, toPosix } from "./paths.ts"
 
-export type CheckName = "tests" | "docs" | "memory" | "scratch"
+export type CheckName = "tests" | "docs" | "memory" | "handoff" | "scratch"
 
 export interface DeliveryFailure {
   check: CheckName
@@ -32,6 +33,8 @@ export interface DeliveryInput {
   decisions?: string[]
   /** Why this change holds no durable decision, when `decisions` is empty. */
   decisionsReason?: string
+  /** Why the project's main HANDOFF.md needs no update for this delivery, when it is not in `changed`. */
+  handoffReason?: string
   /** Board cards this delivery is for. The caller records the pass for each. */
   cards?: string[]
   /**
@@ -469,6 +472,8 @@ export interface CheckOptions {
   /** The calling session's own recorded edit paths. Never dropped. */
   changed?: string[]
   input?: DeliveryInput
+  /** The cards of this project's board that are Done: HANDOFF.md must not name them as the next action. */
+  doneCards?: readonly string[]
   /** Git discovery bounds and an optional commit range; the input's `changedSince` is honoured too. */
   git?: GitOptions
   /** Host session id, used to attribute scratch and leases to this run. */
@@ -1522,6 +1527,11 @@ export async function checkDelivery(options: CheckOptions): Promise<DeliveryResu
       }
     }
   }
+
+  failures.push(...checkHandoff(root, {
+    cards: (input.cards ?? []).map((id) => String(id).trim()).filter(Boolean),
+    done: options.doneCards ?? [], changed: eligibleChanged, reasonGiven: isSpecificReason(input.handoffReason),
+  }))
 
   const notes: string[] = [git.note]
   const scratch = await evaluateScratch(root, conventions, options)

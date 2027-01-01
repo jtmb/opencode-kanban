@@ -29,7 +29,7 @@ flowchart LR
 | 2. Plan, when asked for | Plan agent | The Plan instructions and the `delivery-assurance` skill | Nothing. This step is guidance. | The plan file, linked from the card |
 | 3. Work | Agent | Kanban notes each file changed by the edit, write and patch tools and reminds the agent that a check is due | Nothing | The card in In Progress |
 | 4. Docs and memory | The same agent | Ordinary edits for docs. The project's memory tool for notes. | Checked in step 5 | The files |
-| 5. Delivery check | Agent | `delivery_check` | Tests failed or not run, docs missing or untouched, a note that does not exist or was edited by hand, or no reason given | **Docs and memory** on the open card |
+| 5. Delivery check | Agent | `delivery_check` | Tests failed or not run, docs missing or untouched, a note that does not exist or was edited by hand, a main `HANDOFF.md` that was not updated or still names finished work as the next action, or no reason given | **Docs and memory** on the open card |
 | 6. Delivery comment | Agent | `kanban_comment` with kind `delivery` | A comment without a file path or link does not count | The card's comments |
 | 7. Move to Review | Agent | **Delivery check**, always on | No delivery comment, no pass for this card, an old pass, or code changed since | **Hooks**, under Entering Review and in Run history |
 | 8. Review | Reviewer | **Review gate** hook | `CHANGES REQUESTED`. The Reviewer also reads the docs and notes and rejects wrong ones. | The Reviewer's reply on the card |

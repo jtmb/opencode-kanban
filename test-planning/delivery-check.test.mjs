@@ -965,6 +965,44 @@ test("a code change with no declared decision needs a specific reason where memo
   }
 })
 
+// Owner, 2026-12-31 (card mycawaxj-k-2fkx2i): HANDOFF.md named a finished epic as the next action for four days.
+test("a delivery for a card needs a main handoff that is updated, or a reason, and never points at finished work", async () => {
+  const root = fixture("handoff")
+  const plain = fixture("handoff-absent")
+  const handoff = (text) => write(path.join(root, "HANDOFF.md"), text)
+  const check = (extra, { at = root, changed = ["docs/guide.md"], doneCards = ["old-epic-1"] } = {}) => checks.checkDelivery({ root: at, changed, doneCards,
+    input: { behaviour: "changed the guide", docs: ["docs/guide.md"], cards: ["new-card-1"], ...extra } })
+  const reason = { handoffReason: "A wording fix in the guide; nothing to continue from" }
+  const edited = { changed: ["docs/guide.md", "HANDOFF.md"] }
+  try {
+    handoff("# Handoff\n\n## Next action\n\nAsk the owner.\n\n## History\n\nold-epic-1 and new-card-1 are finished.\n")
+    for (const extra of [{}, { handoffReason: "" }, { handoffReason: "not needed" }]) {
+      const result = await check(extra)
+      assert.deepEqual(codes(result), ["handoff-undeclared"], JSON.stringify(extra))
+      assert.match(result.failures[0].message, /handoffReason/)
+    }
+    assert.equal((await check(reason)).ok, true)
+    assert.equal((await check({}, edited)).ok, true)
+    // Finished work as the next action fails, updated or not: a card that is Done, and the one being delivered.
+    for (const id of ["old-epic-1", "new-card-1"]) {
+      for (const heading of ["## Next action", "### Open items / next steps", "## NEXT"]) {
+        handoff(`# Handoff\r\n\r\n${heading}\r\n\r\nContinue \`${id}\`.\r\n\r\n#### Detail\r\n\r\nMore.\r\n\r\n## History\r\n`)
+        const result = await check(reason, edited)
+        assert.deepEqual(codes(result), ["handoff-stale"], `${heading} ${id}`)
+        assert.ok(result.failures[0].message.includes(id))
+      }
+    }
+    // An open card, and an ID that only starts with a finished one, are fine.
+    handoff("# Handoff\n\n## Next action\n\nContinue open-card-1 and old-epic-12.\n")
+    assert.equal((await check(reason)).ok, true)
+    // No card named, or no handoff in the project: nothing to ask.
+    assert.equal((await check({ cards: [] })).ok, true)
+    assert.equal((await check({}, { at: plain })).ok, true)
+  } finally {
+    for (const at of [root, plain]) fs.rmSync(at, { recursive: true, force: true })
+  }
+})
+
 test("a superseded, archived or merged note fails by its lifecycle state even though its file, index row and hash are intact", async () => {
   const root = memoryFixture("decision-superseded")
   try {

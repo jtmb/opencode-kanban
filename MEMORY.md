@@ -87,3 +87,4 @@ This short index points to durable, source-backed project decisions shared by Co
 - [Docs and memory are checked before approval, not after Done](docs/memory/docs-memory-before-review.md)
 - [An agent's board move works or says why](docs/memory/agent-moves-tell-the-truth.md)
 - [What a plugin controls of a tool call in the chat](docs/memory/tool-line-in-chat.md)
+- [delivery_check keeps the main handoff true](docs/memory/delivery-check-main-handoff.md)

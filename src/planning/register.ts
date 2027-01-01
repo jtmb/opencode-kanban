@@ -21,6 +21,7 @@ const INPUT = {
     docsReason: { type: "string", description: "A specific reason no documentation path is needed, when that is true." },
     decisions: { type: "array", items: { type: "string" }, description: "IDs of durable decision notes recorded for this task. A note is resolved from the session's memory root, or from the memory root of a component that owns a changed file." },
     decisionsReason: { type: "string", description: "Why this change holds no durable decision, cause or lesson worth a memory note: one full sentence about this change. Required when code changed, the project keeps memory notes and decisions is empty." },
+    handoffReason: { type: "string", description: "Why the project's main HANDOFF.md needs no update for this delivery: one full sentence about this change. Required when the check names cards, the project has a HANDOFF.md and it is not among the changed paths." },
     cards: { type: "array", items: { type: "string" }, description: "IDs of the board cards this delivery is for. The board accepts a card into Review or Done only after a passing check that named it." },
     changed: { type: "array", items: { type: "string" }, description: "Project-relative paths this delivery touched, when the edits were made by another session or are already committed. These caller-owned paths qualify docs, memory-root and freshness checks; git staged/unstaged paths are reported but do not prove ownership." },
     changedSince: { type: "string", description: "Optional committed range. A..B compares two trees, A...B compares the right tree with their merge base, and a single revision compares with its first parent. Unresolved ranges fail closed." },
@@ -34,7 +35,7 @@ const INPUT = {
 }
 
 const reminder = (count: number) =>
-  `Files changed since the last passing \`delivery_check\` in this session: ${count}. Call \`delivery_check\` with what changed in behaviour, the docs paths that cover it or a specific reason none are needed, the durable decision notes or a specific reason there are none, the board cards it is for, and the check command before reporting completion or closing a /goal.`
+  `Files changed since the last passing \`delivery_check\` in this session: ${count}. Call \`delivery_check\` with what changed in behaviour, the docs paths that cover it or a specific reason none are needed, the durable decision notes or a specific reason there are none, the updated main HANDOFF.md or a specific reason it needs no update, the board cards it is for, and the check command before reporting completion or closing a /goal.`
 
 // The skill ships at <package>/skills/. From source this module sits two folders below the package root
 // (src/planning/); in a release bundle (dist/server.js) it sits one below. Try both (Veyra 09.3).
@@ -100,7 +101,9 @@ export function deliveryAnswer(result: Awaited<ReturnType<typeof checkDelivery>>
 
 export const planningEnabled = (options?: Plugin.Context["options"]) => options?.planning !== false
 
-export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* () {
+export const registerPlanning = (ctx: Plugin.Context,
+  /** The Done cards of the calling chat's board. Without a board, or when it cannot be read, only the delivered cards are compared. */
+  doneCards?: (sessionID: string) => Promise<readonly string[]>) => Effect.gen(function* () {
     let skill: Skill.Info | undefined
     try {
       skill = bundledSkill()
@@ -191,7 +194,7 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
     yield* ctx.tool.transform(editor => {
       editor.add({
         name: "delivery_check",
-        description: "Check a delivery without a model: the declared check command, the exit status you observed with your own shell and the log file that holds its output, that documentation covers the owned code change (or a specific reason is given), that a code change in a project with memory notes names a durable decision note (or a specific reason there is none), that every declared durable decision is an active, unedited memory claim in the session's memory root or in the root of a component that owns an eligible changed file, and that this run left no scratch or lease behind under the scratch policy. Changed paths report this session's own edit, write and patch calls, the `changed` paths you pass, and git's staged and unstaged paths read in-process (never by spawning git), plus an optional `changedSince` range. Git staged/unstaged paths are checkout-wide observations and do not prove delivery ownership; session paths, explicit `changed` paths and paths from the explicitly requested range are eligible. The session's own paths are never dropped. A successful status needs a fresh, non-empty log inside the project, and a command that matches the one .opencode/project.json records. The tool never executes a command. Name the board cards it is for in `cards`: the board accepts them into Review or Done only after a pass. Returns JSON: the outcome first, then each failure and the memory root used for each decision.",
+        description: "Check a delivery without a model: the declared check command, the exit status you observed with your own shell and the log file that holds its output, that documentation covers the owned code change (or a specific reason is given), that a code change in a project with memory notes names a durable decision note (or a specific reason there is none), that a delivery for a board card updates the project's main HANDOFF.md (or gives a specific handoffReason) and that its next action names no card that is being delivered or already Done, that every declared durable decision is an active, unedited memory claim in the session's memory root or in the root of a component that owns an eligible changed file, and that this run left no scratch or lease behind under the scratch policy. Changed paths report this session's own edit, write and patch calls, the `changed` paths you pass, and git's staged and unstaged paths read in-process (never by spawning git), plus an optional `changedSince` range. Git staged/unstaged paths are checkout-wide observations and do not prove delivery ownership; session paths, explicit `changed` paths and paths from the explicitly requested range are eligible. The session's own paths are never dropped. A successful status needs a fresh, non-empty log inside the project, and a command that matches the one .opencode/project.json records. The tool never executes a command. Name the board cards it is for in `cards`: the board accepts them into Review or Done only after a pass. Returns JSON: the outcome first, then each failure and the memory root used for each decision.",
         input: INPUT as any,
         options: { codemode: false },
         execute: (raw: unknown, call: any) =>
@@ -204,9 +207,10 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
             const root = yield* sessionDirectory(call.sessionID)
             const state = yield* readState(call.sessionID)
             if (!state) return stateUnavailable
+            const done = doneCards && input.cards?.length ? yield* attempt(Effect.tryPromise(() => doneCards(call.sessionID))) : undefined
             const started = Date.now()
             const result = yield* Effect.tryPromise(() =>
-              checkDelivery({ root, changed: state.paths, input, session: call.sessionID, agent: call.agent }),
+              checkDelivery({ root, changed: state.paths, input, doneCards: done ?? [], session: call.sessionID, agent: call.agent }),
             )
             if (result.ok) {
               const checked = new Map(state.checked)
@@ -229,6 +233,7 @@ export const registerPlanning = (ctx: Plugin.Context) => Effect.gen(function* ()
                 changed: result.changeSource.eligible.slice(0, 1000), check: result.command?.text ?? "",
                 docs: (input.docs ?? []).map(String).slice(0, 40), docsReason: text(input.docsReason),
                 decisions: result.decisions.map((entry) => entry.id), decisionsReason: text(input.decisionsReason),
+                handoffReason: text(input.handoffReason),
               }
               for (const id of cards) {
                 if (!(yield* attempt(ctx.storage.set(passKey(id), pass as any).pipe(Effect.as(true))))) return stateUnavailable

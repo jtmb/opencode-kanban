@@ -410,6 +410,27 @@
       "updated": "2026-12-15",
       "verified": "2026-12-17"
     },
+    "delivery-check-main-handoff": {
+      "applied": "2027-01-01T01:18:18+00:00",
+      "note_sha256": "4b71492a52c87c9e9a468399bafe5521b5d3a824b86ecaf608d0a2b6ce1f8a79",
+      "origin": "user-instruction",
+      "review": {
+        "basis": "user-instruction",
+        "recorded": "2027-01-01T01:18:18+00:00",
+        "reference": "Owner, 2026-12-31: enforce the handoff through delivery check; card mycawaxj-k-2fkx2i"
+      },
+      "sources": {
+        "docs/DELIVERY-CHECK.md": "e0d3630c3e5a0877059dca9e70a24aef0465cb237db3fdf95a8431d7b7d74733",
+        "src/index.ts": "6e66f1f27bcc0623b6dba5a27963e136ba6124680f73f0afca667dd31e42a6e6",
+        "src/planning/check.ts": "966149b3d72a4a15c3023e3da3a1b4633e5f0c0c5e466ef52cb6aaf78c49371b",
+        "src/planning/handoff.ts": "4c22f872bbabb819c772f26cf101bba0a4aa5764d08c8b0f6f1cab34b9a6bcd2",
+        "src/planning/register.test.ts": "bb139be631103b1fa9332185652c80e81cc64a99838defc99fe0053f6d567834",
+        "src/planning/register.ts": "c8689cf8bb8c887f2b6b5fbb1b882e1e359103c83cb6f0fc3792f55f42961fe5",
+        "test-planning/delivery-check.test.mjs": "9305574b22e7a12f8babe603e571b6fec033ff93ef5f31287e9859d87c2d2263"
+      },
+      "updated": "2026-12-31",
+      "verified": "2026-12-31"
+    },
     "delivery-check-removed-unrecorded-files": {
       "applied": "2026-12-26T00:38:57+00:00",
       "note_sha256": "634571c5b1e7172a4bd9b8d59196ba0c6034a588092915ba3c92a65ca7da0c4f",
