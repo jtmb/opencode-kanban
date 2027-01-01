@@ -190,13 +190,15 @@ The check cannot judge whether a text is right or a reason is honest. The Review
    (`src/planning/handoff.ts`).
    - `handoff-undeclared`: the file is not among the eligible changed files and there is no
      specific `handoffReason` (same length rule as `decisionsReason`).
-   - `handoff-unreadable`: `HANDOFF.md` exists but could not be read. Pass `HANDOFF.md` (any
-     letter case on Windows) in `changed` for a change to it. On Linux the file must be named
-     in capitals; a lowercase `handoff.md` is not read.
+   - `handoff-unreadable`: `HANDOFF.md` is a file in the project but reading it failed. If it
+     is missing, is a folder, or is a link leading outside the project, nothing is asked.
    - `handoff-stale`: the text under a "Next action", "Next steps" or similar heading names a
      card in `cards` or a card that is Done on this chat's board. A reason does not excuse
      it. Any delivery can hit this, also for a card somebody else finished: whoever meets
-     it corrects the section. Finished cards under other headings are fine.
+     it corrects the section. Finished cards under other headings are fine. A change to
+     `HANDOFF.md` counts in `changed` in any letter case on every system; the file on disk
+     must be named `HANDOFF.md` in capitals on Linux, where a lowercase `handoff.md` is not
+     read.
 
    The check sees card IDs, not meaning: a next action in plain words can still be out of
    date, and the Reviewer is told to look. When the board cannot be read, only the cards

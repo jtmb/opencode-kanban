@@ -1003,7 +1003,7 @@ test("a delivery for a card needs a main handoff that is updated, or a reason, a
     const { checkHandoff } = await import("../src/planning/handoff.ts")
     assert.deepEqual(checkHandoff(root, { cards: ["c"], done: [], changed: ["HANDOFF.md"], reasonGiven: false, read: () => null }).map((f) => f.code), ["handoff-unreadable"])
     // A lower-case spelling in changed still counts.
-    assert.equal((await check({ handoffReason: "A wording fix in the guide; nothing to continue from" }, { changed: ["docs/guide.md", "handoff.md"], cards: ["new-card-1"] })).ok, true)
+    assert.equal((await check({}, { changed: ["docs/guide.md", "handoff.md"] })).ok, true)
   } finally {
     for (const at of [root, plain]) fs.rmSync(at, { recursive: true, force: true })
   }

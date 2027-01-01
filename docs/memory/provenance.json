@@ -411,22 +411,22 @@
       "verified": "2026-12-17"
     },
     "delivery-check-main-handoff": {
-      "applied": "2027-01-01T01:42:18+00:00",
-      "note_sha256": "2b7e93ee4272bacc4c4ed2c35cc5bd2389e3c22d619ac83566b899e47f6ab6c9",
+      "applied": "2027-01-01T01:56:35+00:00",
+      "note_sha256": "44f638192d81ea1a7fae1c8b3f9b1f47de6f2405e014de3bde6e1d2050f3a6fc",
       "origin": "user-instruction",
       "review": {
         "basis": "user-instruction",
-        "recorded": "2027-01-01T01:42:18+00:00",
+        "recorded": "2027-01-01T01:56:35+00:00",
         "reference": "Owner, 2026-12-31: enforce the handoff through delivery check; card mycawaxj-k-2fkx2i"
       },
       "sources": {
-        "docs/DELIVERY-CHECK.md": "3bbf3a003da54c1185b27128e14bc2339481854fe4ad7007cd5baaa7ffb84dfe",
+        "docs/DELIVERY-CHECK.md": "674a1edfd400b5d5dbd794d6fe80134399ef9003dd348e4dfa7a196014f97d39",
         "src/index.ts": "6e66f1f27bcc0623b6dba5a27963e136ba6124680f73f0afca667dd31e42a6e6",
         "src/planning/check.ts": "e4234540e03f6e092a3e034eb9b26c6c92c6ee6fa38f3b07207a730a0f8c5f35",
         "src/planning/handoff.ts": "134962f7690bf2edf73651908f4d152506bf7460ccd99eb26b2428e671674dc8",
         "src/planning/register.test.ts": "bb139be631103b1fa9332185652c80e81cc64a99838defc99fe0053f6d567834",
         "src/planning/register.ts": "c8689cf8bb8c887f2b6b5fbb1b882e1e359103c83cb6f0fc3792f55f42961fe5",
-        "test-planning/delivery-check.test.mjs": "3414ad29895c6b458b62b8049d0b91a88cc5d53ba0ef62ec5f5a090073039632"
+        "test-planning/delivery-check.test.mjs": "e279ad5e6b6f92dc4ad558750c30c519aad07f64a93d781ea9bdaf60a82e0773"
       },
       "updated": "2026-12-31",
       "verified": "2026-12-31"
